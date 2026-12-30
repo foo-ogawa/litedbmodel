@@ -468,3 +468,26 @@ export class NamedByText {
     return await Post.find([['id', dbIn(ids)]] as never);
   }
 }
+
+/** A value of another type than its column, for everything that is done with one. */
+export class OtherTypes {
+  @behavior static async equal(n: bigint) {
+    return await Post.find([sql`${Post.title} = ${n}`]);
+  }
+
+  @behavior static async list(ns: bigint[]) {
+    return await Post.find([[sql`${Post.title} IN (?)`, ns]] as never);
+  }
+
+  @behavior static async keyed(id: bigint, flag: boolean) {
+    return await Post.find([[[Post.id, Post.title], [[id, flag]]]] as never);
+  }
+
+  @behavior static async ordered(from: Float) {
+    return await Post.find([sql`${Post.id} > ${from}`] as never);
+  }
+
+  @behavior static async create(at: Date) {
+    await Post.create([[Post.title, at]]);
+  }
+}

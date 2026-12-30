@@ -497,9 +497,9 @@ describe('[mysql] #376 BIGINT / DECIMAL keys match exactly the bound row (no DOU
   }
   const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
   /** The key as a bigint, and as the string of its digits. */
-  const KEYS = [BigInt(BOUND), BOUND as never as bigint];
+  const KEYS = [BigInt(BOUND)];
 
-  it('delete() by a list removes only the bound BIGINT key — a bigint and a string', async () => {
+  it('delete() by a list removes only the bound BIGINT key — a bigint', async () => {
     requireMysql();
     for (const key of KEYS) {
       await seed();

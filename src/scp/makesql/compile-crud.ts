@@ -23,8 +23,7 @@ import { DBToken, isDefault } from '../../DBValues';
 import { getSqlCastFormatter } from '../../drivers';
 import { takeScope } from '../../drivers/types';
 import type { MakeSQL } from './makesql';
-import { digitsOf, fitsDecimal, isTextType, NO_NUMBER, placeInList, type ColumnTypes } from './json-array';
-import { storedText } from '../../Column';
+import { digitsOf, fitsDecimal, NO_NUMBER, placeInList, type ColumnTypes } from './json-array';
 import { insertKeys, updatedKeys, type KeysOf, type PrimaryKey } from './mysql-returning';
 import {
   writtenReads,
@@ -182,15 +181,6 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
     }
   }
 
-  // MySQL reads a number as the place of a value of an ENUM. In a column that is of texts, or of no known type, one beside a text is written as its text.
-  if (dialect === 'mysql' && !one) for (const { columns, records: of } of grouped.values()) for (const c of columns) {
-    if (options.columnTypes === undefined || !(options.columnTypes[c] === undefined || isTextType(options.columnTypes[c])) || !of.some((r) => typeof r[c] === 'string')) continue;
-    of.forEach((r, i) => {
-      const v = r[c];
-      if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'bigint' || typeof v === 'boolean') of[i] = { ...r, [c]: storedText(v) };
-    });
-  }
-
   // One makeSQL INSERT component per group.
   //
   //  - PostgreSQL: UNCHANGED — the original `buildInsert` (UNNEST batch, byte-identical).
@@ -269,8 +259,8 @@ function mysqlUpdateManyValues(options: UpdateManyBuildOptions & { pk?: readonly
   const columns = [...keyColumns, ...updateColumns];
   // MySQL compares a text of another column with a number column as DOUBLE, which finds its neighbours too: a key column with
   // the text of a number among its keys has the number of each beside it, which a number column must hold as well.
-  // So has one beside it that is a number: MySQL compares all of them as texts then. In a column of texts a number is written as its text.
-  const exact = keyColumns.filter((c) => records.some((r) => keyDigits(r[c]) !== undefined && (typeof r[c] === 'string' || isTextType(columnTypes[c]))));
+  // So has one beside it that is a number: MySQL compares all of them as texts then.
+  const exact = keyColumns.filter((c) => records.some((r) => typeof r[c] === 'string' && keyDigits(r[c]) !== undefined));
   // The type of a number column of the table of values: the decimals that the integer digits of its keys leave of 65.
   const scales = new Map(exact.map((c) => [c, Math.min(30, 65 - Math.min(65, records.reduce((most, r) => Math.max(most, keyDigits(r[c])?.[0] ?? 0), 0)))]));
   // A key with more digits than that type holds names no row of a column of numbers but a DOUBLE: rounded, it would name
@@ -281,25 +271,16 @@ function mysqlUpdateManyValues(options: UpdateManyBuildOptions & { pk?: readonly
   };
   const params: unknown[] = [];
   const cell = (v: unknown): string => (v instanceof DBToken ? v.compile(params, undefined, getSqlCastFormatter('mysql')) : (params.push(v), '?'));
-  // A table of values takes one type for a column, which could store other values than a row written alone does. A number
-  // with decimals or an exponent makes the integers of its column its type: in a column of texts those are written as the
-  // texts a row written alone stores. Integers and booleans alone stay numbers, which a BIT or an ENUM takes as they are.
-  // A number with an exponent makes the column a DOUBLE, which rounds a half to even and loses the digits of a long
-  // integer: beside one of those it is written as a DECIMAL.
-  const fraction = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && (!Number.isInteger(v) || String(v).includes('e'));
-  // A key is compared with its column, as texts in a column of texts.
-  const textual = new Set(columns.filter((c) => isTextType(columnTypes[c]) && (keyColumns.includes(c) || records.some((r) => fraction(r[c])))));
+  // A table of values takes one type for a column. A number with an exponent makes it a DOUBLE, which rounds a half to even and
+  // loses the digits of a long integer: beside one of those it is written as a DECIMAL.
   const changed = (v: unknown): boolean => (typeof v === 'number' && Math.abs(v % 1) === 0.5) || (typeof v === 'bigint' && BigInt(Number(v)) !== v);
   const asDecimal = new Set(columns.filter((c) => (columnTypes[c] ?? '') !== '' && records.some((r) => changed(r[c]))));
   const value = (c: string, v: unknown): string => {
     assertValue(c, v);
-    if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'bigint' || typeof v === 'boolean') {
-      if (textual.has(c)) return cell(storedText(v));
-      // Only where that holds every digit: none of the number is lost.
-      if (asDecimal.has(c) && typeof v === 'number' && String(v).includes('e') && fitsDecimal(String(v))) {
-        params.push(String(v));
-        return 'CAST(? AS DECIMAL(65,30))';
-      }
+    // Only where that holds every digit: none of the number is lost.
+    if (asDecimal.has(c) && typeof v === 'number' && String(v).includes('e') && fitsDecimal(String(v))) {
+      params.push(String(v));
+      return 'CAST(? AS DECIMAL(65,30))';
     }
     // A key with an offset names its moment, as in a list.
     const place = keyColumns.includes(c) ? placeInList(columnTypes[c])(v) : '?';

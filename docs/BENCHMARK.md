@@ -16,8 +16,8 @@ is a different comparison and is not part of this one.
 Benchmark comparing litedbmodel with Prisma, Kysely, Drizzle, and TypeORM on PostgreSQL.
 <!--@embedoc:end-->
 
-<!--@embedoc:package_version-->
-**Version:** litedbmodel **2.4.0**
+<!--@embedoc:benchmark_version-->
+**Version:** litedbmodel **2.2.3**
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-49"-->

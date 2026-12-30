@@ -30,6 +30,7 @@ import { columnIn, conditionOn, conditionsIn, isColumn, isOrCond, SKIP, type Col
 import { isAnySqlFragment, sql } from '../../SqlFragment';
 import { getColumnMeta } from '../../decorators';
 import { dbDynamic, dbFalse, dbImmediate, dbIn, dbNotNull, dbNow, dbNull, dbRaw, DBToken, dbTrue, NotAValue, parentRef, dbCast, dbCastIn, dbUuid, dbUuidIn, typeHoldsList } from '../../DBValues';
+import { checkValue } from '../../value-types';
 import type { LimitConfig } from '../../types';
 import type { DialectName } from '../dialect';
 import { declaredClass, EmitContext, isPrimaryKey, TRANSACTION_OPTIONS, type BatchRows, type Keys, type LaterRow, type Model, type Relations, type SelectArgs, type TargetLanguage } from './emitter';
@@ -1648,6 +1649,8 @@ class MethodReader {
     if (!items.some((x) => x instanceof Dyn)) return items;
     const sqlType = this.emit.sqlTypeOf(column);
     // SQL in a list is written where it stands, so each argument of the list is a value of its own.
+    const { family, columnName } = column;
+    for (const x of items) if (x instanceof Dyn) this.emit.argument(x, column, 'list'); else if (family !== undefined && !(x instanceof DBToken)) checkValue(family, columnName, x, this.emit.dialect);
     if (items.some((x) => x instanceof DBToken && !(x instanceof Dyn))) return items.map((x) => (x instanceof Dyn ? x.bindTo(sqlType) : x));
     const cells = items.map((x) => (x instanceof Dyn ? x.bindTo(sqlType).expr : this.emit.constant(x, sqlType)));
     return this.dyn(expr(`[${cells.map((c) => c.text).join(', ')}]`, { arr: cells.find((c) => c.type !== 'null')?.type ?? 'null' }));

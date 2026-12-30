@@ -199,7 +199,6 @@ const LIVE_FILES = [
   'test/integration/MysqlListOfTimes.test.ts',
   'test/integration/MysqlListsAsOne.test.ts',
   'test/integration/MysqlNumbers.test.ts',
-  'test/integration/MysqlPassthroughDocuments.test.ts',
   'test/integration/MysqlReturning.test.ts',
   'test/integration/MysqlTls.test.ts',
   'test/integration/MysqlTupleList.test.ts',

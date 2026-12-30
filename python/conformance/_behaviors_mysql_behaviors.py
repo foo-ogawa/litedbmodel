@@ -3,7 +3,7 @@ from dataclasses import dataclass as _bc_dataclass
 import builtins as _bc_builtins
 import conformance._behaviors_mysql_rows as _behaviors_mysql_rows
 import json as _bc_json
-from litedbmodel_runtime.leaves import query_rows as _bc_leaf_query_rows, page_count as _bc_leaf_page_count, query as _bc_leaf_query, distinct as _bc_leaf_distinct, loaded_many_keyed as _bc_leaf_loaded_many_keyed, write_sql as _bc_leaf_write_sql, batches as _bc_leaf_batches, writable as _bc_leaf_writable, held as _bc_leaf_held, first as _bc_leaf_first, json_text as _bc_leaf_json_text, hex_text as _bc_leaf_hex_text, firsts as _bc_leaf_firsts, seconds as _bc_leaf_seconds, keys_to_match as _bc_leaf_keys_to_match, with_equal_keys as _bc_leaf_with_equal_keys, loaded_one_keyed as _bc_leaf_loaded_one_keyed, fraction_key as _bc_leaf_fraction_key, run_in_transaction as _bc_leaf_run_in_transaction, run_with_writer as _bc_leaf_run_with_writer, write_returning as _bc_leaf_write_returning, like_text as _bc_leaf_like_text, date_text as _bc_leaf_date_text, one as _bc_leaf_one, run_sql as _bc_leaf_run_sql
+from litedbmodel_runtime.leaves import query_rows as _bc_leaf_query_rows, page_count as _bc_leaf_page_count, query as _bc_leaf_query, distinct as _bc_leaf_distinct, loaded_many_keyed as _bc_leaf_loaded_many_keyed, write_sql as _bc_leaf_write_sql, batches as _bc_leaf_batches, writable as _bc_leaf_writable, held as _bc_leaf_held, first as _bc_leaf_first, json_text as _bc_leaf_json_text, hex_text as _bc_leaf_hex_text, firsts as _bc_leaf_firsts, seconds as _bc_leaf_seconds, keys_to_match as _bc_leaf_keys_to_match, with_equal_keys as _bc_leaf_with_equal_keys, loaded_one_keyed as _bc_leaf_loaded_one_keyed, fraction_key as _bc_leaf_fraction_key, run_in_transaction as _bc_leaf_run_in_transaction, run_with_writer as _bc_leaf_run_with_writer, write_returning as _bc_leaf_write_returning, like_text as _bc_leaf_like_text, date_text as _bc_leaf_date_text, one as _bc_leaf_one, run_sql as _bc_leaf_run_sql, numeral as _bc_leaf_numeral
 
 
 # The spec versions baked at generation time (provenance only — the module is runtime-free).
@@ -745,8 +745,10 @@ class BigRow:
     n: int | None = None
 
 @_bc_dataclass(slots=True)
-class _ConfRateKey:
+class _AddRatesRecord:
+    g: int
     k: str
+    name: str
 
 @_bc_dataclass(slots=True)
 class AddRatesRows:
@@ -755,14 +757,29 @@ class AddRatesRows:
     name: str
 
 @_bc_dataclass(slots=True)
+class _ConfRateKey:
+    k: str
+
+@_bc_dataclass(slots=True)
 class ConfRatePkeyResult:
     key: list[str]
     values: list[list[str]]
 
 @_bc_dataclass(slots=True)
+class _AddRatesOnceRecord:
+    g: int
+    k: str
+    name: str
+
+@_bc_dataclass(slots=True)
 class AddRatesOnceRows:
     g: int
     k: str
+    name: str
+
+@_bc_dataclass(slots=True)
+class _RenameSumsRecord:
+    id: str
     name: str
 
 @_bc_dataclass(slots=True)
@@ -4704,38 +4721,8 @@ def _bc_read160(rows, pos):
     return out
 
 
-_bc_read161_fields = {"model": "LabelsOfFractionConfLabel", "columns": (("kind", {"nullable": "string", "optional": False},),)}
+_bc_read161_fields = {"model": "ConfBadge", "columns": (("id", "int",), ("member_id", {"nullable": "int", "optional": False},), ("label", {"nullable": "string", "optional": False},),)}
 def _bc_read161(rows, pos):
-    if not rows: return []
-    p0, = pos
-    out = []
-    for row in rows:
-        try:
-            v0 = None if p0 is None else row[p0]
-        except _bc_builtins.KeyError:
-            absent = _bc_builtins.object()
-            v0 = None if p0 is None else row.get(p0)
-        out.append(_behaviors_mysql_rows.LabelsOfFractionConfLabel(kind=v0))
-    return out
-
-
-_bc_read162_fields = {"model": "LabelsOfFlagConfLabel", "columns": (("kind", {"nullable": "string", "optional": False},),)}
-def _bc_read162(rows, pos):
-    if not rows: return []
-    p0, = pos
-    out = []
-    for row in rows:
-        try:
-            v0 = None if p0 is None else row[p0]
-        except _bc_builtins.KeyError:
-            absent = _bc_builtins.object()
-            v0 = None if p0 is None else row.get(p0)
-        out.append(_behaviors_mysql_rows.LabelsOfFlagConfLabel(kind=v0))
-    return out
-
-
-_bc_read163_fields = {"model": "ConfBadge", "columns": (("id", "int",), ("member_id", {"nullable": "int", "optional": False},), ("label", {"nullable": "string", "optional": False},),)}
-def _bc_read163(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ConfBadge", "id", "int")
@@ -4756,8 +4743,8 @@ def _bc_read163(rows, pos):
     return out
 
 
-_bc_read164_fields = {"model": "ConfOtherItem", "columns": (("id", "int",), ("member_id", {"nullable": "int", "optional": False},),)}
-def _bc_read164(rows, pos):
+_bc_read162_fields = {"model": "ConfOtherItem", "columns": (("id", "int",), ("member_id", {"nullable": "int", "optional": False},),)}
+def _bc_read162(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfOtherItem", "id", "int")
@@ -4776,8 +4763,8 @@ def _bc_read164(rows, pos):
     return out
 
 
-_bc_read165_fields = {"model": "ConfKeptBooking", "columns": (("id", "int",), ("at", {"nullable": "string", "optional": False},), ("room", {"nullable": "string", "optional": False},),)}
-def _bc_read165(rows, pos):
+_bc_read163_fields = {"model": "ConfKeptBooking", "columns": (("id", "int",), ("at", {"nullable": "string", "optional": False},), ("room", {"nullable": "string", "optional": False},),)}
+def _bc_read163(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ConfKeptBooking", "id", "int")
@@ -4798,8 +4785,8 @@ def _bc_read165(rows, pos):
     return out
 
 
-_bc_read166_fields = {"model": "ConfKeptBookingKeyAtRoom", "columns": (("_lm_n", "int",), ("at", "string",), ("room", "string",),)}
-def _bc_read166(rows, pos):
+_bc_read164_fields = {"model": "ConfKeptBookingKeyAtRoom", "columns": (("_lm_n", "int",), ("at", "string",), ("room", "string",),)}
+def _bc_read164(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ConfKeptBookingKeyAtRoom", "_lm_n", "int")
@@ -4826,8 +4813,8 @@ def _bc_read166(rows, pos):
     return out
 
 
-_bc_read167_fields = {"model": "ConfQueriedBooking", "columns": (("id", {"nullable": "int", "optional": False},), ("slot_id", {"nullable": "int", "optional": False},), ("at", {"nullable": "string", "optional": False},), ("room", {"nullable": "string", "optional": False},),)}
-def _bc_read167(rows, pos):
+_bc_read165_fields = {"model": "ConfQueriedBooking", "columns": (("id", {"nullable": "int", "optional": False},), ("slot_id", {"nullable": "int", "optional": False},), ("at", {"nullable": "string", "optional": False},), ("room", {"nullable": "string", "optional": False},),)}
+def _bc_read165(rows, pos):
     if not rows: return []
     p0, p1, p2, p3, = pos
     out = []
@@ -4847,8 +4834,8 @@ def _bc_read167(rows, pos):
     return out
 
 
-_bc_read168_fields = {"model": "ConfQueriedBookingKeyAtRoom", "columns": (("_lm_n", "int",), ("at", "string",), ("room", "string",),)}
-def _bc_read168(rows, pos):
+_bc_read166_fields = {"model": "ConfQueriedBookingKeyAtRoom", "columns": (("_lm_n", "int",), ("at", "string",), ("room", "string",),)}
+def _bc_read166(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ConfQueriedBookingKeyAtRoom", "_lm_n", "int")
@@ -4875,8 +4862,8 @@ def _bc_read168(rows, pos):
     return out
 
 
-_bc_read169_fields = {"model": "ResultKeyFnNil", "columns": (("_lm_n", "int",), ("fn", "int",), ("nil", "string",),)}
-def _bc_read169(rows, pos):
+_bc_read167_fields = {"model": "ResultKeyFnNil", "columns": (("_lm_n", "int",), ("fn", "int",), ("nil", "string",),)}
+def _bc_read167(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ResultKeyFnNil", "_lm_n", "int")
@@ -4903,8 +4890,8 @@ def _bc_read169(rows, pos):
     return out
 
 
-_bc_read170_fields = {"model": "ListKeyClass", "columns": (("_lm_n", "int",), ("class", "string",),)}
-def _bc_read170(rows, pos):
+_bc_read168_fields = {"model": "ListKeyClass", "columns": (("_lm_n", "int",), ("class", "string",),)}
+def _bc_read168(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ListKeyClass", "_lm_n", "int")
@@ -4926,8 +4913,8 @@ def _bc_read170(rows, pos):
     return out
 
 
-_bc_read171_fields = {"model": "VecKeyClass", "columns": (("_lm_n", "int",), ("class", "string",),)}
-def _bc_read171(rows, pos):
+_bc_read169_fields = {"model": "VecKeyClass", "columns": (("_lm_n", "int",), ("class", "string",),)}
+def _bc_read169(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("VecKeyClass", "_lm_n", "int")
@@ -4949,8 +4936,8 @@ def _bc_read171(rows, pos):
     return out
 
 
-_bc_read172_fields = {"model": "ListKeyClassThis", "columns": (("_lm_n", "int",), ("class", "string",), ("this", "string",),)}
-def _bc_read172(rows, pos):
+_bc_read170_fields = {"model": "ListKeyClassThis", "columns": (("_lm_n", "int",), ("class", "string",), ("this", "string",),)}
+def _bc_read170(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ListKeyClassThis", "_lm_n", "int")
@@ -4977,8 +4964,8 @@ def _bc_read172(rows, pos):
     return out
 
 
-_bc_read173_fields = {"model": "ConfWriterOldPostsConfNewPost", "columns": (("id", "int",), ("author_id", {"nullable": "int", "optional": False},),)}
-def _bc_read173(rows, pos):
+_bc_read171_fields = {"model": "ConfWriterOldPostsConfNewPost", "columns": (("id", "int",), ("author_id", {"nullable": "int", "optional": False},),)}
+def _bc_read171(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfWriterOldPostsConfNewPost", "id", "int")
@@ -4997,8 +4984,8 @@ def _bc_read173(rows, pos):
     return out
 
 
-_bc_read174_fields = {"model": "ConfWriterFirstPostConfNewPost", "columns": (("id", "int",), ("author_id", {"nullable": "int", "optional": False},),)}
-def _bc_read174(rows, pos):
+_bc_read172_fields = {"model": "ConfWriterFirstPostConfNewPost", "columns": (("id", "int",), ("author_id", {"nullable": "int", "optional": False},),)}
+def _bc_read172(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfWriterFirstPostConfNewPost", "id", "int")
@@ -5017,8 +5004,8 @@ def _bc_read174(rows, pos):
     return out
 
 
-_bc_read175_fields = {"model": "ConfWriterNewPostConfNewPost", "columns": (("id", "int",), ("author_id", {"nullable": "int", "optional": False},),)}
-def _bc_read175(rows, pos):
+_bc_read173_fields = {"model": "ConfWriterNewPostConfNewPost", "columns": (("id", "int",), ("author_id", {"nullable": "int", "optional": False},),)}
+def _bc_read173(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfWriterNewPostConfNewPost", "id", "int")
@@ -5037,8 +5024,8 @@ def _bc_read175(rows, pos):
     return out
 
 
-_bc_read176_fields = {"model": "ConfPaymentKeyCode", "columns": (("_lm_n", "int",), ("code", "string",),)}
-def _bc_read176(rows, pos):
+_bc_read174_fields = {"model": "ConfPaymentKeyCode", "columns": (("_lm_n", "int",), ("code", "string",),)}
+def _bc_read174(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfPaymentKeyCode", "_lm_n", "int")
@@ -5060,8 +5047,8 @@ def _bc_read176(rows, pos):
     return out
 
 
-_bc_read177_fields = {"model": "ConfPaymentKeyUid", "columns": (("_lm_n", "int",), ("uid", "string",),)}
-def _bc_read177(rows, pos):
+_bc_read175_fields = {"model": "ConfPaymentKeyUid", "columns": (("_lm_n", "int",), ("uid", "string",),)}
+def _bc_read175(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfPaymentKeyUid", "_lm_n", "int")
@@ -5083,8 +5070,8 @@ def _bc_read177(rows, pos):
     return out
 
 
-_bc_read178_fields = {"model": "ConfPaymentKeyExact", "columns": (("_lm_n", "int",), ("exact", "string",),)}
-def _bc_read178(rows, pos):
+_bc_read176_fields = {"model": "ConfPaymentKeyExact", "columns": (("_lm_n", "int",), ("exact", "string",),)}
+def _bc_read176(rows, pos):
     if not rows: return []
     p0, p1, = pos
     if p0 is None: raise _bc_missing("ConfPaymentKeyExact", "_lm_n", "int")
@@ -5106,8 +5093,8 @@ def _bc_read178(rows, pos):
     return out
 
 
-_bc_read179_fields = {"model": "ConfPaymentKeyPartWord", "columns": (("_lm_n", "int",), ("part", "int",), ("word", "string",),)}
-def _bc_read179(rows, pos):
+_bc_read177_fields = {"model": "ConfPaymentKeyPartWord", "columns": (("_lm_n", "int",), ("part", "int",), ("word", "string",),)}
+def _bc_read177(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
     if p0 is None: raise _bc_missing("ConfPaymentKeyPartWord", "_lm_n", "int")
@@ -11710,67 +11697,75 @@ def users_with_posts_by_ids(ids: list[int]) -> list[_behaviors_mysql_rows.UsersW
 
 
 def round_trip_columns(row: ColumnSampleRow) -> list[_behaviors_mysql_rows.ConfColumnSample]:
-    if (row.data is None):
+    if (row.amount is None):
         _bc_v0 = None
     else:
         try:
-            _bc_v2 = _bc_leaf_json_text({"items": (None if (row.data.items is None) else [(None if (_bc_v1 is None) else {"flag": _bc_v1.flag, "label": _bc_v1.label}) for _bc_v1 in row.data.items])}, "items,items.flag,items.label")
-        except Exception as _bc_v3:
-            raise _bc_op_failed(_bc_v3) from _bc_v3
-        _bc_v0 = _bc_v2
+            _bc_v1 = _bc_leaf_numeral(row.amount)
+        except Exception as _bc_v2:
+            raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_v1
+    if (row.data is None):
+        _bc_v3 = None
+    else:
+        try:
+            _bc_v5 = _bc_leaf_json_text({"items": (None if (row.data.items is None) else [(None if (_bc_v4 is None) else {"flag": _bc_v4.flag, "label": _bc_v4.label}) for _bc_v4 in row.data.items])}, "items,items.flag,items.label")
+        except Exception as _bc_v6:
+            raise _bc_op_failed(_bc_v6) from _bc_v6
+        _bc_v3 = _bc_v5
     if (row.flags is None):
-        _bc_v4 = None
+        _bc_v7 = None
     else:
         try:
-            _bc_v6 = _bc_leaf_json_text(row.flags, "")
-        except Exception as _bc_v7:
-            raise _bc_op_failed(_bc_v7) from _bc_v7
-        _bc_v4 = _bc_v6
+            _bc_v9 = _bc_leaf_json_text(row.flags, "")
+        except Exception as _bc_v10:
+            raise _bc_op_failed(_bc_v10) from _bc_v10
+        _bc_v7 = _bc_v9
     if (row.ints is None):
-        _bc_v8 = None
+        _bc_v11 = None
     else:
         try:
-            _bc_v10 = _bc_leaf_json_text(row.ints, "")
-        except Exception as _bc_v11:
-            raise _bc_op_failed(_bc_v11) from _bc_v11
-        _bc_v8 = _bc_v10
+            _bc_v13 = _bc_leaf_json_text(row.ints, "")
+        except Exception as _bc_v14:
+            raise _bc_op_failed(_bc_v14) from _bc_v14
+        _bc_v11 = _bc_v13
     if (row.numbers is None):
-        _bc_v12 = None
+        _bc_v15 = None
     else:
         try:
-            _bc_v14 = _bc_leaf_json_text(row.numbers, "")
-        except Exception as _bc_v15:
-            raise _bc_op_failed(_bc_v15) from _bc_v15
-        _bc_v12 = _bc_v14
+            _bc_v17 = _bc_leaf_json_text(row.numbers, "")
+        except Exception as _bc_v18:
+            raise _bc_op_failed(_bc_v18) from _bc_v18
+        _bc_v15 = _bc_v17
     if (row.texts is None):
-        _bc_v16 = None
+        _bc_v19 = None
     else:
         try:
-            _bc_v18 = _bc_leaf_json_text(row.texts, "")
-        except Exception as _bc_v19:
-            raise _bc_op_failed(_bc_v19) from _bc_v19
-        _bc_v16 = _bc_v18
+            _bc_v21 = _bc_leaf_json_text(row.texts, "")
+        except Exception as _bc_v22:
+            raise _bc_op_failed(_bc_v22) from _bc_v22
+        _bc_v19 = _bc_v21
     if (row.times is None):
-        _bc_v20 = None
+        _bc_v23 = None
     else:
         try:
-            _bc_v22 = _bc_leaf_json_text(row.times, "")
-        except Exception as _bc_v23:
-            raise _bc_op_failed(_bc_v23) from _bc_v23
-        _bc_v20 = _bc_v22
+            _bc_v25 = _bc_leaf_json_text(row.times, "")
+        except Exception as _bc_v26:
+            raise _bc_op_failed(_bc_v26) from _bc_v26
+        _bc_v23 = _bc_v25
     try:
-        _bc_leaf_write_sql("INSERT INTO conf_column_samples (amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [row.amount, row.at, row.body, _bc_v0, row.day, row.flag, _bc_v4, row.id, _bc_v8, row.n, _bc_v12, row.ratio, row.raw, _bc_v16, _bc_v20, row.uid], "ConfColumnSample.create:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;amount=0,at=1,body=2,data=3,day=4,flag=5,flags=6,id=7,ints=8,n=9,numbers=10,ratio=11,raw=12,texts=13,times=14,uid=15", "", 0, 0, None)
-    except Exception as _bc_v24:
-        raise _bc_op_failed(_bc_v24) from _bc_v24
-    try:
-        _bc_v26 = _bc_leaf_query("SELECT * FROM conf_column_samples WHERE id = ?", [row.id], "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " AND ", 46, 1, {"db": None, "parts": None, "guard": None, "cast": {"bool": ["flag"], "text": None, "passthrough": ["raw"]}}, _bc_read140_fields, _bc_read140)
+        _bc_leaf_write_sql("INSERT INTO conf_column_samples (amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [_bc_v0, row.at, row.body, _bc_v3, row.day, row.flag, _bc_v7, row.id, _bc_v11, row.n, _bc_v15, row.ratio, row.raw, _bc_v19, _bc_v23, row.uid], "ConfColumnSample.create:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;amount=0,at=1,body=2,data=3,day=4,flag=5,flags=6,id=7,ints=8,n=9,numbers=10,ratio=11,raw=12,texts=13,times=14,uid=15", "", 0, 0, None)
     except Exception as _bc_v27:
-        if _bc_read_error(_bc_v27):
-            if _bc_builtins.isinstance(_bc_v27, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v27.code, _bc_builtins.str(_bc_v27), _bc_v27.detail) from _bc_v27
         raise _bc_op_failed(_bc_v27) from _bc_v27
-    return _bc_v26
+    try:
+        _bc_v29 = _bc_leaf_query("SELECT * FROM conf_column_samples WHERE id = ?", [row.id], "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " AND ", 46, 1, {"db": None, "parts": None, "guard": None, "cast": {"bool": ["flag"], "text": None, "passthrough": ["raw"]}}, _bc_read140_fields, _bc_read140)
+    except Exception as _bc_v30:
+        if _bc_read_error(_bc_v30):
+            if _bc_builtins.isinstance(_bc_v30, BehaviorError):
+                raise
+            raise BehaviorError(_bc_v30.code, _bc_builtins.str(_bc_v30), _bc_v30.detail) from _bc_v30
+        raise _bc_op_failed(_bc_v30) from _bc_v30
+    return _bc_v29
 
 
 def create_arrays(rows: list[ArraysRow]) -> list[_behaviors_mysql_rows.CreateArraysConfColumnSample]:
@@ -12610,145 +12605,275 @@ def rates_with_uses() -> list[_behaviors_mysql_rows.ConfRate]:
 
 
 def rates_of_keys(keys: list[str] | None=None) -> list[_behaviors_mysql_rows.RatesOfKeysConfRate]:
+    if (keys is None):
+        _bc_v1 = None
+    else:
+        _bc_v3 = []
+        for _bc_v2 in keys:
+            try:
+                _bc_v4 = _bc_leaf_numeral(_bc_v2)
+            except Exception as _bc_v5:
+                raise _bc_op_failed(_bc_v5) from _bc_v5
+            _bc_v3.append(_bc_v4)
+        _bc_v1 = _bc_v3
+    if (keys is None):
+        _bc_v7 = None
+    else:
+        _bc_v9 = []
+        for _bc_v8 in keys:
+            try:
+                _bc_v10 = _bc_leaf_numeral(_bc_v8)
+            except Exception as _bc_v11:
+                raise _bc_op_failed(_bc_v11) from _bc_v11
+            _bc_v9.append(_bc_v10)
+        _bc_v7 = _bc_v9
     try:
-        _bc_v3 = _bc_leaf_query("/*v*/SELECT name FROM conf_rates WHERE ((k IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(k, k)) < 5 OR k IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/)))) ORDER BY name ASC", [keys, keys], "ConfRate.find:k,g,name", " AND ", 143, 2, None, _bc_read153_fields, _bc_read153)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
+        _bc_v13 = _bc_leaf_query("/*v*/SELECT name FROM conf_rates WHERE ((k IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(k, k)) < 5 OR k IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/)))) ORDER BY name ASC", [_bc_v1, _bc_v7], "ConfRate.find:k,g,name", " AND ", 143, 2, None, _bc_read153_fields, _bc_read153)
+    except Exception as _bc_v14:
+        if _bc_read_error(_bc_v14):
+            if _bc_builtins.isinstance(_bc_v14, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    return _bc_v3
+            raise BehaviorError(_bc_v14.code, _bc_builtins.str(_bc_v14), _bc_v14.detail) from _bc_v14
+        raise _bc_op_failed(_bc_v14) from _bc_v14
+    return _bc_v13
 
 
 def add_rates(rows: list[AddRatesRows]) -> ConfRatePkeyResult:
+    # const records → _bc_v2
+    _bc_v2 = []
+    for _bc_v1 in rows:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1.k)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_AddRatesRecord(_bc_v1.g, _bc_v3, _bc_v1.name))
     try:
         _bc_leaf_writable("ConfRate.createMany:k,g,name;k=@,g=@,name=@", None)
-    except Exception as _bc_v0:
-        raise _bc_op_failed(_bc_v0) from _bc_v0
-    # const written → _bc_v1
-    _bc_v2 = _bc_len(rows)
-    if (_bc_v2 == 0):
-        _bc_v3 = []
+    except Exception as _bc_v5:
+        raise _bc_op_failed(_bc_v5) from _bc_v5
+    # const written → _bc_v6
+    _bc_v7 = _bc_len(rows)
+    if (_bc_v7 == 0):
+        _bc_v8 = []
     else:
         try:
-            _bc_v6 = _bc_leaf_write_returning("INSERT INTO conf_rates (g, k, name) SELECT CAST(jt.g AS DECIMAL(65,0)), JSON_UNQUOTE(jt.k), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(g JSON PATH '$.g', k JSON PATH '$.k', name JSON PATH '$.name')) jt", [[{"g": _bc_v4.g, "k": _bc_v4.k, "name": _bc_v4.name} for _bc_v4 in rows]], {"idColumn": "", "before": None, "after": {"sql": "/*d*/SELECT k FROM conf_rates WHERE (k) IN (SELECT JSON_UNQUOTE(v._lm_item_k) FROM JSON_TABLE(?, '$[*]' COLUMNS(_lm_item_k JSON PATH '$.k', _lm_value_k DECIMAL(65,s) PATH '$.k', _lm_time_k DATETIME(6) PATH '$.k')) AS v WHERE (COERCIBILITY(k) < 5 OR k = v._lm_value_k OR JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(k), '$[0]')) IN ('DOUBLE', 'TIME') OR COERCIBILITY(IFNULL(k, k)) < 5 AND k = v._lm_time_k))", "params": [[{"g": _bc_v5.g, "k": _bc_v5.k, "name": _bc_v5.name} for _bc_v5 in rows]], "tail": " ORDER BY k"}, "anchorSql": "", "counted": True, "skipsDuplicate": False, "duplicates": None}, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0, 0, None, _bc_read154_fields, _bc_read154)
-        except Exception as _bc_v7:
-            if _bc_read_error(_bc_v7):
-                if _bc_builtins.isinstance(_bc_v7, BehaviorError):
+            _bc_v11 = _bc_leaf_write_returning("INSERT INTO conf_rates (g, k, name) SELECT CAST(jt.g AS DECIMAL(65,0)), JSON_UNQUOTE(jt.k), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(g JSON PATH '$.g', k JSON PATH '$.k', name JSON PATH '$.name')) jt", [[{"g": _bc_v9.g, "k": _bc_v9.k, "name": _bc_v9.name} for _bc_v9 in _bc_v2]], {"idColumn": "", "before": None, "after": {"sql": "/*d*/SELECT k FROM conf_rates WHERE (k) IN (SELECT JSON_UNQUOTE(v._lm_item_k) FROM JSON_TABLE(?, '$[*]' COLUMNS(_lm_item_k JSON PATH '$.k', _lm_value_k DECIMAL(65,s) PATH '$.k', _lm_time_k DATETIME(6) PATH '$.k')) AS v WHERE (COERCIBILITY(k) < 5 OR k = v._lm_value_k OR JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(k), '$[0]')) IN ('DOUBLE', 'TIME') OR COERCIBILITY(IFNULL(k, k)) < 5 AND k = v._lm_time_k))", "params": [[{"g": _bc_v10.g, "k": _bc_v10.k, "name": _bc_v10.name} for _bc_v10 in _bc_v2]], "tail": " ORDER BY k"}, "anchorSql": "", "counted": True, "skipsDuplicate": False, "duplicates": None}, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0, 0, None, _bc_read154_fields, _bc_read154)
+        except Exception as _bc_v12:
+            if _bc_read_error(_bc_v12):
+                if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
-            raise _bc_op_failed(_bc_v7) from _bc_v7
-        _bc_v3 = _bc_v6
-    _bc_v1 = _bc_v3
-    _bc_v9 = []
-    for _bc_v8 in _bc_v1:
-        _bc_v9.append([_bc_v8.k])
-    return ConfRatePkeyResult(["k"], _bc_v9)
+                raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+            raise _bc_op_failed(_bc_v12) from _bc_v12
+        _bc_v8 = _bc_v11
+    _bc_v6 = _bc_v8
+    _bc_v14 = []
+    for _bc_v13 in _bc_v6:
+        _bc_v14.append([_bc_v13.k])
+    return ConfRatePkeyResult(["k"], _bc_v14)
 
 
 def add_rates_once(rows: list[AddRatesOnceRows]) -> ConfRatePkeyResult:
+    # const records → _bc_v2
+    _bc_v2 = []
+    for _bc_v1 in rows:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1.k)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_AddRatesOnceRecord(_bc_v1.g, _bc_v3, _bc_v1.name))
     try:
         _bc_leaf_writable("ConfRate.createMany:k,g,name;k=@,g=@,name=@", None)
-    except Exception as _bc_v0:
-        raise _bc_op_failed(_bc_v0) from _bc_v0
-    # const written → _bc_v1
-    _bc_v2 = _bc_len(rows)
-    if (_bc_v2 == 0):
-        _bc_v3 = []
+    except Exception as _bc_v5:
+        raise _bc_op_failed(_bc_v5) from _bc_v5
+    # const written → _bc_v6
+    _bc_v7 = _bc_len(rows)
+    if (_bc_v7 == 0):
+        _bc_v8 = []
     else:
         try:
-            _bc_v6 = _bc_leaf_write_returning("INSERT INTO conf_rates (g, k, name) SELECT CAST(jt.g AS DECIMAL(65,0)), JSON_UNQUOTE(jt.k), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(_lm_n FOR ORDINALITY, g JSON PATH '$.g', k JSON PATH '$.k', name JSON PATH '$.name')) jt WHERE jt._lm_n BETWEEN ? AND ? AND jt._lm_n NOT IN (SELECT /*+ SUBQUERY(MATERIALIZATION) */ s.n FROM JSON_TABLE(?, '$[*]' COLUMNS(n BIGINT PATH '$')) AS s)", [[{"g": _bc_v4.g, "k": _bc_v4.k, "name": _bc_v4.name} for _bc_v4 in rows]], {"idColumn": "", "before": None, "after": {"sql": "/*d*/SELECT k FROM conf_rates WHERE (k) IN (SELECT JSON_UNQUOTE(v._lm_item_k) FROM JSON_TABLE(?, '$[*]' COLUMNS(_lm_n FOR ORDINALITY, _lm_item_k JSON PATH '$.k', _lm_value_k DECIMAL(65,s) PATH '$.k', _lm_time_k DATETIME(6) PATH '$.k')) AS v WHERE v._lm_n BETWEEN ? AND ? AND v._lm_n NOT IN (SELECT /*+ SUBQUERY(MATERIALIZATION) */ s.n FROM JSON_TABLE(?, '$[*]' COLUMNS(n BIGINT PATH '$')) AS s) AND (COERCIBILITY(k) < 5 OR k = v._lm_value_k OR JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(k), '$[0]')) IN ('DOUBLE', 'TIME') OR COERCIBILITY(IFNULL(k, k)) < 5 AND k = v._lm_time_k))", "params": [[{"g": _bc_v5.g, "k": _bc_v5.k, "name": _bc_v5.name} for _bc_v5 in rows]], "tail": " ORDER BY k"}, "anchorSql": "", "counted": True, "skipsDuplicate": True, "duplicates": {"sql": "/*d*/SELECT /*+ SET_VAR(group_concat_max_len = 1048576) */ CONCAT('SELECT v._lm_n AS n, ', GROUP_CONCAT(REPLACE(CONCAT(own, ' IS NOT NULL'), '{i}', i) ORDER BY i SEPARATOR ' OR '), ' AS found, CONCAT_WS('','', ', GROUP_CONCAT(REPLACE('IF(v._lm_c{i} > 1, CONCAT(''{i}:'', v._lm_g{i}), NULL)', '{i}', i) ORDER BY i SEPARATOR ', '), ') AS `keys` FROM (SELECT v.*, ', GROUP_CONCAT(REPLACE(CONCAT('IF(', absent, ', 0, COUNT(*) OVER (PARTITION BY ', given, ')) AS _lm_c{i}, MIN(v._lm_n) OVER (PARTITION BY ', given, ') AS _lm_g{i}'), '{i}', i) ORDER BY i SEPARATOR ', '), ' FROM JSON_TABLE(', CHAR(63 USING utf8mb4), ', ''$[*]'' COLUMNS(_lm_n FOR ORDINALITY, g DECIMAL(65,30) PATH ''$.g'', k DECIMAL(65,s) PATH ''$.k'', name JSON PATH ''$.name'')) AS v) AS v', GROUP_CONCAT(REPLACE(CONCAT(' LEFT JOIN conf_rates AS u{i} ON ', same), '{i}', i) ORDER BY i SEPARATOR ''), ' WHERE ', GROUP_CONCAT(REPLACE(CONCAT('v._lm_c{i} > 1 OR ', CONCAT(own, ' IS NOT NULL')), '{i}', i) ORDER BY i SEPARATOR ' OR '), ' ORDER BY v._lm_n FOR UPDATE OF ', GROUP_CONCAT(REPLACE('u{i}', '{i}', i) ORDER BY i SEPARATOR ', ')) AS `text` FROM (SELECT ROW_NUMBER() OVER (ORDER BY s.INDEX_NAME) AS i, MIN(w.own) AS own, GROUP_CONCAT(CONCAT(w.own, ' = ', w.given, IF(w.is_text, CONCAT(' COLLATE ', c.COLLATION_NAME), '')) SEPARATOR ' AND ') AS same, GROUP_CONCAT(CONCAT(w.given, IF(w.is_text, CONCAT(' COLLATE ', c.COLLATION_NAME), ''))) AS given, GROUP_CONCAT(CONCAT(w.given, ' IS NULL') SEPARATOR ' OR ') AS absent FROM information_schema.STATISTICS AS s LEFT JOIN information_schema.COLUMNS AS c ON c.TABLE_SCHEMA = s.TABLE_SCHEMA AND c.TABLE_NAME = s.TABLE_NAME AND c.COLUMN_NAME = s.COLUMN_NAME LEFT JOIN (SELECT 'g' AS name, 'u{i}.g' AS own, 'v.g' AS given, false AS is_text UNION ALL SELECT 'k' AS name, 'u{i}.k' AS own, 'v.k' AS given, false AS is_text UNION ALL SELECT 'name' AS name, 'u{i}.name' AS own, 'JSON_UNQUOTE(v.name)' AS given, true AS is_text) AS w ON w.name = s.COLUMN_NAME WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME = 'conf_rates' AND s.NON_UNIQUE = 0 GROUP BY s.INDEX_NAME HAVING SUM(CASE WHEN s.SUB_PART IS NOT NULL OR w.name IS NULL THEN 1 WHEN w.is_text THEN NOT (c.DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext') AND c.CHARACTER_SET_NAME = 'utf8mb4') ELSE c.DATA_TYPE NOT IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal') END) = 0) AS x", "params": [], "tail": ""}}, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0, 0, None, _bc_read154_fields, _bc_read154)
-        except Exception as _bc_v7:
-            if _bc_read_error(_bc_v7):
-                if _bc_builtins.isinstance(_bc_v7, BehaviorError):
+            _bc_v11 = _bc_leaf_write_returning("INSERT INTO conf_rates (g, k, name) SELECT CAST(jt.g AS DECIMAL(65,0)), JSON_UNQUOTE(jt.k), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(_lm_n FOR ORDINALITY, g JSON PATH '$.g', k JSON PATH '$.k', name JSON PATH '$.name')) jt WHERE jt._lm_n BETWEEN ? AND ? AND jt._lm_n NOT IN (SELECT /*+ SUBQUERY(MATERIALIZATION) */ s.n FROM JSON_TABLE(?, '$[*]' COLUMNS(n BIGINT PATH '$')) AS s)", [[{"g": _bc_v9.g, "k": _bc_v9.k, "name": _bc_v9.name} for _bc_v9 in _bc_v2]], {"idColumn": "", "before": None, "after": {"sql": "/*d*/SELECT k FROM conf_rates WHERE (k) IN (SELECT JSON_UNQUOTE(v._lm_item_k) FROM JSON_TABLE(?, '$[*]' COLUMNS(_lm_n FOR ORDINALITY, _lm_item_k JSON PATH '$.k', _lm_value_k DECIMAL(65,s) PATH '$.k', _lm_time_k DATETIME(6) PATH '$.k')) AS v WHERE v._lm_n BETWEEN ? AND ? AND v._lm_n NOT IN (SELECT /*+ SUBQUERY(MATERIALIZATION) */ s.n FROM JSON_TABLE(?, '$[*]' COLUMNS(n BIGINT PATH '$')) AS s) AND (COERCIBILITY(k) < 5 OR k = v._lm_value_k OR JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(k), '$[0]')) IN ('DOUBLE', 'TIME') OR COERCIBILITY(IFNULL(k, k)) < 5 AND k = v._lm_time_k))", "params": [[{"g": _bc_v10.g, "k": _bc_v10.k, "name": _bc_v10.name} for _bc_v10 in _bc_v2]], "tail": " ORDER BY k"}, "anchorSql": "", "counted": True, "skipsDuplicate": True, "duplicates": {"sql": "/*d*/SELECT /*+ SET_VAR(group_concat_max_len = 1048576) */ CONCAT('SELECT v._lm_n AS n, ', GROUP_CONCAT(REPLACE(CONCAT(own, ' IS NOT NULL'), '{i}', i) ORDER BY i SEPARATOR ' OR '), ' AS found, CONCAT_WS('','', ', GROUP_CONCAT(REPLACE('IF(v._lm_c{i} > 1, CONCAT(''{i}:'', v._lm_g{i}), NULL)', '{i}', i) ORDER BY i SEPARATOR ', '), ') AS `keys` FROM (SELECT v.*, ', GROUP_CONCAT(REPLACE(CONCAT('IF(', absent, ', 0, COUNT(*) OVER (PARTITION BY ', given, ')) AS _lm_c{i}, MIN(v._lm_n) OVER (PARTITION BY ', given, ') AS _lm_g{i}'), '{i}', i) ORDER BY i SEPARATOR ', '), ' FROM JSON_TABLE(', CHAR(63 USING utf8mb4), ', ''$[*]'' COLUMNS(_lm_n FOR ORDINALITY, g DECIMAL(65,30) PATH ''$.g'', k DECIMAL(65,s) PATH ''$.k'', name JSON PATH ''$.name'')) AS v) AS v', GROUP_CONCAT(REPLACE(CONCAT(' LEFT JOIN conf_rates AS u{i} ON ', same), '{i}', i) ORDER BY i SEPARATOR ''), ' WHERE ', GROUP_CONCAT(REPLACE(CONCAT('v._lm_c{i} > 1 OR ', CONCAT(own, ' IS NOT NULL')), '{i}', i) ORDER BY i SEPARATOR ' OR '), ' ORDER BY v._lm_n FOR UPDATE OF ', GROUP_CONCAT(REPLACE('u{i}', '{i}', i) ORDER BY i SEPARATOR ', ')) AS `text` FROM (SELECT ROW_NUMBER() OVER (ORDER BY s.INDEX_NAME) AS i, MIN(w.own) AS own, GROUP_CONCAT(CONCAT(w.own, ' = ', w.given, IF(w.is_text, CONCAT(' COLLATE ', c.COLLATION_NAME), '')) SEPARATOR ' AND ') AS same, GROUP_CONCAT(CONCAT(w.given, IF(w.is_text, CONCAT(' COLLATE ', c.COLLATION_NAME), ''))) AS given, GROUP_CONCAT(CONCAT(w.given, ' IS NULL') SEPARATOR ' OR ') AS absent FROM information_schema.STATISTICS AS s LEFT JOIN information_schema.COLUMNS AS c ON c.TABLE_SCHEMA = s.TABLE_SCHEMA AND c.TABLE_NAME = s.TABLE_NAME AND c.COLUMN_NAME = s.COLUMN_NAME LEFT JOIN (SELECT 'g' AS name, 'u{i}.g' AS own, 'v.g' AS given, false AS is_text UNION ALL SELECT 'k' AS name, 'u{i}.k' AS own, 'v.k' AS given, false AS is_text UNION ALL SELECT 'name' AS name, 'u{i}.name' AS own, 'JSON_UNQUOTE(v.name)' AS given, true AS is_text) AS w ON w.name = s.COLUMN_NAME WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME = 'conf_rates' AND s.NON_UNIQUE = 0 GROUP BY s.INDEX_NAME HAVING SUM(CASE WHEN s.SUB_PART IS NOT NULL OR w.name IS NULL THEN 1 WHEN w.is_text THEN NOT (c.DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext') AND c.CHARACTER_SET_NAME = 'utf8mb4') ELSE c.DATA_TYPE NOT IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal') END) = 0) AS x", "params": [], "tail": ""}}, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0, 0, None, _bc_read154_fields, _bc_read154)
+        except Exception as _bc_v12:
+            if _bc_read_error(_bc_v12):
+                if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
-            raise _bc_op_failed(_bc_v7) from _bc_v7
-        _bc_v3 = _bc_v6
-    _bc_v1 = _bc_v3
-    _bc_v9 = []
-    for _bc_v8 in _bc_v1:
-        _bc_v9.append([_bc_v8.k])
-    return ConfRatePkeyResult(["k"], _bc_v9)
+                raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+            raise _bc_op_failed(_bc_v12) from _bc_v12
+        _bc_v8 = _bc_v11
+    _bc_v6 = _bc_v8
+    _bc_v14 = []
+    for _bc_v13 in _bc_v6:
+        _bc_v14.append([_bc_v13.k])
+    return ConfRatePkeyResult(["k"], _bc_v14)
 
 
 def rename_rates(keys: list[str], to: str, g: int | None=None) -> ConfRatePkeyResult:
-    # const written → _bc_v3
+    # const written → _bc_v11
+    _bc_v2 = []
+    for _bc_v1 in keys:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_bc_v3)
+    _bc_v7 = []
+    for _bc_v6 in keys:
+        try:
+            _bc_v8 = _bc_leaf_numeral(_bc_v6)
+        except Exception as _bc_v9:
+            raise _bc_op_failed(_bc_v9) from _bc_v9
+        _bc_v7.append(_bc_v8)
     try:
-        _bc_v3 = _bc_leaf_write_returning("/*v*/UPDATE conf_rates SET name = ?", [to], {"idColumn": "", "before": {"sql": "/*v*/SELECT k FROM conf_rates", "params": [], "tail": " ORDER BY k FOR UPDATE"}, "after": None, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "ConfRate.update:k,g,name;name=0", "", 0, 0, {"db": None, "parts": [{"lead": " WHERE ", "join": " AND ", "items": [{"skipped": False, "sql": "((k IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(k, k)) < 5 OR k IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))))", "params": [keys, keys]}, {"skipped": (g is None), "sql": "g = ?", "params": [g]}], "tail": "", "tailParams": [], "needed": False}], "guard": None, "cast": None}, _bc_read154_fields, _bc_read154)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
+        _bc_v11 = _bc_leaf_write_returning("/*v*/UPDATE conf_rates SET name = ?", [to], {"idColumn": "", "before": {"sql": "/*v*/SELECT k FROM conf_rates", "params": [], "tail": " ORDER BY k FOR UPDATE"}, "after": None, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "ConfRate.update:k,g,name;name=0", "", 0, 0, {"db": None, "parts": [{"lead": " WHERE ", "join": " AND ", "items": [{"skipped": False, "sql": "((k IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(k, k)) < 5 OR k IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))))", "params": [_bc_v2, _bc_v7]}, {"skipped": (g is None), "sql": "g = ?", "params": [g]}], "tail": "", "tailParams": [], "needed": False}], "guard": None, "cast": None}, _bc_read154_fields, _bc_read154)
+    except Exception as _bc_v12:
+        if _bc_read_error(_bc_v12):
+            if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    _bc_v6 = []
-    for _bc_v5 in _bc_v3:
-        _bc_v6.append([_bc_v5.k])
-    return ConfRatePkeyResult(["k"], _bc_v6)
+            raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+        raise _bc_op_failed(_bc_v12) from _bc_v12
+    _bc_v14 = []
+    for _bc_v13 in _bc_v11:
+        _bc_v14.append([_bc_v13.k])
+    return ConfRatePkeyResult(["k"], _bc_v14)
 
 
 def remove_rates(keys: list[str], g: int | None=None) -> ConfRatePkeyResult:
-    # const written → _bc_v3
+    # const written → _bc_v11
+    _bc_v2 = []
+    for _bc_v1 in keys:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_bc_v3)
+    _bc_v7 = []
+    for _bc_v6 in keys:
+        try:
+            _bc_v8 = _bc_leaf_numeral(_bc_v6)
+        except Exception as _bc_v9:
+            raise _bc_op_failed(_bc_v9) from _bc_v9
+        _bc_v7.append(_bc_v8)
     try:
-        _bc_v3 = _bc_leaf_write_returning("/*v*/DELETE FROM conf_rates", [], {"idColumn": "", "before": {"sql": "/*v*/SELECT k FROM conf_rates", "params": [], "tail": " ORDER BY k FOR UPDATE"}, "after": None, "anchorSql": "", "counted": True, "skipsDuplicate": False, "duplicates": None}, "ConfRate.delete:k,g,name", "", 0, 0, {"db": None, "parts": [{"lead": " WHERE ", "join": " AND ", "items": [{"skipped": False, "sql": "((k IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(k, k)) < 5 OR k IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))))", "params": [keys, keys]}, {"skipped": (g is None), "sql": "g = ?", "params": [g]}], "tail": "", "tailParams": [], "needed": False}], "guard": None, "cast": None}, _bc_read154_fields, _bc_read154)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
+        _bc_v11 = _bc_leaf_write_returning("/*v*/DELETE FROM conf_rates", [], {"idColumn": "", "before": {"sql": "/*v*/SELECT k FROM conf_rates", "params": [], "tail": " ORDER BY k FOR UPDATE"}, "after": None, "anchorSql": "", "counted": True, "skipsDuplicate": False, "duplicates": None}, "ConfRate.delete:k,g,name", "", 0, 0, {"db": None, "parts": [{"lead": " WHERE ", "join": " AND ", "items": [{"skipped": False, "sql": "((k IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(k, k)) < 5 OR k IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))))", "params": [_bc_v2, _bc_v7]}, {"skipped": (g is None), "sql": "g = ?", "params": [g]}], "tail": "", "tailParams": [], "needed": False}], "guard": None, "cast": None}, _bc_read154_fields, _bc_read154)
+    except Exception as _bc_v12:
+        if _bc_read_error(_bc_v12):
+            if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    _bc_v6 = []
-    for _bc_v5 in _bc_v3:
-        _bc_v6.append([_bc_v5.k])
-    return ConfRatePkeyResult(["k"], _bc_v6)
+            raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+        raise _bc_op_failed(_bc_v12) from _bc_v12
+    _bc_v14 = []
+    for _bc_v13 in _bc_v11:
+        _bc_v14.append([_bc_v13.k])
+    return ConfRatePkeyResult(["k"], _bc_v14)
 
 
 def sums_of(ids: list[str]) -> list[_behaviors_mysql_rows.SumsOfConfSum]:
+    _bc_v2 = []
+    for _bc_v1 in ids:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_bc_v3)
+    _bc_v7 = []
+    for _bc_v6 in ids:
+        try:
+            _bc_v8 = _bc_leaf_numeral(_bc_v6)
+        except Exception as _bc_v9:
+            raise _bc_op_failed(_bc_v9) from _bc_v9
+        _bc_v7.append(_bc_v8)
     try:
-        _bc_v3 = _bc_leaf_query("/*v*/SELECT name FROM conf_sums WHERE ((id IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(id, id)) < 5 OR id IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/)))) ORDER BY name ASC", [ids, ids], "ConfSum.find:id,name", " AND ", 146, 2, None, _bc_read155_fields, _bc_read155)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
+        _bc_v11 = _bc_leaf_query("/*v*/SELECT name FROM conf_sums WHERE ((id IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(id, id)) < 5 OR id IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/)))) ORDER BY name ASC", [_bc_v2, _bc_v7], "ConfSum.find:id,name", " AND ", 146, 2, None, _bc_read155_fields, _bc_read155)
+    except Exception as _bc_v12:
+        if _bc_read_error(_bc_v12):
+            if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    return _bc_v3
+            raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+        raise _bc_op_failed(_bc_v12) from _bc_v12
+    return _bc_v11
 
 
 def sums_not_of(ids: list[str]) -> list[_behaviors_mysql_rows.SumsNotOfConfSum]:
-    _bc_v5 = _bc_len(ids)
+    _bc_v2 = []
+    for _bc_v1 in ids:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_bc_v3)
+    _bc_v7 = []
+    for _bc_v6 in ids:
+        try:
+            _bc_v8 = _bc_leaf_numeral(_bc_v6)
+        except Exception as _bc_v9:
+            raise _bc_op_failed(_bc_v9) from _bc_v9
+        _bc_v7.append(_bc_v8)
+    _bc_v12 = []
+    for _bc_v11 in ids:
+        try:
+            _bc_v13 = _bc_leaf_numeral(_bc_v11)
+        except Exception as _bc_v14:
+            raise _bc_op_failed(_bc_v14) from _bc_v14
+        _bc_v12.append(_bc_v13)
+    _bc_v17 = []
+    for _bc_v16 in ids:
+        try:
+            _bc_v18 = _bc_leaf_numeral(_bc_v16)
+        except Exception as _bc_v19:
+            raise _bc_op_failed(_bc_v19) from _bc_v19
+        _bc_v17.append(_bc_v18)
+    _bc_v21 = _bc_len(ids)
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/SELECT name FROM conf_sums WHERE ((((COERCIBILITY(IFNULL(conf_sums.id, conf_sums.id)) < 5 AND conf_sums.id NOT IN (/*[*/?/*]*/) AND (/*[*//*3*/?/*]*/ OR (conf_sums.id, 1) NOT IN (/*[*/(?/*3*/, 1)/*]*/)) OR NOT COERCIBILITY(IFNULL(conf_sums.id, conf_sums.id)) < 5 AND conf_sums.id NOT IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))) AND ?)) ORDER BY name ASC", [ids, ids, ids, ids, (_bc_v5 > 0)], "ConfSum.find:id,name", " AND ", 338, 5, None, _bc_read156_fields, _bc_read156)
-    except Exception as _bc_v7:
-        if _bc_read_error(_bc_v7):
-            if _bc_builtins.isinstance(_bc_v7, BehaviorError):
+        _bc_v22 = _bc_leaf_query("/*v*/SELECT name FROM conf_sums WHERE ((((COERCIBILITY(IFNULL(conf_sums.id, conf_sums.id)) < 5 AND conf_sums.id NOT IN (/*[*/?/*]*/) AND (/*[*//*3*/?/*]*/ OR (conf_sums.id, 1) NOT IN (/*[*/(?/*3*/, 1)/*]*/)) OR NOT COERCIBILITY(IFNULL(conf_sums.id, conf_sums.id)) < 5 AND conf_sums.id NOT IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))) AND ?)) ORDER BY name ASC", [_bc_v2, _bc_v7, _bc_v12, _bc_v17, (_bc_v21 > 0)], "ConfSum.find:id,name", " AND ", 338, 5, None, _bc_read156_fields, _bc_read156)
+    except Exception as _bc_v23:
+        if _bc_read_error(_bc_v23):
+            if _bc_builtins.isinstance(_bc_v23, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
-        raise _bc_op_failed(_bc_v7) from _bc_v7
-    return _bc_v6
+            raise BehaviorError(_bc_v23.code, _bc_builtins.str(_bc_v23), _bc_v23.detail) from _bc_v23
+        raise _bc_op_failed(_bc_v23) from _bc_v23
+    return _bc_v22
 
 
 def rename_sums(rows: list[RenameSumsRows]) -> None:
+    # const records → _bc_v2
+    _bc_v2 = []
+    for _bc_v1 in rows:
+        try:
+            _bc_v3 = _bc_leaf_numeral(_bc_v1.id)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
+        _bc_v2.append(_RenameSumsRecord(_bc_v3, _bc_v1.name))
     try:
         _bc_leaf_writable("ConfSum.updateMany:id,name;id!@,name=@", None)
-    except Exception as _bc_v0:
-        raise _bc_op_failed(_bc_v0) from _bc_v0
-    _bc_v3 = _bc_len(rows)
-    if (not (_bc_v3 == 0)):
+    except Exception as _bc_v5:
+        raise _bc_op_failed(_bc_v5) from _bc_v5
+    _bc_v8 = _bc_len(rows)
+    if (not (_bc_v8 == 0)):
         try:
-            _bc_leaf_write_sql("/*d*/UPDATE conf_sums AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(_lm_item_id JSON PATH '$.id', _lm_value_id DECIMAL(65,s) PATH '$.id', _lm_time_id DATETIME(6) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = JSON_UNQUOTE(v._lm_item_id) AND (COERCIBILITY(u.id) < 5 OR u.id = v._lm_value_id OR JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(u.id), '$[0]')) IN ('DOUBLE', 'TIME') OR COERCIBILITY(IFNULL(u.id, u.id)) < 5 AND u.id = v._lm_time_id) SET u.name = JSON_UNQUOTE(v.name)", [[{"id": _bc_v1.id, "name": _bc_v1.name} for _bc_v1 in rows]], "ConfSum.updateMany:id,name;id!@,name=@", " WHERE ", 464, 1, None)
-        except Exception as _bc_v2:
-            raise _bc_op_failed(_bc_v2) from _bc_v2
+            _bc_leaf_write_sql("/*d*/UPDATE conf_sums AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(_lm_item_id JSON PATH '$.id', _lm_value_id DECIMAL(65,s) PATH '$.id', _lm_time_id DATETIME(6) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = JSON_UNQUOTE(v._lm_item_id) AND (COERCIBILITY(u.id) < 5 OR u.id = v._lm_value_id OR JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(u.id), '$[0]')) IN ('DOUBLE', 'TIME') OR COERCIBILITY(IFNULL(u.id, u.id)) < 5 AND u.id = v._lm_time_id) SET u.name = JSON_UNQUOTE(v.name)", [[{"id": _bc_v6.id, "name": _bc_v6.name} for _bc_v6 in _bc_v2]], "ConfSum.updateMany:id,name;id!@,name=@", " WHERE ", 464, 1, None)
+        except Exception as _bc_v7:
+            raise _bc_op_failed(_bc_v7) from _bc_v7
     return None
 
 
 def remove_sums(ids: list[str]) -> None:
+    _bc_v1 = []
+    for _bc_v0 in ids:
+        try:
+            _bc_v2 = _bc_leaf_numeral(_bc_v0)
+        except Exception as _bc_v3:
+            raise _bc_op_failed(_bc_v3) from _bc_v3
+        _bc_v1.append(_bc_v2)
+    _bc_v6 = []
+    for _bc_v5 in ids:
+        try:
+            _bc_v7 = _bc_leaf_numeral(_bc_v5)
+        except Exception as _bc_v8:
+            raise _bc_op_failed(_bc_v8) from _bc_v8
+        _bc_v6.append(_bc_v7)
     try:
-        _bc_leaf_write_sql("/*v*/DELETE FROM conf_sums WHERE ((id IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(id, id)) < 5 OR id IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))))", [ids, ids], "ConfSum.delete:id,name", " AND ", 141, 2, None)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_leaf_write_sql("/*v*/DELETE FROM conf_sums WHERE ((id IN (/*[*/?/*]*/) AND (COERCIBILITY(IFNULL(id, id)) < 5 OR id IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/))))", [_bc_v1, _bc_v6], "ConfSum.delete:id,name", " AND ", 141, 2, None)
+    except Exception as _bc_v10:
+        raise _bc_op_failed(_bc_v10) from _bc_v10
     return None
 
 
@@ -13007,73 +13132,9 @@ def remove_lots_of_times(times: list[str]) -> None:
     return None
 
 
-def labels_of_number(n: int) -> list[_behaviors_mysql_rows.ConfLabel]:
-    try:
-        _bc_v1 = _bc_leaf_query("SELECT * FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC", [n], "ConfLabel.find:id,kind,label", " AND ", 49, 1, None, _bc_read160_fields, _bc_read160)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
-
-
-def labels_of_numbers(ns: list[int]) -> list[_behaviors_mysql_rows.ConfLabel]:
-    try:
-        _bc_v2 = _bc_leaf_query("/*v*/SELECT * FROM conf_labels WHERE label IN (/*[*/CONCAT(?)/*]*/) ORDER BY id ASC", [ns], "ConfLabel.find:id,kind,label", " AND ", 67, 1, None, _bc_read160_fields, _bc_read160)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
-
-
-def labels_of_fraction(n: float) -> list[_behaviors_mysql_rows.LabelsOfFractionConfLabel]:
-    try:
-        _bc_v1 = _bc_leaf_query("SELECT kind FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC", [n], "ConfLabel.find:id,kind,label", " AND ", 52, 1, None, _bc_read161_fields, _bc_read161)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
-
-
-def labels_keyed(first: int, second: int, n: int) -> list[_behaviors_mysql_rows.ConfLabel]:
-    # const keys → _bc_v0
-    _bc_v0 = [first, second]
-    # const keys2 → _bc_v1
-    _bc_v1 = [n, n]
-    try:
-        _bc_v5 = _bc_leaf_query("/*v*/SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT c0, JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, CONCAT(?))/*]*/), '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) ORDER BY id ASC", [_bc_v0, _bc_v1], "ConfLabel.find:id,kind,label", " AND ", 246, 2, None, _bc_read160_fields, _bc_read160)
-    except Exception as _bc_v6:
-        if _bc_read_error(_bc_v6):
-            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    return _bc_v5
-
-
 def labels_cast(n: int) -> list[_behaviors_mysql_rows.ConfLabel]:
     try:
         _bc_v1 = _bc_leaf_query("SELECT * FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC", [n], "ConfLabel.find:id,kind,label", " AND ", 49, 1, None, _bc_read160_fields, _bc_read160)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
-
-
-def labels_of_flag(flag: bool) -> list[_behaviors_mysql_rows.LabelsOfFlagConfLabel]:
-    try:
-        _bc_v1 = _bc_leaf_query("SELECT kind FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC", [flag], "ConfLabel.find:id,kind,label", " AND ", 52, 1, None, _bc_read162_fields, _bc_read162)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
@@ -13405,7 +13466,7 @@ def _conf_member_last_items(keys: list[_Pair[int, int]]) -> list[_behaviors_mysq
 
 def _conf_member_badges(keys: list[int]) -> list[_behaviors_mysql_rows.ConfBadge]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/SELECT * FROM scp_other.conf_badges WHERE member_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read163_fields, _bc_read163)
+        _bc_v2 = _bc_leaf_query("/*v*/SELECT * FROM scp_other.conf_badges WHERE member_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read161_fields, _bc_read161)
     except Exception as _bc_v3:
         if _bc_read_error(_bc_v3):
             if _bc_builtins.isinstance(_bc_v3, BehaviorError):
@@ -13417,7 +13478,7 @@ def _conf_member_badges(keys: list[int]) -> list[_behaviors_mysql_rows.ConfBadge
 
 def _conf_member_other_items(keys: list[int]) -> list[_behaviors_mysql_rows.ConfOtherItem]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/SELECT * FROM conf_items WHERE member_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, {"db": "other", "parts": None, "guard": None, "cast": None}, _bc_read164_fields, _bc_read164)
+        _bc_v2 = _bc_leaf_query("/*v*/SELECT * FROM conf_items WHERE member_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, {"db": "other", "parts": None, "guard": None, "cast": None}, _bc_read162_fields, _bc_read162)
     except Exception as _bc_v3:
         if _bc_read_error(_bc_v3):
             if _bc_builtins.isinstance(_bc_v3, BehaviorError):
@@ -13496,7 +13557,7 @@ def _conf_slot_kept_bookings(keys: list[_Pair[str, str]]) -> list[_behaviors_mys
     except Exception as _bc_v5:
         raise _bc_op_failed(_bc_v5) from _bc_v5
     try:
-        _bc_v7 = _bc_leaf_query("/*v*/SELECT * FROM conf_bookings WHERE id < ? AND (at, room) IN (SELECT JSON_UNQUOTE(c0), JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) AND (id > ?) ORDER BY id ASC", [13, _bc_v1, _bc_v4, 11], "", "", 0, 0, None, _bc_read165_fields, _bc_read165)
+        _bc_v7 = _bc_leaf_query("/*v*/SELECT * FROM conf_bookings WHERE id < ? AND (at, room) IN (SELECT JSON_UNQUOTE(c0), JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) AND (id > ?) ORDER BY id ASC", [13, _bc_v1, _bc_v4, 11], "", "", 0, 0, None, _bc_read163_fields, _bc_read163)
     except Exception as _bc_v8:
         if _bc_read_error(_bc_v8):
             if _bc_builtins.isinstance(_bc_v8, BehaviorError):
@@ -13516,7 +13577,7 @@ def _conf_slot_kept_bookings_equal(keys: list[_Pair[str, str]]) -> list[_Pair[in
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN (VALUES /*[*/ROW(/*n*/, CAST(? AS DATETIME(6)), ?)/*]*/) AS _keys(n, k0, k1) ON conf_bookings.at = _keys.k0 AND conf_bookings.room = _keys.k1 GROUP BY _keys.n, conf_bookings.at, CAST(conf_bookings.room AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read166_fields, _bc_read166)
+        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN (VALUES /*[*/ROW(/*n*/, CAST(? AS DATETIME(6)), ?)/*]*/) AS _keys(n, k0, k1) ON conf_bookings.at = _keys.k0 AND conf_bookings.room = _keys.k1 GROUP BY _keys.n, conf_bookings.at, CAST(conf_bookings.room AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read164_fields, _bc_read164)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
@@ -13535,7 +13596,7 @@ def _conf_slot_kept_bookings_equal(keys: list[_Pair[str, str]]) -> list[_Pair[in
 
 def _conf_slot_queried_by_id(keys: list[int]) -> list[_behaviors_mysql_rows.ConfQueriedBooking]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE slot_id IN (/*[*/?/*]*/) ORDER BY id ASC", [100, keys], "", "", 0, 0, None, _bc_read167_fields, _bc_read167)
+        _bc_v2 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE slot_id IN (/*[*/?/*]*/) ORDER BY id ASC", [100, keys], "", "", 0, 0, None, _bc_read165_fields, _bc_read165)
     except Exception as _bc_v3:
         if _bc_read_error(_bc_v3):
             if _bc_builtins.isinstance(_bc_v3, BehaviorError):
@@ -13547,7 +13608,7 @@ def _conf_slot_queried_by_id(keys: list[int]) -> list[_behaviors_mysql_rows.Conf
 
 def _conf_slot_queried_by_at(keys: list[str]) -> list[_behaviors_mysql_rows.ConfQueriedBooking]:
     try:
-        _bc_v3 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE ((at IN (/*[*/CAST(? AS DATETIME(6))/*]*/) OR at IN (/*[*/?/*]*/))) ORDER BY id ASC", [100, keys, keys], "", "", 0, 0, None, _bc_read167_fields, _bc_read167)
+        _bc_v3 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE ((at IN (/*[*/CAST(? AS DATETIME(6))/*]*/) OR at IN (/*[*/?/*]*/))) ORDER BY id ASC", [100, keys, keys], "", "", 0, 0, None, _bc_read165_fields, _bc_read165)
     except Exception as _bc_v4:
         if _bc_read_error(_bc_v4):
             if _bc_builtins.isinstance(_bc_v4, BehaviorError):
@@ -13567,7 +13628,7 @@ def _conf_slot_queried_by_room(keys: list[_Pair[str, str]]) -> list[_behaviors_m
     except Exception as _bc_v5:
         raise _bc_op_failed(_bc_v5) from _bc_v5
     try:
-        _bc_v7 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE (at, room) IN (SELECT JSON_UNQUOTE(c0), JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) ORDER BY id ASC", [100, _bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read167_fields, _bc_read167)
+        _bc_v7 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE (at, room) IN (SELECT JSON_UNQUOTE(c0), JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) ORDER BY id ASC", [100, _bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read165_fields, _bc_read165)
     except Exception as _bc_v8:
         if _bc_read_error(_bc_v8):
             if _bc_builtins.isinstance(_bc_v8, BehaviorError):
@@ -13587,7 +13648,7 @@ def _conf_slot_queried_by_room_equal(keys: list[_Pair[str, str]]) -> list[_Pair[
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN (VALUES /*[*/ROW(/*n*/, CAST(? AS DATETIME(6)), ?)/*]*/) AS _keys(n, k0, k1) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, CAST(queried_bookings.room AS BINARY)", [100, _bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read168_fields, _bc_read168)
+        _bc_v6 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN (VALUES /*[*/ROW(/*n*/, CAST(? AS DATETIME(6)), ?)/*]*/) AS _keys(n, k0, k1) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, CAST(queried_bookings.room AS BINARY)", [100, _bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read166_fields, _bc_read166)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
@@ -13606,7 +13667,7 @@ def _conf_slot_queried_by_room_equal(keys: list[_Pair[str, str]]) -> list[_Pair[
 
 def _conf_slot_last_queried_by_at(keys: list[str]) -> list[_behaviors_mysql_rows.ConfQueriedBooking]:
     try:
-        _bc_v3 = _bc_leaf_query("/*v*/WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE ((at IN (/*[*/CAST(? AS DATETIME(6))/*]*/) OR at IN (/*[*/?/*]*/)))) SELECT * FROM ranked WHERE _lm_rn <= 1", [100, keys, keys], "", "", 0, 0, None, _bc_read167_fields, _bc_read167)
+        _bc_v3 = _bc_leaf_query("/*v*/WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE ((at IN (/*[*/CAST(? AS DATETIME(6))/*]*/) OR at IN (/*[*/?/*]*/)))) SELECT * FROM ranked WHERE _lm_rn <= 1", [100, keys, keys], "", "", 0, 0, None, _bc_read165_fields, _bc_read165)
     except Exception as _bc_v4:
         if _bc_read_error(_bc_v4):
             if _bc_builtins.isinstance(_bc_v4, BehaviorError):
@@ -13626,7 +13687,7 @@ def _conf_slot_last_queried_by_room(keys: list[_Pair[str, str]]) -> list[_behavi
     except Exception as _bc_v5:
         raise _bc_op_failed(_bc_v5) from _bc_v5
     try:
-        _bc_v7 = _bc_leaf_query("/*v*/WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at, room ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE (at, room) IN (SELECT JSON_UNQUOTE(c0), JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys)) SELECT * FROM ranked WHERE _lm_rn <= 1", [100, _bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read167_fields, _bc_read167)
+        _bc_v7 = _bc_leaf_query("/*v*/WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at, room ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE (at, room) IN (SELECT JSON_UNQUOTE(c0), JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys)) SELECT * FROM ranked WHERE _lm_rn <= 1", [100, _bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read165_fields, _bc_read165)
     except Exception as _bc_v8:
         if _bc_read_error(_bc_v8):
             if _bc_builtins.isinstance(_bc_v8, BehaviorError):
@@ -13646,7 +13707,7 @@ def _conf_slot_last_queried_by_room_equal(keys: list[_Pair[str, str]]) -> list[_
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN (VALUES /*[*/ROW(/*n*/, CAST(? AS DATETIME(6)), ?)/*]*/) AS _keys(n, k0, k1) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, CAST(queried_bookings.room AS BINARY)", [100, _bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read168_fields, _bc_read168)
+        _bc_v6 = _bc_leaf_query("/*v*/WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN (VALUES /*[*/ROW(/*n*/, CAST(? AS DATETIME(6)), ?)/*]*/) AS _keys(n, k0, k1) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, CAST(queried_bookings.room AS BINARY)", [100, _bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read166_fields, _bc_read166)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
@@ -13781,7 +13842,7 @@ def _option_match_equal(keys: list[_Pair[int, str]]) -> list[_Pair[int, _Pair[in
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN (VALUES /*[*/ROW(/*n*/, ?, ?)/*]*/) AS _keys(n, k0, k1) ON impl.fn = _keys.k0 AND impl.nil = _keys.k1 GROUP BY _keys.n, impl.fn, CAST(impl.nil AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read169_fields, _bc_read169)
+        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN (VALUES /*[*/ROW(/*n*/, ?, ?)/*]*/) AS _keys(n, k0, k1) ON impl.fn = _keys.k0 AND impl.nil = _keys.k1 GROUP BY _keys.n, impl.fn, CAST(impl.nil AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read167_fields, _bc_read167)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
@@ -13820,7 +13881,7 @@ def _vec_import(keys: list[str]) -> list[_behaviors_mysql_rows.List]:
 
 def _vec_import_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(pass.class) AS class FROM pass JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON pass.class = _keys.k0 GROUP BY _keys.n, CAST(pass.class AS BINARY)", [keys], "", "", 0, 0, None, _bc_read170_fields, _bc_read170)
+        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(pass.class) AS class FROM pass JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON pass.class = _keys.k0 GROUP BY _keys.n, CAST(pass.class AS BINARY)", [keys], "", "", 0, 0, None, _bc_read168_fields, _bc_read168)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
@@ -13847,7 +13908,7 @@ def _list_is(keys: list[str]) -> list[_behaviors_mysql_rows.Vec]:
 
 def _list_is_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(trait.class) AS class FROM trait JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON trait.class = _keys.k0 GROUP BY _keys.n, CAST(trait.class AS BINARY)", [keys], "", "", 0, 0, None, _bc_read171_fields, _bc_read171)
+        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(trait.class) AS class FROM trait JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON trait.class = _keys.k0 GROUP BY _keys.n, CAST(trait.class AS BINARY)", [keys], "", "", 0, 0, None, _bc_read169_fields, _bc_read169)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
@@ -13890,7 +13951,7 @@ def _vec_from_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[str, s
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN (VALUES /*[*/ROW(/*n*/, ?, ?)/*]*/) AS _keys(n, k0, k1) ON pass.class = _keys.k0 AND pass.this = _keys.k1 GROUP BY _keys.n, CAST(pass.class AS BINARY), CAST(pass.this AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read172_fields, _bc_read172)
+        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN (VALUES /*[*/ROW(/*n*/, ?, ?)/*]*/) AS _keys(n, k0, k1) ON pass.class = _keys.k0 AND pass.this = _keys.k1 GROUP BY _keys.n, CAST(pass.class AS BINARY), CAST(pass.this AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read170_fields, _bc_read170)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
@@ -13917,7 +13978,7 @@ def _conf_writer_new_posts(keys: list[int]) -> list[_behaviors_mysql_rows.ConfWr
 
 def _conf_writer_old_posts(keys: list[int]) -> list[_behaviors_mysql_rows.ConfWriterOldPostsConfNewPost]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/SELECT id, author_id FROM conf_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read173_fields, _bc_read173)
+        _bc_v2 = _bc_leaf_query("/*v*/SELECT id, author_id FROM conf_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read171_fields, _bc_read171)
     except Exception as _bc_v3:
         if _bc_read_error(_bc_v3):
             if _bc_builtins.isinstance(_bc_v3, BehaviorError):
@@ -13929,7 +13990,7 @@ def _conf_writer_old_posts(keys: list[int]) -> list[_behaviors_mysql_rows.ConfWr
 
 def _conf_writer_first_post(keys: list[int]) -> list[_behaviors_mysql_rows.ConfWriterFirstPostConfNewPost]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (/*[*/?/*]*/)) SELECT id, author_id FROM ranked WHERE _lm_rn <= 1", [keys], "", "", 0, 0, None, _bc_read174_fields, _bc_read174)
+        _bc_v2 = _bc_leaf_query("/*v*/WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (/*[*/?/*]*/)) SELECT id, author_id FROM ranked WHERE _lm_rn <= 1", [keys], "", "", 0, 0, None, _bc_read172_fields, _bc_read172)
     except Exception as _bc_v3:
         if _bc_read_error(_bc_v3):
             if _bc_builtins.isinstance(_bc_v3, BehaviorError):
@@ -13941,7 +14002,7 @@ def _conf_writer_first_post(keys: list[int]) -> list[_behaviors_mysql_rows.ConfW
 
 def _conf_writer_new_post(keys: list[int]) -> list[_behaviors_mysql_rows.ConfWriterNewPostConfNewPost]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/SELECT id, author_id FROM conf_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY created_at DESC", [keys], "", "", 0, 0, None, _bc_read175_fields, _bc_read175)
+        _bc_v2 = _bc_leaf_query("/*v*/SELECT id, author_id FROM conf_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY created_at DESC", [keys], "", "", 0, 0, None, _bc_read173_fields, _bc_read173)
     except Exception as _bc_v3:
         if _bc_read_error(_bc_v3):
             if _bc_builtins.isinstance(_bc_v3, BehaviorError):
@@ -14187,7 +14248,7 @@ def _conf_payer_paid_by_code(keys: list[str]) -> list[_behaviors_mysql_rows.Conf
 
 def _conf_payer_paid_by_code_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON conf_payments.code = _keys.k0 GROUP BY _keys.n, CAST(conf_payments.code AS BINARY)", [keys], "", "", 0, 0, None, _bc_read176_fields, _bc_read176)
+        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON conf_payments.code = _keys.k0 GROUP BY _keys.n, CAST(conf_payments.code AS BINARY)", [keys], "", "", 0, 0, None, _bc_read174_fields, _bc_read174)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
@@ -14214,7 +14275,7 @@ def _conf_payer_paid_by_uid(keys: list[str]) -> list[_behaviors_mysql_rows.ConfP
 
 def _conf_payer_paid_by_uid_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(conf_payments.uid) AS uid FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON conf_payments.uid = _keys.k0 GROUP BY _keys.n, CAST(conf_payments.uid AS BINARY)", [keys], "", "", 0, 0, None, _bc_read177_fields, _bc_read177)
+        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(conf_payments.uid) AS uid FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON conf_payments.uid = _keys.k0 GROUP BY _keys.n, CAST(conf_payments.uid AS BINARY)", [keys], "", "", 0, 0, None, _bc_read175_fields, _bc_read175)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
@@ -14268,7 +14329,7 @@ def _conf_payer_paid_by_exact(keys: list[str]) -> list[_behaviors_mysql_rows.Con
 
 def _conf_payer_paid_by_exact_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON conf_payments.exact = _keys.k0 GROUP BY _keys.n, CAST(conf_payments.exact AS BINARY)", [keys], "", "", 0, 0, None, _bc_read178_fields, _bc_read178)
+        _bc_v1 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?)/*]*/) AS _keys(n, k0) ON conf_payments.exact = _keys.k0 GROUP BY _keys.n, CAST(conf_payments.exact AS BINARY)", [keys], "", "", 0, 0, None, _bc_read176_fields, _bc_read176)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
@@ -14331,7 +14392,7 @@ def _conf_payer_paid_by_part_and_word_equal(keys: list[_Pair[int, str]]) -> list
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?, ?)/*]*/) AS _keys(n, k0, k1) ON conf_payments.part = _keys.k0 AND conf_payments.word = _keys.k1 GROUP BY _keys.n, conf_payments.part, CAST(conf_payments.word AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read179_fields, _bc_read179)
+        _bc_v6 = _bc_leaf_query("/*v*/SELECT _keys.n AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN (VALUES /*[*/ROW(/*n*/, ?, ?)/*]*/) AS _keys(n, k0, k1) ON conf_payments.part = _keys.k0 AND conf_payments.word = _keys.k1 GROUP BY _keys.n, conf_payments.part, CAST(conf_payments.word AS BINARY)", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read177_fields, _bc_read177)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
@@ -14602,4 +14663,4 @@ def _conf_rate_last_use(keys: list[str]) -> list[_behaviors_mysql_rows.ConfRateU
 
 
 # The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>).
-COMPONENT_NAMES_NATIVE = ("posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "_m112", "_m113", "_m114", "_m115", "renameUnpublished", "_m117", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsOfNumber", "labelsOfNumbers", "labelsOfFraction", "labelsKeyed", "labelsCast", "labelsOfFlag", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByUidEqual", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse")
+COMPONENT_NAMES_NATIVE = ("posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "_m112", "_m113", "_m114", "_m115", "renameUnpublished", "_m117", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsCast", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByUidEqual", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse")

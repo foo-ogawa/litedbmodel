@@ -167,7 +167,7 @@ namespace {
         public const EXPECTED_SPEC_VERSIONS = ['behavior' => 6, 'expression' => 2, 'plan' => 1];
 
         /** The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>). */
-        public const COMPONENT_NAMES_NATIVE = ["load", "loadNew", "byCodes", "byKinds", "add", "rename", "setKinds", "addDocs", "tagsAsText", "numbersOf", "fractionsOf", "fractionsIn", "numbered", "renumber", "_codeByCode", "_codeByCodeEqual", "_codeByKind", "_codeByKindEqual", "_codeByBoth", "_codeByBothEqual", "_codeByText", "_codeByTextEqual", "_codeFirst", "_codeFirstEqual", "_codeFirstOfBoth", "_codeFirstOfBothEqual", "_codeNewItems", "_codeNewItemsEqual"];
+        public const COMPONENT_NAMES_NATIVE = ["load", "loadNew", "byCodes", "byKinds", "add", "rename", "setKinds", "addDocs", "tagsAsText", "numbered", "renumber", "_codeByCode", "_codeByCodeEqual", "_codeByKind", "_codeByKindEqual", "_codeByBoth", "_codeByBothEqual", "_codeByText", "_codeByTextEqual", "_codeFirst", "_codeFirstEqual", "_codeFirstOfBoth", "_codeFirstOfBothEqual", "_codeNewItems", "_codeNewItemsEqual"];
 
         private static function _bc_result0($v) {
             if ((!(\is_array($v) && \array_is_list($v)))) {
@@ -514,27 +514,6 @@ namespace {
                 $v1 = $p1 === null ? null : ($row[$p1] ?? null);
                 try { $out[] = new \Conformance\text_keys\Tagged($v0, $v1); }
                 catch (\TypeError $e) { if (!(is_int($v0))) throw self::mismatch("Tagged", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Tagged", "tags", "string", $v1); throw $e; }
-            }
-            return $out;
-        }
-
-        private const _bc_read10_fields = ["model" => "Number", "columns" => [["id", "int"], ["kind", ["nullable" => "string", "optional" => false]], ["code", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]], ["note", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read10_fn = null;
-        private static function _bc_read10(array $rows, array $pos): array
-        {
-            if (!$rows) return [];
-            [$p0, $p1, $p2, $p3, $p4] = $pos;
-            if ($p0 === null) throw self::missing("Number", "id", "int");
-            $out = [];
-            foreach ($rows as $row) {
-                $v0 = ($row[$p0] ?? null);
-                if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Number", "id", "int");
-                $v1 = $p1 === null ? null : ($row[$p1] ?? null);
-                $v2 = $p2 === null ? null : ($row[$p2] ?? null);
-                $v3 = $p3 === null ? null : ($row[$p3] ?? null);
-                $v4 = $p4 === null ? null : ($row[$p4] ?? null);
-                try { $out[] = new \Conformance\text_keys\Number($v0, $v2, $v1, $v3, $v4); }
-                catch (\TypeError $e) { if (!(is_int($v0))) throw self::mismatch("Number", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Number", "kind", "string", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("Number", "code", "string", $v2); if (!(is_string($v3) || $v3 === null)) throw self::mismatch("Number", "name", "string", $v3); if (!(is_string($v4) || $v4 === null)) throw self::mismatch("Number", "note", "string", $v4); throw $e; }
             }
             return $out;
         }
@@ -1565,97 +1544,6 @@ namespace {
         }
 
         /**
-         * @return list<\Conformance\text_keys\Number>
-         */
-        public static function numbersOf(int $n): array
-        {
-            \assert(self::sameShapes());
-            try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
-            }
-            try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v4) {
-                throw self::opFailed($_bc_v4);
-            }
-            try {
-                $_bc_v5 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v6) {
-                throw self::opFailed($_bc_v6);
-            }
-            try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v8) {
-                throw self::opFailed($_bc_v8);
-            }
-            try {
-                $_bc_v9 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_numbers WHERE kind = ? AND code = ? AND name = ? AND note = ?", [$_bc_v1, $_bc_v3, $_bc_v5, $_bc_v7], "Number.find:id,kind,code,name,note", " AND ", 78, 4, null, self::_bc_read10_fields, self::$_bc_read10_fn ??= self::_bc_read10(...));
-            } catch (\Exception $_bc_v10) {
-                if ($_bc_v10 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v10;
-                }
-                throw self::opFailed($_bc_v10);
-            }
-            return $_bc_v9;
-        }
-
-        /**
-         * @return list<\Conformance\text_keys\Number>
-         */
-        public static function fractionsOf(float $name, float $note): array
-        {
-            \assert(self::sameShapes());
-            try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::numberText($name);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
-            }
-            try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::numberText($note);
-            } catch (\Exception $_bc_v4) {
-                throw self::opFailed($_bc_v4);
-            }
-            try {
-                $_bc_v5 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_numbers WHERE name = ? AND note = ?", [$_bc_v1, $_bc_v3], "Number.find:id,kind,code,name,note", " AND ", 52, 2, null, self::_bc_read10_fields, self::$_bc_read10_fn ??= self::_bc_read10(...));
-            } catch (\Exception $_bc_v6) {
-                if ($_bc_v6 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v6;
-                }
-                throw self::opFailed($_bc_v6);
-            }
-            return $_bc_v5;
-        }
-
-        /**
-         * @param list<float> $names
-         * @return list<\Conformance\text_keys\Number>
-         */
-        public static function fractionsIn(array $names): array
-        {
-            \assert(self::sameShapes());
-            $_bc_v2 = [];
-            foreach ($names as $_bc_v1) {
-                try {
-                    $_bc_v3 = \LiteDbModel\Runtime\Leaves::numberText($_bc_v1);
-                } catch (\Exception $_bc_v4) {
-                    throw self::opFailed($_bc_v4);
-                }
-                $_bc_v2[] = $_bc_v3;
-            }
-            try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_numbers WHERE name = ANY(?) ORDER BY id ASC", [$_bc_v2], "Number.find:id,kind,code,name,note", " AND ", 44, 1, null, self::_bc_read10_fields, self::$_bc_read10_fn ??= self::_bc_read10(...));
-            } catch (\Exception $_bc_v7) {
-                if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v7;
-                }
-                throw self::opFailed($_bc_v7);
-            }
-            return $_bc_v6;
-        }
-
-        /**
          * @return list<\Conformance\text_keys\Code>
          */
         public static function numbered(string $name, string $note): array
@@ -2039,7 +1927,7 @@ namespace {
         {
             static $checked = false;
             if ($checked) return true;
-            foreach ([\Conformance\text_keys\Code::class => ["code", "kind", "name", "note"], \Conformance\text_keys\Item::class => ["id", "code", "kind", "name", "note"], \Conformance\text_keys\NewItem::class => ["code", "id", "kind"], \Conformance\text_keys\Tagged::class => ["id", "tags"], \Conformance\text_keys\Number::class => ["id", "code", "kind", "name", "note"]] as $class => $expected) {
+            foreach ([\Conformance\text_keys\Code::class => ["code", "kind", "name", "note"], \Conformance\text_keys\Item::class => ["id", "code", "kind", "name", "note"], \Conformance\text_keys\NewItem::class => ["code", "id", "kind"], \Conformance\text_keys\Tagged::class => ["id", "tags"]] as $class => $expected) {
                 $params = (new \ReflectionMethod($class, '__construct'))->getParameters();
                 $actual = array_map(static fn($p) => $p->getName(), $params);
                 if ($actual !== $expected) throw new \AssertionError($class . ': expected ' . implode(', ', $expected) . ', got ' . implode(', ', $actual));

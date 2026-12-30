@@ -1,7 +1,7 @@
 /**
  * A list among the values of a condition, for a column whose values are no lists: the condition would compare the column with
- * the text of the list, and take rows that nobody named. It fails before the statement is sent. A column of an array or JSON
- * type is compared with a list, as before.
+ * the text of the list, and take rows that nobody named. It fails before the statement is sent. An array column is compared
+ * with a list on PostgreSQL, and a JSON column with none.
  * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
@@ -69,7 +69,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['a composite key', () => [[[Word.id, Word.name], [[1, 'a'], [2, list('b')]]]]],
     ['a composite key of one row', () => [[[Word.id, Word.name], [[2, list('b')]]]]],
   ])('fails, and deletes no row: %s', async (_what, conditions) => {
-    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
+    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^a list is no value of a column declared .*\(in '/);
     expect(await ids()).toEqual([1, 2, 3]);
   });
 
@@ -88,25 +88,27 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['notInSubquery()', () => [Word.notInSubquery([Word.id, Word.id], [[Word.name, object]])]],
     ['dbIn() in notExists()', () => [Word.notExists([[Word.name, dbIn(['x', object])]])]],
   ])('fails, and deletes no row, for an object: %s', async (_what, conditions) => {
-    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^an object is no value of a column \(in '| received an object/);
+    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^an object is no value of a column .*\(in '/);
     expect(await ids()).toEqual([1, 2, 3]);
   });
 
-  it('is what a JSON column is compared with, where the value is an object', async () => {
+  it('is what an operator of JSON takes on PostgreSQL, and nothing a JSON column is compared with', async () => {
     await Base.transaction(() => Word.update([[Word.id, 1]], [[Word.doc, { a: 1 } as never]]));
     if (kind === 'postgres') expect((await Word.find([[sql`${Word.doc} @> ?`, object]])).map((word) => Number(word.id))).toEqual([1]);
-    expect((await Word.find([[Word.doc, object]])).map((word) => Number(word.id))).toEqual(kind === 'mysql' ? [] : [1]);
+    for (const conditions of [[[Word.doc, object]], [[sql`${Word.doc} = ?`, object]], [[Word.doc, [list(1)]]]]) {
+      await expect(Word.find(conditions as never)).rejects.toThrow(/^a column declared @column\.json\(\) cannot be compared.* \(in 'doc'\): compare a value inside the document, or declare a column of texts @column\.text\(\)$/);
+    }
   });
 
-  // mysql2 writes a list as its elements, so MySQL compares no column with one
-  if (kind !== 'mysql') it.each<[string, () => Conds, number[]]>([
+  // Elsewhere an array is a text of JSON, which one text is equal to and another of the same array is not
+  it.each<[string, () => Conds, number[]]>([
     ['the list of an array column', () => [[Word.tags, [list('a', 'b'), list('c')]]], [1, 2]],
     ['one ? for an array column', () => [[sql`${Word.tags} = ?`, [list('a', 'b')]]], [1]],
     ['a condition on an array column written as a string', () => [[`${Word.tags} <> ?`, [list('a', 'b')]]], [2, 3]],
     ['an array column with the name of its table', () => [[`${WORDS}.tags = ?`, [list('a', 'b')]]], [1]],
     ['an array column and another one', () => [[`${Word.tags} = ? AND ${Word.age} = ?`, [list('a', 'b'), 5]]], [1]],
-    ['the list of a JSON column', () => [[Word.doc, [list(1)]]], [1]],
   ])('is what the column is compared with: %s', async (_what, conditions, named) => {
+    if (kind !== 'postgres') return expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(`on ${kind} (in 'tags')`);
     await Base.transaction(() => Word.delete(conditions() as never));
     expect(await ids()).toEqual([1, 2, 3].filter((id) => !named.includes(id)));
   });
@@ -127,10 +129,10 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ...(kind === 'postgres' ? [] : [['a composite key', (v: never) => [[[Note.word_id, Note.note], [[1, v]]]]] as [string, (v: never) => Conds]]),
   ])('fails for a column of a joined table: %s', async (_what, conditions) => {
     expect(await found(conditions('p' as never))).toEqual(expect.any(Array));
-    for (const value of [list('p'), { a: 1 } as never]) await expect(found(conditions(value))).rejects.toThrow(/ is no value of a column( \(in '|$)| received an object/);
+    for (const value of [list('p'), { a: 1 } as never]) await expect(found(conditions(value))).rejects.toThrow(/^an? (list|object) is no value of a column/);
   });
 
-  if (kind !== 'mysql') it('compares a list with an array column of a joined table', async () => {
+  if (kind === 'postgres') it('compares a list with an array column of a joined table', async () => {
     expect(await found([[sql`${Note.kinds} = ?`, [list('k')]]])).toEqual([1]);
   });
 

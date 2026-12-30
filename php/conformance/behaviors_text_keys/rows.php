@@ -125,15 +125,4 @@ namespace Conformance\text_keys {
     } elseif (Tagged::DEFINITION !== "Tagged(public int \$id, public ?string \$tags = null)") {
         throw new \LogicException('Conflicting definition: ' . Tagged::class);
     }
-
-    if (!\class_exists(Number::class, false)) {
-        final class Number
-        {
-            public const DEFINITION = "Number(public int \$id, public ?string \$code = null, public ?string \$kind = null, public ?string \$name = null, public ?string \$note = null)";
-
-            public function __construct(public int $id, public ?string $code = null, public ?string $kind = null, public ?string $name = null, public ?string $note = null) {}
-        }
-    } elseif (Number::DEFINITION !== "Number(public int \$id, public ?string \$code = null, public ?string \$kind = null, public ?string \$name = null, public ?string \$note = null)") {
-        throw new \LogicException('Conflicting definition: ' . Number::class);
-    }
 }

@@ -10,6 +10,7 @@
 import { append } from './append';
 import { holdsSkip, skipAsValue } from './Column';
 import { assertOneValue, assertValue, isListOrObject, NotAValue } from './one-value';
+import type { Family, Use, ValueKind } from './value-types';
 export { NotAValue };
 
 // ============================================
@@ -66,6 +67,10 @@ export class DBToken {
     this.value = value;
     this.operator = operator;
   }
+
+  /** It stands for a value that is known at the call only: what that is, or what the values of a list of them are. @internal */
+  // @implements COL-4, GEN-4
+  argument?(): { readonly kind: ValueKind | undefined; readonly list: boolean } | undefined;
 
   /** It stands for a number or a boolean that is known at the call only, and is compared with a text from here on. @internal */
   // @implements COND-12, GEN-4
@@ -295,14 +300,20 @@ export function splitAtPlaceholders(text: string): string[] {
 
 /** What stands between the column of a condition and its `?`, at the end of the text before it, and at the start of the one after it. */
 // @implements COND-2, COND-12
-const COLUMN_BEFORE = /([\p{L}_][\p{L}\p{N}_$]*)[`"]?\s*(?:<=>|<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|(BETWEEN)|IN\s*\())\s*$/iu;
+const COLUMN_BEFORE = /((?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*)[`"]?([\p{L}_][\p{L}\p{N}_$]*)[`"]?\s*(?:(<=>|<>|!=|=)|<=|>=|<|>|(?:NOT\s+)?(?:(I?LIKE)|(BETWEEN)|(IN)\s*\())\s*$/iu;
 // @implements COND-2, COND-12
-const COLUMN_AFTER = /^\s*(?:<=>|<>|!=|<=|>=|=|<|>)\s*(?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
+const COLUMN_AFTER = /^\s*(?:(<=>|<>|!=|=)|<=|>=|<|>)\s*((?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*)[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
 
-/** The `?`s of a condition: how many there are, and what is compared with those up to `end`, where the text says it. */
+/** An operator that binds before a comparison does, at the end of the text before a column or a value, and at the start of the one after it. */
+// @implements COND-2, COND-12
+const OPERATOR_BEFORE = /(?:[-+*/%|&^~#@]|::\w+|\b(?:DIV|MOD))\s*$/i;
+// @implements COND-2, COND-12
+const OPERATOR_AFTER = /^\s*(?:[-+*/%|&^#@]|\b(?:DIV|MOD)\b|[(])/i;
+
+/** The `?`s of a condition: how many there are, and what is compared with those up to `end`, and how, where the text says it. */
 export interface Compared {
   readonly count: number;
-  readonly runs: readonly { readonly name: string | undefined; readonly end: number }[];
+  readonly runs: readonly { readonly name: string | undefined; /** What qualifies the name, with its `.`. */ readonly of: string; readonly use: Use; readonly end: number }[];
 }
 
 /** What was read of the short texts. An application has few of these; the oldest go first. */
@@ -317,7 +328,7 @@ export function comparedWith(text: string): Compared {
   // A `?` in a string, a name or a comment is no placeholder
   const mark = /['"`$]|--|\/\*/.test(text) ? '\0' : '?';
   const read = mark === '?' ? text : replacePlaceholders(text, () => mark);
-  const runs: { name: string | undefined; end: number }[] = [];
+  const runs: { name: string | undefined; of: string; use: Use; end: number }[] = [];
   let count = 0;
   let between = false;
   for (let start = 0, at = read.indexOf(mark); at >= 0; start = at + 1, at = read.indexOf(mark, start)) {
@@ -335,8 +346,13 @@ export function comparedWith(text: string): Compared {
       continue;
     }
     const found = COLUMN_BEFORE.exec(before);
-    between = found?.[2] !== undefined;
-    runs.push({ name: found?.[1] ?? COLUMN_AFTER.exec(read.slice(at + 1, at + 200))?.[1], end: count });
+    between = found?.[5] !== undefined;
+    const rest = read.slice(at + 1, at + 200);
+    const after = found === null ? COLUMN_AFTER.exec(rest) : null;
+    const use = found?.[4] !== undefined ? 'like' : found?.[6] !== undefined ? 'list' : (found?.[3] ?? after?.[1]) !== undefined ? 'equal' : 'range';
+    // A column or a value that an operator takes first is a part of what is compared
+    const alone = found !== null ? !OPERATOR_BEFORE.test(before.slice(0, found.index)) && !OPERATOR_AFTER.test(rest) : after !== null && !OPERATOR_BEFORE.test(before) && !OPERATOR_AFTER.test(rest.slice(after[0].length));
+    runs.push({ name: alone ? (found?.[2] ?? after?.[3]) : undefined, of: (found?.[1] ?? after?.[2] ?? '').replace(/[`"]/g, ''), use, end: count });
   }
   const compared = { count, runs };
   if (text.length > 300) return compared;
@@ -897,6 +913,8 @@ export interface ColumnRef {
   columnName: string;
   /** @internal */
   tableName: string;
+  /** @internal */
+  family?: Family;
 }
 
 /**
@@ -911,6 +929,8 @@ export class DBParentRef extends DBToken {
   readonly columnName: string;
   /** The parent table name @internal */
   readonly tableName: string;
+  /** The family the parent column is declared with @internal */
+  readonly family?: Family;
 
   /** @internal */
   // @implements COND-5
@@ -918,6 +938,7 @@ export class DBParentRef extends DBToken {
     super(null, '=');
     this.columnName = column.columnName;
     this.tableName = column.tableName;
+    this.family = column.family;
   }
 
   /**

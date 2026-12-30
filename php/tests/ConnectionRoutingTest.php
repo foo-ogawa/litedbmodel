@@ -213,26 +213,69 @@ final class ConnectionRoutingTest extends TestCase
      * ATTR_TIMEOUT by php.ini `default_socket_timeout`; the factory lifts it for the construction only.
      * The connect runs in a child process started with `default_socket_timeout=1` against a listener
      * whose accept queue is full (the kernel drops the SYNs, so the TCP connect itself waits): two
-     * seconds later it is still connecting. Once the listener goes away the connect fails, and the
-     * child reports `default_socket_timeout` back at 1.
+     * seconds later it is still connecting. When it would end after that is up to the kernel, which sends the SYN
+     * again at times of its own, so the child is ended there.
      */
     // @verifies CONF-8
     public function testConnectTimeoutZeroIsNoLimitForMysql(): void
     {
-        $server = stream_socket_server(
-            'tcp://127.0.0.1:0',
-            $errno,
-            $errstr,
-            STREAM_SERVER_BIND | STREAM_SERVER_LISTEN,
-            stream_context_create(['socket' => ['backlog' => 1]]),
-        );
-        $this->assertNotFalse($server, $errstr);
-        $address = (string) stream_socket_get_name($server, false);
-        $port = (int) substr($address, (int) strrpos($address, ':') + 1);
+        [$server, $port] = self::listener(['backlog' => 1]);
         $queued = [];
         for ($i = 0; $i < 8; $i++) {
             $queued[] = @stream_socket_client("tcp://127.0.0.1:{$port}", $errno, $errstr, 0.2, STREAM_CLIENT_CONNECT | STREAM_CLIENT_ASYNC_CONNECT);
         }
+        [$child, $pipes] = self::connectingToMysql($port);
+        try {
+            usleep(2_000_000);
+            $status = proc_get_status($child);
+            if (!$status['running']) {
+                $this->fail("connectTimeoutMillis=0: the MySQL connect ended within 2 s (exit {$status['exitcode']}): "
+                    . stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]));
+            }
+            $this->addToAssertionCount(1);
+        } finally {
+            fclose($server);
+            proc_terminate($child, 9);
+            proc_close($child);
+        }
+    }
+
+    /** `default_socket_timeout`, which a connect to MySQL with no limit lifts, is as it was once the connect has failed. */
+    // @verifies CONF-8
+    public function testConnectTimeoutZeroPutsTheSocketTimeoutBack(): void
+    {
+        [$server, $port] = self::listener();
+        [$child, $pipes] = self::connectingToMysql($port);
+        try {
+            // The server closes the connection it has taken: the client reads the end of it where the greeting would be.
+            $taken = stream_socket_accept($server, 30);
+            $this->assertIsResource($taken);
+            fclose($taken);
+            $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+            $this->assertStringContainsString('connect failed:', $out);
+            $this->assertStringContainsString("default_socket_timeout=1\n", $out);
+        } finally {
+            fclose($server);
+            proc_terminate($child, 9);
+            proc_close($child);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $options of the socket
+     * @return array{resource, int} a listener, and its port
+     */
+    private static function listener(array $options = []): array
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create(['socket' => $options]));
+        self::assertNotFalse($server, $errstr);
+        $address = (string) stream_socket_get_name($server, false);
+        return [$server, (int) substr($address, (int) strrpos($address, ':') + 1)];
+    }
+
+    /** @return array{resource, array<int, resource>} a process that connects to MySQL on `$port` with no limit, and its output */
+    private static function connectingToMysql(int $port): array
+    {
         $code = sprintf(
             'require %s; try { (new \LiteDbModel\Runtime\PdoPoolFactory())->build(\LiteDbModel\Runtime\resolveConnectionConfig('
             . 'new \LiteDbModel\Runtime\ConnectionConfig(driver: "mysql", host: "127.0.0.1", port: %d, database: "x",'
@@ -242,40 +285,8 @@ final class ConnectionRoutingTest extends TestCase
             $port,
         );
         $child = proc_open([PHP_BINARY, '-d', 'default_socket_timeout=1', '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        $this->assertIsResource($child);
-        try {
-            usleep(2_000_000);
-            $status = proc_get_status($child);
-            if (!$status['running']) {
-                $this->fail("connectTimeoutMillis=0: the MySQL connect ended within 2 s (exit {$status['exitcode']}): "
-                    . stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]));
-            }
-            // End the connect on every OS: drain the accept queue and close what arrives, so the child's
-            // retransmitted SYN is accepted and its handshake read sees EOF. (Closing the listener instead
-            // leaves a dropped SYN retrying for minutes on Linux.)
-            foreach ($queued as $q) {
-                if (is_resource($q)) {
-                    fclose($q);
-                }
-            }
-            $deadline = microtime(true) + 30;
-            while (proc_get_status($child)['running'] && microtime(true) < $deadline) {
-                $accepted = @stream_socket_accept($server, 0.1);
-                if (is_resource($accepted)) {
-                    fclose($accepted);
-                }
-            }
-            $this->assertFalse(proc_get_status($child)['running'], 'the connect did not end after the server closed it');
-            $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-            $this->assertStringContainsString('connect failed:', $out);
-            $this->assertStringContainsString("default_socket_timeout=1\n", $out, 'the ini is restored after the connect');
-        } finally {
-            if (is_resource($server)) {
-                fclose($server);
-            }
-            proc_terminate($child, 9);
-            proc_close($child);
-        }
+        self::assertIsResource($child);
+        return [$child, $pipes];
     }
 
     // ── C2 registry loud-fail on an unknown name (never a silent default) ────────

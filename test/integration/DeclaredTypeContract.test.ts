@@ -146,10 +146,10 @@ describe.skipIf(skipIntegrationTests)('declared type === value type (#286)', () 
         // `WriteValue` widens every string-reading column to accept the Date/bigint a datetime or
         // decimal column takes, because `Column<V>` carries only the READ type. The FAMILY knows
         // better: a Date handed to a text column reached the driver unserialized and PostgreSQL
-        // stored `{}`. It is refused instead, naming the family that would have taken it.
+        // stored `{}`. It is refused instead, before the statement is sent.
         await expect(
           Base.transaction(async () => Model.create([[Model.t_text, new Date() as unknown as string]])),
-        ).rejects.toThrow(/@column\.text\(\) received a Date/);
+        ).rejects.toThrow(/a Date is no value of a column declared @column\.text\(\)/);
         const [row] = await Model.find([]);
         expect((row as unknown as Record<string, unknown>).t_text).toBe('hello');
       });

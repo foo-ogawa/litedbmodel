@@ -301,7 +301,6 @@ const LIVE_TESTS = [
   'test_pg_bit_livedb.py::test_postgres_bit_columns_are_read_as_the_values_they_hold',
   'test_pg_bit_livedb.py::test_postgres_bits_of_raw_sql_are_their_digits',
   'test_pg_bit_livedb.py::test_postgres_bits_that_are_no_number_fail_where_one_is_declared',
-  'test_text_keys_livedb.py::test_a_number_compared_with_a_text_is_sent_as_the_text_javascript_has_of_it',
   'test_request_requirements.py::test_a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given',
   'test_request_requirements.py::test_a_duplicate_key_is_not_tried_again',
   'test_request_requirements.py::test_a_list_in_place_of_one_value_fails_before_a_statement_and_writes_no_row',

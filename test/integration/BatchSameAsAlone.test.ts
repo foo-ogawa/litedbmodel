@@ -63,8 +63,8 @@ describe('numbers on sqlite', () => {
   });
 
   // @verifies COL-3, SQL-2
-  it('a number of a column of texts is the text a row written alone has, and is found by it', async () => {
-    const given = [7, 0, -3, 1.5, 1e20, true, '7', '1.50'];
+  it('a text of a number is the text a row written alone has, and is found by it', async () => {
+    const given = ['7', '0', '-3', '1.5', '1e20', '1.50', '007'];
     for (const [i, v] of given.entries()) await DBModel.transaction(() => Row.create(pairs(0, i, v)));
     const alone = await all();
 

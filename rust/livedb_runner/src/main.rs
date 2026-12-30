@@ -567,8 +567,6 @@ mod imp {
                     LotNotesEitherConfLotNote { id }
                     LotNotesEitherNotConfLotNote { id }
                     ConfLabel { id, kind, label }
-                    LabelsOfFractionConfLabel { kind }
-                    LabelsOfFlagConfLabel { kind }
                     ConfRate { g, k, name ; uses, groupUses, lastUse }
                     ConfRateUse { g, id, name, rate_k }
                     ConfRatePkeyResult { key, values }
@@ -938,12 +936,7 @@ mod imp {
                     recodeLots(codes, to)
                     removeLotsNotOfDays(days)
                     removeLotsOfTimes(times)
-                    labelsOfNumber(n)
-                    labelsOfNumbers(ns)
-                    labelsKeyed(first, second, n)
                     labelsCast(n)
-                    labelsOfFraction(n)
-                    labelsOfFlag(flag)
                     removePickedLines()
                     viewedLines()
                     relabelTagsGiven(rows)

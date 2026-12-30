@@ -22,16 +22,17 @@ import { getSqlCastFormatter, getTypeCast } from '../../drivers';
 import { textOf, type StatementList, type StatementShape } from '../../drivers/statement-shape';
 import { subqueryItems, SubqueryWithOptional, type Item } from './subquery';
 import { tableOf, type ScopeFragment } from '../../drivers/types';
-import { type ColumnMeta, getColumnMeta, getPrimaryKey, getRelationMeta, getSqlCastMap, serializeRecord } from '../../decorators';
+import { type ColumnMeta, declaredOf, getColumnMeta, getPrimaryKey, getRelationMeta, getSqlCastMap, serializeRecord } from '../../decorators';
 import { type KeyForm, keyForm } from '../grouping';
 import { assertValue } from '../../one-value';
+import { checkArgument, checkKeys, checkUse, checkValue, type Use } from '../../value-types';
 import { arrayElementType, BYTES, sqlTypeToBcScalar, sqlTypeIsNotNull, type ColumnTypeResolver } from '../coltype';
 import { connectionOf, deriveModelColumns, findFilterOf, modelColumnResolver, relationDeclOf, relationTargetOf, tableNameOf, uncastColumns, type ModelClassLike } from '../decorator-adapter';
 import type { DialectName } from '../dialect';
 import type { LimitConfig } from '../../types';
 import { compileSelect, lockStatement, type SelectDesc } from '../makesql/compile-select';
 import { compileWhere, formatterFor } from '../makesql/compile';
-import { ABSENT, DECIMAL_LIST, DECIMAL_MARK, GIVEN, isTextType, listColumnJson, tupleInPredicate, typeNamed, type Given } from '../makesql/json-array';
+import { ABSENT, DECIMAL_LIST, DECIMAL_MARK, GIVEN, listColumnJson, tupleInPredicate, typeNamed, type Given } from '../makesql/json-array';
 import { LIST_MARK, LIST_START } from '../makesql/value-lists';
 import { deriveReadRow, type ReadRow } from '../makesql/outtype';
 import { compileWriteNode, keysOfWhole, type TxOp } from '../makesql/tx';
@@ -806,6 +807,7 @@ export class EmitContext {
   private keyForms(model: Model, target: Model, op: ReturnType<typeof compileRelationOp>): KeyForms {
     const [parent, child] = [getSqlCastMap(model), getSqlCastMap(target)];
     const childKeys = targetKeyCols(op);
+    parentKeyCols(op).forEach((key, i) => checkKeys(declaredOf(model, key), declaredOf(target, childKeys[i])));
     return parentKeyCols(op).map((key, i) => keyForm(this.dialect, parent.get(key), child.get(childKeys[i])));
   }
 
@@ -1016,11 +1018,7 @@ export class EmitContext {
   // @implements SQL-2
   keyTuples(model: Model, keys: readonly Column[], rows: readonly (readonly Expr[])[], source?: { readonly rows: Expr; readonly param: string }): Conds[number] {
     const types = keys.map((k) => this.sqlTypeOf(k));
-    // The array of a column of texts is one of texts on PostgreSQL, whose drivers take the type of an array from its values.
-    const cell = (c: Expr, i: number): Dyn => {
-      const value = new Dyn(c, this.dialect).bindTo(types[i]);
-      return this.dialect === 'postgres' && isTextType(types[i]) ? value.asText() : value;
-    };
+    const cell = (c: Expr, i: number): Dyn => this.argument(new Dyn(c, this.dialect), keys[i], 'tuple').bindTo(types[i]);
     const cells = rows.map((r) => r.map((c, i) => cell(c, i).inRecord()));
     const typeOf = (i: number): PType => {
       const all = cells.map((r) => r[i].type);
@@ -1155,6 +1153,7 @@ export class EmitContext {
   updateMany(model: Model, rows: BatchRows, keys: readonly Column[], returning: boolean, call: Call): Keys | undefined {
     const batch = this.batch(model, rows);
     const names = columnsToNames([...keys]);
+    for (const { family, columnName } of keys) if (family !== undefined) checkUse(family, columnName, 'key');
     for (const k of names) if (!batch.columns.includes(k)) throw new Unsupported(`updateMany: a record has no key column '${k}'`);
     for (const k of names) if (batch.skipped.includes(k)) throw new Unsupported(`updateMany: the key column '${k}' cannot be left out`);
     // What writes no column of any record sends nothing, as DBModel does.
@@ -1313,11 +1312,23 @@ export class EmitContext {
     return /^jsonb?$/i.test(type) || ((this.dialect !== 'postgres' || many) && arrayElementType(type) !== null);
   }
 
+  /** `value`, an argument of the method, which `column` takes. */
+  // @implements COL-4, GEN-11
+  argument(value: Dyn, column: Column, use: Use): Dyn {
+    const { family, columnName } = column;
+    const argument = value.argument();
+    if (family !== undefined && argument !== undefined) checkArgument(family, columnName, argument, use, this.dialect);
+    return value;
+  }
+
   /** A value as the column writes it: a JSON column takes the text of the document. */
   // @implements GEN-2
   private stored(model: Model, column: Column, value: unknown, many = false): unknown {
-    if (value instanceof Dyn) return this.isDocumentColumn(column, many) ? this.document(value) : value;
-    if (many && Array.isArray(value) && this.dialect === 'postgres' && arrayElementType(this.sqlTypeOf(column)) !== null) return listColumnJson('postgres', value);
+    if (value instanceof Dyn) return this.isDocumentColumn(column, many) ? this.document(this.argument(value, column, 'write')) : this.argument(value, column, 'write');
+    if (many && Array.isArray(value) && this.dialect === 'postgres' && arrayElementType(this.sqlTypeOf(column)) !== null) {
+      if (column.family !== undefined) checkValue(column.family, column.columnName, value, this.dialect);
+      return listColumnJson('postgres', value);
+    }
     assertValue(value, column.columnName);
     return serializeRecord(model, { [column.columnName]: value }, getTypeCast(this.dialect))[column.columnName];
   }

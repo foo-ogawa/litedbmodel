@@ -24,6 +24,7 @@ import {
 } from './TypeCast';
 import { materializeCell, named, type BitsAs } from './scp/coltype';
 import type { ModelOptions } from './types';
+import { checkValue, type Declared, type Family } from './value-types';
 
 // ── v1 read type contract (issue #9), aligned to the v2 SCP read de-box ────────
 // The legacy v1 `DBModel` decorator read path historically materialized `@column.bigint()` to a JS
@@ -75,6 +76,8 @@ type SerializeFn = (value: unknown, typeCast?: DriverTypeCast) => unknown;
  */
 // @implements MODEL-1, COL-1, COL-5
 export interface ColumnMeta {
+  /** The `@column` family it is declared with, which says the values it takes. */
+  family?: Family;
   columnName: string;
   typeCast?: TypeCastFn;
   serialize?: SerializeFn;
@@ -303,6 +306,7 @@ function standardRelationList(bag: MetadataBag): RelationMeta[] {
 /** Options for {@link registerColumn} — the family's own declaration of the column's type. */
 // @implements COL-1, COL-5
 interface RegisterColumnOptions {
+  family: Family;
   columnName: string;
   typeCast?: TypeCastFn;
   serialize?: SerializeFn;
@@ -329,6 +333,7 @@ function registerColumn(
 ): void {
   columns.set(propertyKey, {
     columnName: options.columnName,
+    family: options.family,
     typeCast: options.typeCast,
     serialize: options.serialize,
     primaryKey: options.primaryKey,
@@ -405,34 +410,6 @@ function parseColumnOptions(
     };
   }
   return { columnName: propKey };
-}
-
-/**
- * Reject a write a TEXT-shaped family cannot carry.
- *
- * {@link WriteValue} widens every string-reading column to also accept the `Date` / `bigint` that a
- * datetime or decimal column takes, because `Column<V>` carries only the READ type — the type
- * system cannot tell `@column.text()` from `@column.datetime()` (both read `string`). The FAMILY can,
- * so it says so here: a `Date` handed to a text column reaches the driver unserialized and PostgreSQL
- * stores `{}` — silent corruption, measured. Fail closed, naming the family that would have taken it.
- */
-// @implements COL-10
-function rejectNonText(family: string, val: unknown): unknown {
-  if (val === null || val === undefined) return null;
-  if (val instanceof Date) {
-    throw new Error(
-      `litedbmodel: @column.${family}() received a Date. A text column cannot serialize one — the ` +
-        'driver would store an object literal. Use @column.datetime() / @column.date() for a date ' +
-        'column, or format the value yourself.',
-    );
-  }
-  if (typeof val === 'object') {
-    throw new Error(
-      `litedbmodel: @column.${family}() received an object. Use @column.json<T>() for a JSON column, or an array family ` +
-        '(@column.stringArray(), @column.intArray(), …) for an array column.',
-    );
-  }
-  return val;
 }
 
 /**
@@ -525,6 +502,7 @@ function textElement(v: unknown, column?: string): string {
  * describes the COLUMN (cast, serializer, SQL family) is fixed here by the family itself — nothing is
  * read back from the compiler, so every toolchain produces the same model.
  *
+ * @param family - The name of the family: which values it takes ({@link VALUE_TYPES})
  * @param typeCast - Function to convert DB value to JS value (read)
  * @param serialize - Function to convert JS value to DB value (write)
  * @param sqlCast - SQL type family for casting in conditions / typed reads (e.g. `'uuid'`)
@@ -533,6 +511,7 @@ function textElement(v: unknown, column?: string): string {
  */
 // @implements MODEL-1, COL-1, COL-5
 function createColumnDecorator<Value = unknown>(
+  family: Family,
   typeCast?: TypeCastFn,
   serialize?: SerializeFn,
   sqlCast?: string,
@@ -545,14 +524,14 @@ function createColumnDecorator<Value = unknown>(
         const propKey = String(keyOrContext.name);
         const parsed = parseColumnOptions(columnNameOrOptions, propKey);
         registerColumn(standardColumnMap(classMetadataBag(keyOrContext, propKey)), propKey, {
-          ...parsed, typeCast, serialize, sqlCast, baseSqlType, element,
+          ...parsed, family, typeCast, serialize, sqlCast, baseSqlType, element,
         });
         return;
       }
       const propKey = String(keyOrContext as string | symbol);
       const parsed = parseColumnOptions(columnNameOrOptions, propKey);
       registerColumn(legacyColumnMap((targetOrValue as object).constructor), propKey, {
-        ...parsed, typeCast, serialize, sqlCast, baseSqlType, element,
+        ...parsed, family, typeCast, serialize, sqlCast, baseSqlType, element,
       });
     } as ColumnDecorator<Value>;
   };
@@ -682,8 +661,9 @@ export const column = Object.assign(
      */
     text: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
+        'text',
         (v, _model, column) => materializeString('text', v, column),  // the family DECLARES `string`, so it hands back one
-        (val) => rejectNonText('text', val),  // …and it cannot SERIALIZE a Date or an object
+        undefined,                            // a text is written as it is
         undefined,                            // no sqlCast family (a text literal needs no SQL cast)
         'TEXT'                                // token: types the SCP typed read
       )(columnNameOrOptions),
@@ -695,8 +675,9 @@ export const column = Object.assign(
      */
     decimal: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
+        'decimal',
         (v, _model, column) => materializeString('decimal', v, column),
-        (val) => rejectNonText('decimal', val),
+        undefined,  // written as it is
         'numeric'   // sqlCast for WHERE / INSERT / batch-write type casting
       )(columnNameOrOptions),
 
@@ -707,6 +688,7 @@ export const column = Object.assign(
      */
     boolean: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<boolean | null | undefined>(
+        'boolean',
         // v2 read contract: BOOLEAN → boolean, via the shared materializer (issue #9).
         (v, _model, column) => {
           if (v === undefined) return undefined;
@@ -722,6 +704,7 @@ export const column = Object.assign(
      */
     float: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<number | null | undefined>(
+        'float',
         materializeFloat,
         undefined,  // no custom serialize
         undefined,  // a number literal needs no SQL cast
@@ -739,6 +722,7 @@ export const column = Object.assign(
      */
     bigint: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<bigint | null | undefined>(
+        'bigint',
         // An integer column reads back as a JS `bigint` — behavior-contracts' `int` value model
         // (`int` = bigint, checked i64), which is what the drivers already hand over. `JSON.stringify`
         // does not serialize a bigint: give the field a `toJSON`, or convert at the boundary.
@@ -764,6 +748,7 @@ export const column = Object.assign(
      */
     datetime: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
+        'datetime',
         // v2 read contract: DATE/TIMESTAMP/TIMESTAMPTZ/DATETIME/TIME → TZ-attached STRING (NOT a
         // TZ-shifted JS Date), via the shared materializer (issue #9). A driver already returning the
         // native textual form passes through; a JS Date is rendered to its lossless ISO instant.
@@ -791,6 +776,7 @@ export const column = Object.assign(
      */
     date: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
+        'date',
         (v) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -807,14 +793,7 @@ export const column = Object.assign(
           }
           return null;
         },
-        (val) => {
-          if (val === null || val === undefined) return null;
-          if (typeof val === 'string') return val;
-          if (val instanceof Date) {
-            return isNaN(val.getTime()) ? null : formatLocalDate(val);
-          }
-          return val;
-        },
+        undefined,  // written as it is
         'date'      // sqlCast for updateMany type inference
       )(columnNameOrOptions),
 
@@ -828,6 +807,7 @@ export const column = Object.assign(
      */
     stringArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string[] | null | undefined>(
+        'stringArray',
         (v, model, column) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -845,6 +825,7 @@ export const column = Object.assign(
      */
     intArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<number[] | null | undefined>(
+        'intArray',
         (v, model, column) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -862,6 +843,7 @@ export const column = Object.assign(
      */
     bigintArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(bigint | null)[] | null | undefined>(
+        'bigintArray',
         (v, model, column) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -880,6 +862,7 @@ export const column = Object.assign(
      */
     numericArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(number | null)[] | null | undefined>(
+        'numericArray',
         (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -897,6 +880,7 @@ export const column = Object.assign(
      */
     booleanArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(boolean | null)[] | null | undefined>(
+        'booleanArray',
         (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -914,6 +898,7 @@ export const column = Object.assign(
      */
     datetimeArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(string | null)[] | null | undefined>(
+        'datetimeArray',
         // Element-wise the SAME contract as `@column.datetime()`: a TZ-attached STRING, never a
         // TZ-shifted JS Date. The array family used to be the one place a `Date` still came back, so
         // `JSON.stringify` of a row silently re-rendered those elements in UTC — the exact hazard #9
@@ -946,6 +931,7 @@ export const column = Object.assign(
      */
     json: <T = Record<string, unknown>>(columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<T | null | undefined>(
+        'json',
         (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
@@ -966,13 +952,14 @@ export const column = Object.assign(
      */
     uuid: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
+        'uuid',
         (v) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
           // UUID values from DB are typically already strings
           return String(v);
         },
-        (val) => rejectNonText('uuid', val),  // the ::uuid cast handles the rest
+        undefined,  // the ::uuid cast handles the rest
         'uuid'      // SQL type for casting
       )(columnNameOrOptions),
 
@@ -987,7 +974,7 @@ export const column = Object.assign(
      * absence of one, and produced this same passthrough by accident for every unresolvable type.
      */
     passthrough: (columnNameOrOptions?: string | ColumnOptions) =>
-      createColumnDecorator<unknown>(undefined, undefined, undefined, 'TEXT')(columnNameOrOptions),
+      createColumnDecorator<unknown>('passthrough', undefined, undefined, undefined, 'TEXT')(columnNameOrOptions),
   }
 );
 
@@ -1355,7 +1342,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
     const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize);
     Object.defineProperty(col, 'modelClass', { value: constructor });
     Object.defineProperty(col, 'oneValue', { value: meta.typeCast !== undefined && !typeHoldsList(meta.sqlCast ?? '') });
-    Object.defineProperty(col, 'text', { value: meta.typeCast !== undefined && (meta.sqlCast === 'uuid' || meta.baseSqlType === 'TEXT') });
+    Object.defineProperty(col, 'family', { value: meta.family });
     Object.defineProperty(constructor, propKey, {
       value: col,
       writable: false,
@@ -1571,35 +1558,25 @@ export function getPrimaryKey(modelClass: object): ModelPrimaryKey {
 // Serialize Cache (Performance Optimization)
 // ============================================
 
-/** Cache for serialize function lookup maps (key: propName or columnName -> serialize fn) */
-// @implements COL-6, GEN-4-1
-const serializeMapCache = new WeakMap<object, Map<string, SerializeFn>>();
+/** Of each column of a model, by its name and by that of its property: which values it takes, and how one is written. */
+// @implements COL-4, COL-6, GEN-4-1
+const writtenColumnsCache = new WeakMap<object, ReadonlyMap<string, Pick<ColumnMeta, 'columnName' | 'family' | 'serialize'>>>();
 
-/**
- * Get or build serialize function lookup map for a model class.
- * Cached for O(1) lookup per key instead of O(n) iteration.
- * @internal
- */
-// @implements COL-6, GEN-4-1
-function getSerializeMap(modelClass: object): Map<string, SerializeFn> {
-  let map = serializeMapCache.get(modelClass);
-  if (!map) {
-    map = new Map();
-    // Use _columnMeta directly (faster than Reflect.getMetadata)
-    const meta = (modelClass as { _columnMeta?: Map<string, ColumnMeta> })._columnMeta;
-    if (meta) {
-      for (const [propKey, m] of meta) {
-        if (m.serialize) {
-          map.set(propKey, m.serialize);
-          if (m.columnName !== propKey) {
-            map.set(m.columnName, m.serialize);
-          }
-        }
-      }
-    }
-    serializeMapCache.set(modelClass, map);
+// @implements COL-4, COL-6, GEN-4-1
+function writtenColumns(modelClass: object): ReadonlyMap<string, Pick<ColumnMeta, 'columnName' | 'family' | 'serialize'>> {
+  let map = writtenColumnsCache.get(modelClass);
+  if (map === undefined) {
+    const meta = (modelClass as { _columnMeta?: Map<string, ColumnMeta> })._columnMeta ?? new Map<string, ColumnMeta>();
+    map = new Map([...meta].flatMap(([property, m]) => [[property, m], [m.columnName, m]] as const));
+    writtenColumnsCache.set(modelClass, map);
   }
   return map;
+}
+
+/** The family the column `columnName` of `model` is declared with, as {@link checkKeys} takes it. @internal */
+// @implements COL-4, REL-1
+export function declaredOf(model: object, columnName: string): Declared {
+  return { family: writtenColumns(model).get(columnName)?.family, columnName };
 }
 
 // ============================================
@@ -1646,7 +1623,7 @@ export function bitsAs(column: Pick<ColumnMeta, 'sqlCast'> | undefined): BitsAs 
 
 /**
  * Serialize a record's values for database insertion/update.
- * Applies the serialize function defined in column decorators.
+ * Each value is one its column takes ({@link checkValue}), and is written by the serializer of its family.
  * Uses cached lookup map for O(1) per-key performance.
  * @param modelClass - The model class with column metadata
  * @param record - The record to serialize
@@ -1660,25 +1637,20 @@ export function serializeRecord(
   record: Record<string, unknown>,
   typeCast?: DriverTypeCast
 ): Record<string, unknown> {
-  const serializeMap = getSerializeMap(modelClass);
-
-  // Fast path: no serializers defined
-  if (serializeMap.size === 0) {
-    return record;
-  }
-
+  const columns = writtenColumns(modelClass);
   // Copied on the first value that is stored as another: most are stored as they are.
   let result = record;
   for (const key in record) {
     const value = record[key];
-    const serialize = serializeMap.get(key);
+    const column = columns.get(key);
     // A token (`dbNow()`, …) is SQL, not a value of the column.
-    if (serialize === undefined || value instanceof DBToken) continue;
-    const stored = serialize(value, typeCast);
+    if (column === undefined || value instanceof DBToken) continue;
+    if (column.family !== undefined) checkValue(column.family, column.columnName, value, typeCast?.driverName);
+    if (column.serialize === undefined) continue;
+    const stored = column.serialize(value, typeCast);
     if (stored === value) continue;
     if (result === record) result = { ...record };
     result[key] = stored;
   }
-
   return result;
 }

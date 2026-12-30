@@ -295,19 +295,28 @@ const explanation = defineEmbed({
   },
 });
 
-// ── package_version: the release the published numbers belong to ─────────────
+/**
+ * The version whose numbers the benchmark page shows: the one its results were measured with, which the results hold
+ * themselves. `package.json` moves on with every release, and the numbers do not.
+ */
+// @implements DOCS-1, BENCH-3
+const benchmarkVersion = defineEmbed({
+  dependsOn: ['benchmark_results'],
+
+  async render(ctx) {
+    const versions = new Set((await ctx.datasources['benchmark_results']!.query('')).map((record) => record['Version']));
+    const [version] = versions;
+    if (versions.size !== 1 || typeof version !== 'string' || version === '') {
+      throw new Error(`benchmark_results: the rows do not name one measured version: ${JSON.stringify([...versions])}`);
+    }
+    return { content: `**Version:** litedbmodel **${version}**` };
+  },
+});
+
+// ── package_version: the release the API reference is of ──────────────────────
 //
-// The benchmark pages declare their numbers machine-derived — and "which version was measured" is
-// just as much a factual claim about the data as the medians are. Hand-typed, it went stale silently
-// (the tables were re-run while the prose still said an older release), because the drift gate only
-// regenerates embed REGIONS and prose outside the markers is invisible to it. So the version is read
-// from package.json — the release SSoT that scripts/sync-versions.mjs propagates to every language
-// runtime — and rendered inside a region the gate covers.
-//
-// Only the version and package name are generated. The measurement ENVIRONMENT (DB version, CPU) is
-// recorded nowhere in the repo — not in the CSV, whose columns are Operation/ORM/Median/IQR/StdDev/
-// Min/Max/Iterations — so it stays hand-written prose outside the markers rather than being dressed
-// up as machine-derived by hard-coding it here.
+// Read from package.json, the release SSoT that scripts/sync-versions.mjs propagates to every language runtime, and rendered
+// inside a region the drift gate covers. The version of the benchmark is that of its results (`benchmark_version`).
 //
 // Params (marker attributes):
 //   label  lead-in shown before the version (default: `Version`)
@@ -465,6 +474,7 @@ export const embeds = {
   api_examples: apiExamples,
   spec_rules: specRules,
   explanation,
+  benchmark_version: benchmarkVersion,
   package_version: packageVersion,
   api_index: apiIndex,
 };

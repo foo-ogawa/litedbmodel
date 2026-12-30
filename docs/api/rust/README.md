@@ -435,7 +435,7 @@ Defined in: [src/errors.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/r
 ### VERSION
 
 ```rust
-pub const VERSION: &str = "2.4.0";
+pub const VERSION: &str = "2.4.1";
 ```
 
 Defined in: [src/lib.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/lib.rs)

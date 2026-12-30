@@ -25,7 +25,6 @@ describe.each(DIALECTS)('a list in place of one value of a key or a write on %s'
     @column.bigint({ primaryKey: true }) id?: bigint;
     @column.stringArray() tags?: string[];
     @column.json<{ list: number[] }>() doc?: { list: number[] };
-    @column.passthrough() free?: unknown;
   }
   const Kept = KeptModel as typeof KeptModel & ColumnsOf<KeptModel>;
 
@@ -41,8 +40,7 @@ describe.each(DIALECTS)('a list in place of one value of a key or a write on %s'
     'createMany of a list for a column of numbers': [() => Pair.createMany([numbered(4n, [1n, 2n]), numbered(5n, 3n)] as never), 'n'],
     'updateMany of a list for one column of a key': [() => Pair.updateMany([row([1n, 2n], 1n, 'x'), row(2n, 2n, 'y')] as never, keys), 'a'],
     'updateMany of a list for the other column of a key, in one row': [() => Pair.updateMany([row(1n, [1n, 2n], 'x')] as never, keys), 'b'],
-    // The text column itself refuses a list, before the row is checked.
-    'updateMany of a list of values, in one row': [() => Pair.updateMany([row(1n, 1n, ['x', 'y'])] as never, keys), ''],
+    'updateMany of a list of values, in one row': [() => Pair.updateMany([row(1n, 1n, ['x', 'y'])] as never, keys), 'name'],
     'createMany of rows of other columns, a list for a key': [() => Pair.createMany([row(4n, 4n, 'x'), [[Pair.a, [5n, 6n]], [Pair.b, 5n]]] as never), 'a'],
     'findById of a list for a column of a key of two columns': [() => Pair.findById({ values: [[1n, [1n, 2n]]] } as never), 'b'],
   };
@@ -53,7 +51,7 @@ describe.each(DIALECTS)('a list in place of one value of a key or a write on %s'
     await DBModel.execute('DROP TABLE IF EXISTS list_kept_rows');
     await DBModel.execute('CREATE TABLE list_pair_rows (a INT, b INT, name VARCHAR(20), n INT, PRIMARY KEY (a, b))');
     const [tags, doc] = { sqlite: ['TEXT', 'TEXT'], postgres: ['TEXT[]', 'JSONB'], mysql: ['JSON', 'JSON'] }[dialect];
-    await DBModel.execute(`CREATE TABLE list_kept_rows (id INT PRIMARY KEY, tags ${tags}, doc ${doc}, free TEXT)`);
+    await DBModel.execute(`CREATE TABLE list_kept_rows (id INT PRIMARY KEY, tags ${tags}, doc ${doc})`);
   });
   beforeEach(async () => {
     await DBModel.execute('DELETE FROM list_pair_rows');
@@ -77,23 +75,10 @@ describe.each(DIALECTS)('a list in place of one value of a key or a write on %s'
 
     it.each(Object.keys(CALLS))('%s fails, names the column, and changes no row', async (name) => {
       const [call, named] = CALLS[name];
-      await expect(DBModel.transaction(call)).rejects.toThrow(named === '' ? '@column.text() received' : `a list is no value of a column (in '${named}')`);
+      await expect(DBModel.transaction(call)).rejects.toThrow(new RegExp(`^a list is no value of a column .*\\(in '${named}'\\)$`));
       expect(sent.filter((s) => !/^(BEGIN|START TRANSACTION|ROLLBACK|SET)\b/i.test(s))).toEqual([]);
       expect(await stored()).toEqual(['1 1 a', '2 2 b']);
     });
-
-    // A passthrough column takes a list as its JSON text where the database binds none (PostgreSQL binds an array).
-    if (dialect !== 'postgres') {
-      it('writes a list into a passthrough column by every batch write', async () => {
-        const list = ['a', 'b'];
-        await DBModel.transaction(() => Kept.createMany([[[Kept.id, 1n], [Kept.free, list]], [[Kept.id, 2n], [Kept.free, list]]]));
-        await DBModel.transaction(() => Kept.createMany([[[Kept.id, 3n], [Kept.free, list]]]));
-        await DBModel.transaction(() => Kept.updateMany([[[Kept.id, 1n], [Kept.free, ['c']]], [[Kept.id, 2n], [Kept.free, ['d']]]], { keyColumns: Kept.id }));
-        await DBModel.transaction(() => Kept.createMany([[[Kept.id, 3n], [Kept.free, ['e']]]], { onConflict: Kept.id, onConflictUpdate: [Kept.free] }));
-        const free = (await DBModel.execute('SELECT free FROM list_kept_rows ORDER BY id')).rows.map((r) => JSON.parse(r.free as string));
-        expect(free).toEqual([['c'], ['d'], ['e']]);
-      });
-    }
 
     it('writes an array column and a JSON column as given', async () => {
       await DBModel.transaction(() => Kept.createMany([[[Kept.id, 1n], [Kept.tags, ['a', 'b']], [Kept.doc, { list: [1] }]], [[Kept.id, 2n], [Kept.tags, []], [Kept.doc, { list: [] }]]]));

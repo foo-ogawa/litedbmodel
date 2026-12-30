@@ -25,12 +25,7 @@ const schema = (dialect: Dialect): string[] => {
     ...(dialect === 'postgres' ? ['DROP TYPE IF EXISTS tk_kind', "CREATE TYPE tk_kind AS ENUM ('new', 'old')"] : []),
     `CREATE TABLE tk_codes (${columns}, PRIMARY KEY (code))`,
     `CREATE TABLE tk_items (id INT PRIMARY KEY, ${columns})`,
-    ...(dialect === 'postgres' ? ['DROP TABLE IF EXISTS tk_tagged', 'CREATE TABLE tk_tagged (id INT, tags TEXT[])', "INSERT INTO tk_tagged VALUES (1, ARRAY['a', 'b'])",
-      'DROP TABLE IF EXISTS tk_numbers',
-      'DROP TYPE IF EXISTS tk_number',
-      "CREATE TYPE tk_number AS ENUM ('7', '8')",
-      "CREATE TABLE tk_numbers (id INT PRIMARY KEY, kind tk_number, code CHAR(6), name VARCHAR(40), note TEXT)",
-      "INSERT INTO tk_numbers VALUES (1, '7', '7', '7', '7'), (2, '8', '7', '7', '7'), (3, '8', '8', '1e+21', '1.5e+21'), (4, '8', '8', '1e-7', '1.5e-7'), (5, '8', '8', '100000000000000000000', '0.000001'), (6, '8', '8', '0.1', '-0.1'), (7, '8', '8', '1', '0'), (8, '8', '8', '621984972275886.2', '9'), (9, '8', '8', '1.0', '0.0')"] : []),
+    ...(dialect === 'postgres' ? ['DROP TABLE IF EXISTS tk_tagged', 'CREATE TABLE tk_tagged (id INT, tags TEXT[])', "INSERT INTO tk_tagged VALUES (1, ARRAY['a', 'b'])"] : []),
   ];
 };
 const SEED = [
@@ -53,7 +48,7 @@ describe.each(['postgres', 'mysql', 'sqlite'] as const)('text() columns (%s)', (
   });
   beforeEach(() => run(SEED));
   afterAll(async () => {
-    await run(['DROP TABLE tk_items', 'DROP TABLE tk_codes', ...(dialect === 'postgres' ? ['DROP TYPE tk_kind', 'DROP TABLE tk_tagged', 'DROP TABLE tk_numbers', 'DROP TYPE tk_number'] : [])]);
+    await run(['DROP TABLE tk_items', 'DROP TABLE tk_codes', ...(dialect === 'postgres' ? ['DROP TYPE tk_kind', 'DROP TABLE tk_tagged'] : [])]);
     await closeAllPools();
   });
 
@@ -123,16 +118,6 @@ describe.each(['postgres', 'mysql', 'sqlite'] as const)('text() columns (%s)', (
         expect(await written()).toContainEqual(['CD', 'old', 'b', 'y']);
       });
     });
-
-    it('a number compared with a text is sent as its text', async () => {
-      await Middleware.run(async () => {
-        const ids = (rows: readonly { id?: bigint }[]): unknown[] => rows.map((r) => r.id);
-        expect(ids(await TextKeys.numbersOf(7n))).toEqual([1n]);
-        const fractions = [[1e21, 1.5e21], [1e-7, 1.5e-7], [1e20, 1e-6], [0.1, -0.1], [1, 0], [621984972275886.25, 9]] as const;
-        for (const [i, [name, note]] of fractions.entries()) expect(ids(await TextKeys.fractionsOf(name, note)), String(name)).toEqual([BigInt(i + 3)]);
-        expect(ids(await TextKeys.fractionsIn(fractions.map(([name]) => name)))).toEqual([3n, 4n, 5n, 6n, 7n, 8n]);
-      });
-    });
   };
 
   describe('as written', () => {
@@ -142,7 +127,7 @@ describe.each(['postgres', 'mysql', 'sqlite'] as const)('text() columns (%s)', (
 
   describe('the generated code', () => {
     const methods = TextKeys as unknown as Record<string, unknown>;
-    const own = Object.fromEntries(['load', 'loadNew', 'tagsAsText', 'byCodes', 'byKinds', 'add', 'rename', 'setKinds', ...(dialect === 'postgres' ? ['numbered', 'renumber', 'numbersOf', 'fractionsOf', 'fractionsIn'] : [])].map((name) => [name, methods[name]]));
+    const own = Object.fromEntries(['load', 'loadNew', 'tagsAsText', 'byCodes', 'byKinds', 'add', 'rename', 'setKinds', ...(dialect === 'postgres' ? ['numbered', 'renumber'] : [])].map((name) => [name, methods[name]]));
     beforeAll(async () => {
       const out = resolve(ROOT, 'conformance/.generated', `text-keys-${dialect}`, 'text-keys.ts');
       mkdirSync(dirname(out), { recursive: true });

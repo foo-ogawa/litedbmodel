@@ -28,9 +28,9 @@ class UserModel extends DBModel {
   @column.bigint() n?: bigint | null;
   @real() f?: number | null;
   @column.datetime() at?: string | null;
-  /** Columns whose type the model does not say: one of bytes, one of JSON. */
+  /** A column whose type the model does not say, of bytes. */
   @column.passthrough() raw?: unknown;
-  @column.passthrough() doc?: unknown;
+  @column.json() doc?: unknown;
 }
 export const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
@@ -154,23 +154,51 @@ export type Expected = { readonly seen: unknown } | 'left out' | 'refused' | 'fa
 const seen = (value: unknown): Expected => ({ seen: value });
 type Row = Partial<Record<Kind, Expected>>;
 
+/**
+ * The kinds a column takes, by its declaration: the design item COL-4. `null`, an `undefined`, a SKIP and what `sql` makes are no
+ * values of a type. What a column of floating-point numbers takes of NaN and of an infinite number is a matter of the database.
+ */
+const TAKEN = {
+  text: ['text', 'emptyText'],
+  bigint: ['integer', 'number', 'over64'],
+  float: ['number', 'fraction', 'nan', 'infinity'],
+  datetime: ['text', 'emptyText', 'date'],
+  passthrough: ['text', 'emptyText', 'bytes'],
+  json: ['text', 'emptyText', 'number', 'fraction', 'boolean', 'object', 'objects', 'emptyList', 'list', 'integers', 'listOfNull', 'listOfUndefined'],
+} as const satisfies Record<string, readonly Kind[]>;
+const ONE: readonly Kind[] = ['text', 'emptyText', 'integer', 'number', 'fraction', 'nan', 'infinity', 'over64', 'boolean', 'date', 'invalidDate', 'object', 'bytes', 'function', 'symbol'];
+const LISTS: Partial<Record<Kind, Kind>> = { list: 'text', integers: 'integer', listOfNull: 'text', listOfUndefined: 'text', objects: 'object' };
+/** Every kind a column does not take is refused; `lists` where a list is compared with it, each item by itself. */
+const refusals = (family: keyof typeof TAKEN, lists: 'lists' | 'one value', as: Expected = 'refused'): Row => {
+  const taken: readonly Kind[] = TAKEN[family];
+  const refused = [
+    ...ONE.filter((kind) => !taken.includes(kind)),
+    ...(lists === 'one value' && !taken.includes('emptyList') ? ['emptyList' as const] : []),
+    ...(Object.entries(LISTS) as [Kind, Kind][]).filter(([list, of]) => (lists === 'lists' ? !taken.includes(of) : !taken.includes(list))).map(([list]) => list),
+  ];
+  return Object.fromEntries(refused.map((kind) => [kind, as]));
+};
+
 /** A condition on a text: the design items COND-1, COND-6 and COL-10. */
 const condition = (of: (...ids: number[]) => unknown[]): Row => ({
+  ...refusals('text', 'lists'),
   text: seen(of(1)), emptyText: seen(of()), null: seen(of(3)), undefined: seen(of()), skip: 'left out', emptyList: seen(of()), list: seen(of(1, 2)), listOfNull: seen(of(1)),
   sql: seen(of(1)), listOfSkip: 'refused',
 });
 const only = (...found: number[]): unknown[] => found;
 const but = (...found: number[]): unknown[] => [1, 2, 3, 4].filter((id) => !found.includes(id));
 /** A value of a write: COND-6, COL-10, WRITE-1. */
-const text: Row = { text: seen('a'), emptyText: seen(''), null: seen(null), undefined: 'left out', skip: 'left out', sql: seen('a'), date: 'refused', invalidDate: 'refused', object: 'refused', listOfSkip: 'refused' };
-const float: Row = { number: seen(1), fraction: seen(1.5), null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
-const time: Row = { null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
-const integer: Row = { integer: seen(1), number: seen(1), null: seen(null), undefined: 'left out', skip: 'left out', over64: 'fails', listOfSkip: 'refused' };
+const text: Row = { ...refusals('text', 'one value'), text: seen('a'), emptyText: seen(''), null: seen(null), undefined: 'left out', skip: 'left out', sql: seen('a'), listOfSkip: 'refused' };
+const float: Row = { ...refusals('float', 'one value'), number: seen(1), fraction: seen(1.5), null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
+const time: Row = { ...refusals('datetime', 'one value'), null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
+const integer: Row = { ...refusals('bigint', 'one value'), integer: seen(1), number: seen(1), null: seen(null), undefined: 'left out', skip: 'left out', over64: 'fails', listOfSkip: 'refused' };
 /** A column of bytes that is declared `passthrough`: the bytes given, and of a text its own (GEN-19). */
-const bytes: Row = { bytes: seen('x0102'), text: seen('x61'), null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
-/** A column of JSON that is declared `passthrough`: in a batch the document given; alone, what the driver makes of it. */
-const json: Row = { null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
-const jsons: Row = { ...json, object: seen({ a: 1 }), objects: seen([{ a: 1 }, { a: 2 }]) };
+const bytes: Row = { ...refusals('passthrough', 'one value'), bytes: seen('x0102'), text: seen('x61'), null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused' };
+/** A column of JSON: the document given (COL-3). */
+const json: Row = {
+  ...refusals('json', 'one value'), null: seen(null), undefined: 'left out', skip: 'left out', listOfSkip: 'refused',
+  object: seen({ a: 1 }), objects: seen([{ a: 1 }, { a: 2 }]), list: seen(['a', 'b']), emptyList: seen([]), listOfNull: seen(['a', null]), number: seen(1), fraction: seen(1.5), boolean: seen(true), text: seen('a'), integers: 'fails', emptyText: seen(''), listOfUndefined: seen(['a', null]),
+};
 /** A count: COND-3. */
 const count = (found: unknown[]): Row => ({ number: seen(found), undefined: 'left out', fraction: 'refused', nan: 'refused', infinity: 'refused' });
 /** An item that is no condition of its own: a SKIP is no value there (COND-6). */
@@ -182,27 +210,27 @@ const param: Row = { text: seen([1]), skip: 'refused', listOfSkip: 'refused' };
 export const EXPECTED: Record<PlaceName, Row> = {
   'cond text': condition(only), 'cond or': condition((...f) => [...new Set([...f, 2])].sort()), 'filter of a model': condition(only),
   'cond update': { ...condition(only), skip: 'refused' }, 'cond delete': { ...condition(but), skip: 'refused' },
-  'cond integer': { integer: seen([1]), number: seen([1]), null: seen([3]), undefined: seen([]), skip: 'left out', emptyList: seen([]), integers: seen([1, 2]), listOfSkip: 'refused' },
-  'cond float': { fraction: seen([1]), null: seen([2, 3, 4]), undefined: seen([]), skip: 'left out', emptyList: seen([]), listOfSkip: 'refused' },
-  'cond datetime': { null: seen([2, 3, 4]), undefined: seen([]), skip: 'left out', emptyList: seen([]), listOfSkip: 'refused' },
-  'cond list item': { ...item, text: seen([1, 2]), null: seen([2]), undefined: seen([2]) },
-  'cond tuple item': { ...item, text: seen([1]), null: seen([]), undefined: seen([]) },
-  'cond eq': { text: seen([1]), emptyText: seen([]), skip: 'left out' }, 'cond in': { text: seen([1, 2]), emptyText: seen([2]), skip: 'refused' },
-  'cond sql tuple': { text: seen([1]), skip: 'left out', listOfSkip: 'refused' },
-  'cond sql hole': { ...item, text: seen([1]) },
-  'cond subquery': { text: seen([1]), null: seen([]), undefined: seen([]), skip: 'left out', emptyList: seen([]), list: seen([1, 2]), listOfSkip: 'refused' },
-  'where of a relation': { text: seen([1]), null: seen([]), undefined: seen([]), skip: 'left out', emptyList: seen([]), list: seen([1, 2]), date: 'fails', invalidDate: 'fails', listOfSkip: 'fails' },
+  'cond integer': { ...refusals('bigint', 'lists'), integer: seen([1]), number: seen([1]), null: seen([3]), undefined: seen([]), skip: 'left out', emptyList: seen([]), integers: seen([1, 2]), listOfSkip: 'refused' },
+  'cond float': { ...refusals('float', 'lists'), fraction: seen([1]), null: seen([2, 3, 4]), undefined: seen([]), skip: 'left out', emptyList: seen([]), listOfSkip: 'refused' },
+  'cond datetime': { ...refusals('datetime', 'lists'), null: seen([2, 3, 4]), undefined: seen([]), skip: 'left out', emptyList: seen([]), listOfSkip: 'refused' },
+  'cond list item': { ...refusals('text', 'one value'), ...item, text: seen([1, 2]), null: seen([2]), undefined: seen([2]) },
+  'cond tuple item': { ...refusals('text', 'one value'), ...item, text: seen([1]), null: seen([]), undefined: seen([]) },
+  'cond eq': { ...refusals('text', 'lists'), text: seen([1]), emptyText: seen([]), skip: 'left out' }, 'cond in': { ...refusals('text', 'one value'), text: seen([1, 2]), emptyText: seen([2]), skip: 'refused' },
+  'cond sql tuple': { ...refusals('text', 'lists'), text: seen([1]), skip: 'left out', listOfSkip: 'refused' },
+  'cond sql hole': { ...refusals('text', 'lists'), ...item, text: seen([1]) },
+  'cond subquery': { ...refusals('text', 'lists'), text: seen([1]), null: seen([]), undefined: seen([]), skip: 'left out', emptyList: seen([]), list: seen([1, 2]), listOfSkip: 'refused' },
+  'where of a relation': { ...refusals('text', 'lists', 'fails'), text: seen([1]), null: seen([]), undefined: seen([]), skip: 'left out', emptyList: seen([]), list: seen([1, 2]), listOfSkip: 'fails' },
   'hole of a query': { text: seen([1]), skip: 'refused', listOfSkip: 'refused' },
   'param of a query': param, 'param of a join': param,
   'param of dbDynamic': { text: seen('a'), null: seen('Ada'), skip: 'refused', listOfSkip: 'refused' },
   limit: count([1]), offset: count([2, 3]),
-  'key of findById': { integer: seen([1]), number: seen([1]), undefined: seen([]), skip: 'refused', listOfSkip: 'refused' },
+  'key of findById': { ...refusals('bigint', 'one value'), integer: seen([1]), number: seen([1]), undefined: seen([]), skip: 'refused', listOfSkip: 'refused' },
   'create text': text, 'createMany text': text, 'update text': text, 'updateMany text': text, 'upsert text': text,
   'create integer': integer, 'createMany integer': integer,
   'create float': float, 'createMany float': float, 'update float': float, 'updateMany float': float,
   'create datetime': time, 'createMany datetime': time, 'update datetime': time, 'updateMany datetime': time,
   'create bytes': bytes, 'createMany bytes': bytes, 'update bytes': bytes, 'updateMany bytes': bytes,
-  'create json': json, 'createMany json': jsons, 'update json': json, 'updateMany json': jsons,
-  'updateMany key': { integer: seen('x'), number: seen('x'), undefined: 'refused', skip: 'refused', listOfSkip: 'refused' },
-  'createMany key': { integer: seen('x'), number: seen('x'), listOfSkip: 'fails' },
+  'create json': json, 'createMany json': json, 'update json': json, 'updateMany json': json,
+  'updateMany key': { ...refusals('bigint', 'one value'), integer: seen('x'), number: seen('x'), undefined: 'refused', skip: 'refused', listOfSkip: 'refused' },
+  'createMany key': { ...refusals('bigint', 'one value', 'fails'), integer: seen('x'), number: seen('x'), listOfSkip: 'fails' },
 };

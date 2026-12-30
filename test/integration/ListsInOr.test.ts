@@ -140,14 +140,12 @@ describe.each(DIALECTS)('a list in an OR (%s)', (dialect) => {
     }
     const Unsigned = UnsignedModel as typeof UnsignedModel & ColumnsOf<UnsignedModel>;
     const found = async (condition: unknown[]): Promise<unknown[]> => (await Unsigned.find(condition as never, { order: 'id', select: 'id' })).map((row) => row.id);
-    for (const beside of ['1234567890'.repeat(4), '-1', '1.5', 'none', '18446744073709551616', null]) {
+    for (const beside of [BigInt('1234567890'.repeat(4)), -1n, 18446744073709551616n, null]) {
       const list = [beside, 12345678901234567890n, 5n];
       for (const condition of [[Unsigned.or([[Unsigned.n, list]] as never, [[Unsigned.id, 2n]])], [['id = ? OR n IN (?)', [2n, list]]]]) expect(await found(condition), String(beside)).toEqual([1n, 2n, 3n]);
       expect(await found([['id <> ? AND n NOT IN (?)', [2n, list]]]), `NOT ${beside}`).toEqual(beside === null ? [] : [4n]);
       expect(await found([Unsigned.or([[[Unsigned.id, Unsigned.n], [[1n, 12345678901234567890n], [3n, beside]]]] as never, [[Unsigned.id, 2n]])]), `tuples ${beside}`).toEqual([1n, 2n]);
     }
-    // A fraction is no integer's.
-    for (const n of [5.4, '5.4', '1e-31']) expect(await found([[[Unsigned.id, Unsigned.n], [[3n, n], [1n, 12345678901234567890n]]]])).toEqual([1n]);
     await Base.execute('DROP TABLE or_unsigned');
   }));
 
@@ -413,6 +411,6 @@ describe.each(DIALECTS)('a list in an OR of generated code (%s)', (dialect) => {
       expect(await ids(methods.eitherTime([text], 99n).catch((error: Error) => [{ id: error.name }])), text).toEqual(alone);
     }
     if (dialect !== 'sqlite') expect(await ids(methods.eitherPrice(['1.5', '12345678901234567.5'], 3n))).toEqual([1n, 3n, 4n]);
-    if (dialect === 'mysql') for (const text of ['none', '1abc']) expect([await ids(methods.eitherPrice([text], 99n)), await ids(methods.byPrice([text]))]).toEqual([[], []]);
+    for (const text of ['none', '1abc']) for (const found of [methods.eitherPrice([text], 99n), methods.byPrice([text])]) await expect(found).rejects.toThrow(/a text that writes (a|no) number|invalid input syntax for type numeric/);
   }));
 });

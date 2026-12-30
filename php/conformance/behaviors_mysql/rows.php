@@ -6211,26 +6211,4 @@ namespace Conformance\mysql {
     } elseif (ConfLabel::DEFINITION !== "ConfLabel(public int \$id, public ?string \$kind = null, public ?string \$label = null)") {
         throw new \LogicException('Conflicting definition: ' . ConfLabel::class);
     }
-
-    if (!\class_exists(LabelsOfFractionConfLabel::class, false)) {
-        final class LabelsOfFractionConfLabel
-        {
-            public const DEFINITION = "LabelsOfFractionConfLabel(public ?string \$kind = null)";
-
-            public function __construct(public ?string $kind = null) {}
-        }
-    } elseif (LabelsOfFractionConfLabel::DEFINITION !== "LabelsOfFractionConfLabel(public ?string \$kind = null)") {
-        throw new \LogicException('Conflicting definition: ' . LabelsOfFractionConfLabel::class);
-    }
-
-    if (!\class_exists(LabelsOfFlagConfLabel::class, false)) {
-        final class LabelsOfFlagConfLabel
-        {
-            public const DEFINITION = "LabelsOfFlagConfLabel(public ?string \$kind = null)";
-
-            public function __construct(public ?string $kind = null) {}
-        }
-    } elseif (LabelsOfFlagConfLabel::DEFINITION !== "LabelsOfFlagConfLabel(public ?string \$kind = null)") {
-        throw new \LogicException('Conflicting definition: ' . LabelsOfFlagConfLabel::class);
-    }
 }

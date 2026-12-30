@@ -26,7 +26,6 @@ import { formatLocalDateTime } from '../../TypeCast';
 import { encodeJsonDocument, isFarNumber, isInt64, jsonCells, sqliteJsonValue, type ColumnTypes, type JsonArrayDialect } from './json-array';
 import { inRange, joinedKeys, ORDINAL, recordKeys, sameKey, writtenKeyRead, type KeysOf } from './mysql-returning';
 import { sqlTypeToBcScalar } from '../coltype';
-import { storedText } from '../../Column';
 import type { Dialect } from './handler';
 import type { MakeSQL } from './makesql';
 import { takeScope, writtenSql, type ScopeFragment, type WrittenSql } from '../../drivers/types';
@@ -118,10 +117,6 @@ export function rowsHaveDbToken(rows: Record<string, unknown>[], columns: string
 /** Reads a JSON element as its text, which the column itself reads. */
 // @implements SQL-2
 const MYSQL_TEXT = { colType: 'JSON', selectExpr: (ref: string): string => `JSON_UNQUOTE(${ref})` };
-
-/** The same of a column that has numbers or booleans too, which {@link inTexts} writes as texts. */
-// @implements SQL-2, CRUD-5-1
-const MYSQL_MIXED = { ...MYSQL_TEXT };
 
 /**
  * Reads a JSON element as an integer or a boolean (1 or 0), of which a column of texts takes the digits alone: a text that is no
@@ -227,17 +222,13 @@ export function mysqlJsonTableColumn(
   }
   if (holdsBytes(col, rows)) return { colType: 'JSON', selectExpr: (ref) => `UNHEX(JSON_UNQUOTE(${ref}))` };
   let kind: 'none' | 'int' | 'number' | 'object' | 'text' = 'none';
-  let mixed = false;
   for (const r of rows) {
     const v = r[col];
     if (v === null || v === undefined) continue;
     const k = isInt64(v) ? 'int' : (exact ? isShortNumber(v) : typeof v === 'number') ? 'number' : typeof v === 'object' && !(v instanceof Date) ? 'object' : 'text'; // a time is a text in the JSON
     if (kind === 'none' || kind === k) kind = k;
     else if ((kind === 'int' || kind === 'number') && (k === 'int' || k === 'number')) kind = 'number';
-    else {
-      mixed ||= k === 'int' || k === 'number' || kind === 'int' || kind === 'number';
-      kind = 'text';
-    }
+    else kind = 'text';
   }
   if (kind === 'int') return { colType: 'BIGINT', selectExpr: (ref) => ref };
   if (kind === 'number' && exact) return { colType: 'DECIMAL(65,30)', selectExpr: (ref) => ref };
@@ -246,7 +237,7 @@ export function mysqlJsonTableColumn(
   // Object/array serialized value (e.g. a json column) — keep as JSON.
   if (kind === 'object') return { colType: 'JSON', selectExpr: (ref) => ref };
   // string, date-as-string, json-string, a mix of kinds, or all-null column → text via JSON_UNQUOTE.
-  return mixed || kind === 'number' ? MYSQL_MIXED : MYSQL_TEXT;
+  return MYSQL_TEXT;
 }
 
 /** How {@link mysqlInsertJson} reads the columns of `records` that are a number or a text. */
@@ -257,17 +248,6 @@ export function writtenReads(columns: readonly string[], records: Record<string,
     const text = selectExpr(c) === `JSON_UNQUOTE(${c})`;
     return text || type !== 'JSON' ? [[c, { type, text }]] : [];
   }));
-}
-
-/**
- * `records`, their numbers and booleans in `texts` as MySQL stores the one of a record written alone: `JSON_UNQUOTE` gives those
- * of the JSON. NaN and an infinity, which it stores none of, stay for {@link encodeJsonParam} to refuse.
- */
-// @implements SQL-2, CRUD-5-1
-function inTexts(records: Record<string, unknown>[], texts: readonly string[]): Record<string, unknown>[] {
-  const isNumber = (v: unknown): v is number | boolean => Number.isFinite(v) || typeof v === 'boolean';
-  if (texts.length === 0) return records;
-  return records.map((r) => ({ ...r, ...Object.fromEntries(texts.flatMap((c) => { const v = r[c]; return isNumber(v) ? [[c, storedText(v)]] : []; })) }));
 }
 
 /** Where the rows {@link rowsToJson} writes for SQLite have a column: `columns`, then the flags of those that mix bytes. */
@@ -340,14 +320,12 @@ export function mysqlInsertJson(opts: JsonInsertOptions): MakeSQL & { readonly s
   const some = onConflict !== undefined && onConflictIgnore === true && returning !== undefined;
   const jtCols: string[] = [];
   const selectExprs: string[] = [];
-  const texts: string[] = [];
   for (const col of listed) {
     const read = mysqlJsonTableColumn(col, records, columnTypes?.[col]);
-    if (read === MYSQL_MIXED) texts.push(col);
     jtCols.push(`${col} ${read.colType} PATH '$.${col}'`);
     selectExprs.push(read.selectExpr(`jt.${col}`));
   }
-  const jsonParam = rowsToJson('mysql', inTexts(records, texts), listed, false);
+  const jsonParam = rowsToJson('mysql', records, listed, false);
   const assign = (c: string): string => `${c} = VALUES(${c})`;
   return madeOf({
     head: `INSERT INTO ${tableName} (`,
@@ -470,8 +448,7 @@ function updatePayload(dialect: JsonArrayDialect, table: string, opts: JsonUpdat
 export function mysqlUpdateManyJson(opts: JsonUpdateManyOptions): MakeSQL & { readonly keys?: KeysOf } {
   const { tableName, keyColumns, updateColumns, records, columnTypes, uncast, pk, scope } = opts;
   const reads = new Map(updateColumns.filter((c) => !keyColumns.includes(c)).map((c) => [c, mysqlJsonTableColumn(c, records, columnTypes?.[c])]));
-  const texts = updateColumns.filter((c) => reads.get(c) === MYSQL_MIXED);
-  const { param, columns, skipped, written } = updatePayload('mysql', 'u', { ...opts, records: inTexts(records, texts) });
+  const { param, columns, skipped, written } = updatePayload('mysql', 'u', opts);
 
   // The values of a column of the records, where they are those of a call: a shape compiled without records has none.
   const valuesOf = (k: string): unknown[] | undefined => {

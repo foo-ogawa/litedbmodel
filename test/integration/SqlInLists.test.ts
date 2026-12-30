@@ -95,7 +95,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
       [[sql`${Word.name} IN (?)`, ['x', same]]],
       [sql`${Word.name} NOT IN (${['x', same]})`],
       [[sql`${Word.name} NOT IN (?)`, [same]]],
-    ] as Conds[]) await expect(Word.find(conditions as never)).rejects.toThrow("an object is no value of a column (in 'name ");
+    ] as Conds[]) await expect(Word.find(conditions as never)).rejects.toThrow(/^an object is no value of a column declared @column\.text\(\).*\(in 'name'\)$/);
   });
 
   // An empty dbIn() is the condition 1 = 0, which MySQL finds equal to nearly every text: every row would be named.

@@ -1068,7 +1068,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations on postgres',
           [AllTypes.bool_val, true],
           [AllTypes.text_val, 'initial'],
           [AllTypes.timestamp_val, new Date('2024-01-01T00:00:00.000Z')],
-          [AllTypes.date_val, new Date('2024-06-15')],
+          [AllTypes.date_val, '2024-06-15'],
           [AllTypes.json_val, { key: 'initial' }],
         ], { returning: true });
       });
@@ -1153,19 +1153,19 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations on postgres',
           [
             [AllTypes.bool_val, true],
             [AllTypes.timestamp_val, new Date('2024-01-01T00:00:00.000Z')],
-            [AllTypes.date_val, new Date('2024-01-01')],
+            [AllTypes.date_val, '2024-01-01'],
             [AllTypes.json_val, { row: 1 }],
           ],
           [
             [AllTypes.bool_val, false],
             [AllTypes.timestamp_val, new Date('2024-02-01T00:00:00.000Z')],
-            [AllTypes.date_val, new Date('2024-02-01')],
+            [AllTypes.date_val, '2024-02-01'],
             [AllTypes.json_val, { row: 2 }],
           ],
           [
             [AllTypes.bool_val, true],
             [AllTypes.timestamp_val, new Date('2024-03-01T00:00:00.000Z')],
-            [AllTypes.date_val, new Date('2024-03-01')],
+            [AllTypes.date_val, '2024-03-01'],
             [AllTypes.json_val, { row: 3 }],
           ],
         ], { returning: true });
@@ -1225,12 +1225,12 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations on postgres',
           [
             [AllTypes.int_val, 10],
             [AllTypes.timestamp_val, new Date('2024-01-01T00:00:00.000Z')],
-            [AllTypes.date_val, new Date('2024-01-01')],
+            [AllTypes.date_val, '2024-01-01'],
           ],
           [
             [AllTypes.int_val, 20],
             [AllTypes.timestamp_val, new Date('2024-02-01T00:00:00.000Z')],
-            [AllTypes.date_val, new Date('2024-02-01')],
+            [AllTypes.date_val, '2024-02-01'],
           ],
         ], { returning: true });
       });

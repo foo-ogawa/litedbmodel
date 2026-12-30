@@ -526,7 +526,7 @@ describe('lowerBehaviors — what cannot be generated', () => {
     expect(why('built')).toMatch(/'where\.add\(User\.name, name\)' has no form in the generated code/);
     expect(why('plainNumber')).toMatch(/'id' is a number, which does not say whether it is an integer; declare it bigint/);
     expect(why('negative')).toMatch(/'limit' must be a non-negative integer/);
-    expect(why('fraction')).toMatch(/'id' is a Float, and the column holds integers/);
+    expect(why('fraction')).toMatch(/is no value of a column declared @column\.bigint\(\)/);
     expect(why('nullOrUndefined')).toMatch(/'name' may be null \(write NULL\) and undefined \(do not write it\)/);
     expect(why('everyRow')).toMatch(/DELETE requires a condition that is never left out/);
     expect(why('skipsInOr')).toMatch(/an or\(\) has at most 4 conditions to leave out; write a method for each/);
@@ -699,8 +699,19 @@ describe('a list where one value is taken', () => {
 
   it('fails a write of PostgreSQL as a read, by the types of the columns', async () => {
     await expect(lower('postgres', 'ListInAWrite', './lower-failures.ts')).rejects.toThrow(
-      /2 place\(s\)[\s\S]*\.one: a list is no value[\s\S]*\.two: a list is no value/,
+      /2 place\(s\)[\s\S]*\.one: a bigint is no value[\s\S]*\.two: a list is no value/,
     );
+  });
+
+  // @verifies COL-4-03, FR-024-05
+  it.each(['postgres', 'mysql', 'sqlite'] as const)('fails the generation of a value of another type than its column on %s', async (dialect) => {
+    const message = await lower(dialect, 'OtherTypes', './lower-failures.ts').then(() => '', (e: Error) => e.message);
+    const why = (method: string): string => new RegExp(`OtherTypes\\.${method}: (.*)`).exec(message)?.[1] ?? '';
+    expect(why('equal')).toMatch(/a bigint is no value of a column declared @column\.text\(\).*\(in 'title'\)/);
+    expect(why('list')).toMatch(/a bigint is no value of a column declared @column\.text\(\)/);
+    expect(why('keyed')).toMatch(/a boolean is no value of a column declared @column\.text\(\)/);
+    expect(why('ordered')).toMatch(/a number.* is no value of a column declared @column\.bigint\(\).*\(in 'id'\)/);
+    expect(why('create')).toMatch(/a Date is no value of a column declared @column\.text\(\)/);
   });
 
   it('fails a part of SQL given as a value', async () => {

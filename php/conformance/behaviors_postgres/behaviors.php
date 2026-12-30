@@ -955,7 +955,7 @@ namespace {
         public const EXPECTED_SPEC_VERSIONS = ['behavior' => 6, 'expression' => 2, 'plan' => 1];
 
         /** The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>). */
-        public const COMPONENT_NAMES_NATIVE = ["posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "renameUnpublished", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsOfNumber", "labelsOfNumbers", "labelsOfFraction", "labelsKeyed", "labelsCast", "labelsOfFlag", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse"];
+        public const COMPONENT_NAMES_NATIVE = ["posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "renameUnpublished", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsCast", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse"];
 
         private static function _bc_result0($v) {
             if ((!(\is_array($v) && \array_is_list($v)))) {
@@ -4819,39 +4819,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read163_fields = ["model" => "LabelsOfFractionConfLabel", "columns" => [["kind", ["nullable" => "string", "optional" => false]]]];
+        private const _bc_read163_fields = ["model" => "ConfBadge", "columns" => [["id", "int"], ["member_id", ["nullable" => "int", "optional" => false]], ["label", ["nullable" => "string", "optional" => false]]]];
         private static ?\Closure $_bc_read163_fn = null;
         private static function _bc_read163(array $rows, array $pos): array
-        {
-            if (!$rows) return [];
-            [$p0] = $pos;
-            $out = [];
-            foreach ($rows as $row) {
-                $v0 = $p0 === null ? null : ($row[$p0] ?? null);
-                try { $out[] = new \Conformance\postgres\LabelsOfFractionConfLabel($v0); }
-                catch (\TypeError $e) { if (!(is_string($v0) || $v0 === null)) throw self::mismatch("LabelsOfFractionConfLabel", "kind", "string", $v0); throw $e; }
-            }
-            return $out;
-        }
-
-        private const _bc_read164_fields = ["model" => "LabelsOfFlagConfLabel", "columns" => [["kind", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read164_fn = null;
-        private static function _bc_read164(array $rows, array $pos): array
-        {
-            if (!$rows) return [];
-            [$p0] = $pos;
-            $out = [];
-            foreach ($rows as $row) {
-                $v0 = $p0 === null ? null : ($row[$p0] ?? null);
-                try { $out[] = new \Conformance\postgres\LabelsOfFlagConfLabel($v0); }
-                catch (\TypeError $e) { if (!(is_string($v0) || $v0 === null)) throw self::mismatch("LabelsOfFlagConfLabel", "kind", "string", $v0); throw $e; }
-            }
-            return $out;
-        }
-
-        private const _bc_read165_fields = ["model" => "ConfBadge", "columns" => [["id", "int"], ["member_id", ["nullable" => "int", "optional" => false]], ["label", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read165_fn = null;
-        private static function _bc_read165(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -4868,9 +4838,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read166_fields = ["model" => "ConfOtherItem", "columns" => [["id", "int"], ["member_id", ["nullable" => "int", "optional" => false]]]];
-        private static ?\Closure $_bc_read166_fn = null;
-        private static function _bc_read166(array $rows, array $pos): array
+        private const _bc_read164_fields = ["model" => "ConfOtherItem", "columns" => [["id", "int"], ["member_id", ["nullable" => "int", "optional" => false]]]];
+        private static ?\Closure $_bc_read164_fn = null;
+        private static function _bc_read164(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -4886,9 +4856,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read167_fields = ["model" => "ConfKeptBooking", "columns" => [["id", "int"], ["at", ["nullable" => "string", "optional" => false]], ["room", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read167_fn = null;
-        private static function _bc_read167(array $rows, array $pos): array
+        private const _bc_read165_fields = ["model" => "ConfKeptBooking", "columns" => [["id", "int"], ["at", ["nullable" => "string", "optional" => false]], ["room", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read165_fn = null;
+        private static function _bc_read165(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -4905,9 +4875,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read168_fields = ["model" => "ConfKeptBookingKeyAtRoom", "columns" => [["_lm_n", "int"], ["at", "string"], ["room", "string"]]];
-        private static ?\Closure $_bc_read168_fn = null;
-        private static function _bc_read168(array $rows, array $pos): array
+        private const _bc_read166_fields = ["model" => "ConfKeptBookingKeyAtRoom", "columns" => [["_lm_n", "int"], ["at", "string"], ["room", "string"]]];
+        private static ?\Closure $_bc_read166_fn = null;
+        private static function _bc_read166(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -4934,9 +4904,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read169_fields = ["model" => "ConfQueriedBooking", "columns" => [["id", ["nullable" => "int", "optional" => false]], ["slot_id", ["nullable" => "int", "optional" => false]], ["at", ["nullable" => "string", "optional" => false]], ["room", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read169_fn = null;
-        private static function _bc_read169(array $rows, array $pos): array
+        private const _bc_read167_fields = ["model" => "ConfQueriedBooking", "columns" => [["id", ["nullable" => "int", "optional" => false]], ["slot_id", ["nullable" => "int", "optional" => false]], ["at", ["nullable" => "string", "optional" => false]], ["room", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read167_fn = null;
+        private static function _bc_read167(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2, $p3] = $pos;
@@ -4952,9 +4922,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read170_fields = ["model" => "ConfQueriedBookingKeyAtRoom", "columns" => [["_lm_n", "int"], ["at", "string"], ["room", "string"]]];
-        private static ?\Closure $_bc_read170_fn = null;
-        private static function _bc_read170(array $rows, array $pos): array
+        private const _bc_read168_fields = ["model" => "ConfQueriedBookingKeyAtRoom", "columns" => [["_lm_n", "int"], ["at", "string"], ["room", "string"]]];
+        private static ?\Closure $_bc_read168_fn = null;
+        private static function _bc_read168(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -4981,9 +4951,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read171_fields = ["model" => "ResultKeyFnNil", "columns" => [["_lm_n", "int"], ["fn", "int"], ["nil", "string"]]];
-        private static ?\Closure $_bc_read171_fn = null;
-        private static function _bc_read171(array $rows, array $pos): array
+        private const _bc_read169_fields = ["model" => "ResultKeyFnNil", "columns" => [["_lm_n", "int"], ["fn", "int"], ["nil", "string"]]];
+        private static ?\Closure $_bc_read169_fn = null;
+        private static function _bc_read169(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -5010,9 +4980,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read172_fields = ["model" => "ListKeyClass", "columns" => [["_lm_n", "int"], ["class", "string"]]];
-        private static ?\Closure $_bc_read172_fn = null;
-        private static function _bc_read172(array $rows, array $pos): array
+        private const _bc_read170_fields = ["model" => "ListKeyClass", "columns" => [["_lm_n", "int"], ["class", "string"]]];
+        private static ?\Closure $_bc_read170_fn = null;
+        private static function _bc_read170(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5036,9 +5006,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read173_fields = ["model" => "VecKeyClass", "columns" => [["_lm_n", "int"], ["class", "string"]]];
-        private static ?\Closure $_bc_read173_fn = null;
-        private static function _bc_read173(array $rows, array $pos): array
+        private const _bc_read171_fields = ["model" => "VecKeyClass", "columns" => [["_lm_n", "int"], ["class", "string"]]];
+        private static ?\Closure $_bc_read171_fn = null;
+        private static function _bc_read171(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5062,9 +5032,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read174_fields = ["model" => "ListKeyClassThis", "columns" => [["_lm_n", "int"], ["class", "string"], ["this", "string"]]];
-        private static ?\Closure $_bc_read174_fn = null;
-        private static function _bc_read174(array $rows, array $pos): array
+        private const _bc_read172_fields = ["model" => "ListKeyClassThis", "columns" => [["_lm_n", "int"], ["class", "string"], ["this", "string"]]];
+        private static ?\Closure $_bc_read172_fn = null;
+        private static function _bc_read172(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -5091,9 +5061,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read175_fields = ["model" => "ConfWriterOldPostsConfNewPost", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]]]];
-        private static ?\Closure $_bc_read175_fn = null;
-        private static function _bc_read175(array $rows, array $pos): array
+        private const _bc_read173_fields = ["model" => "ConfWriterOldPostsConfNewPost", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]]]];
+        private static ?\Closure $_bc_read173_fn = null;
+        private static function _bc_read173(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5109,9 +5079,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read176_fields = ["model" => "ConfWriterFirstPostConfNewPost", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]]]];
-        private static ?\Closure $_bc_read176_fn = null;
-        private static function _bc_read176(array $rows, array $pos): array
+        private const _bc_read174_fields = ["model" => "ConfWriterFirstPostConfNewPost", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]]]];
+        private static ?\Closure $_bc_read174_fn = null;
+        private static function _bc_read174(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5127,9 +5097,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read177_fields = ["model" => "ConfWriterNewPostConfNewPost", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]]]];
-        private static ?\Closure $_bc_read177_fn = null;
-        private static function _bc_read177(array $rows, array $pos): array
+        private const _bc_read175_fields = ["model" => "ConfWriterNewPostConfNewPost", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]]]];
+        private static ?\Closure $_bc_read175_fn = null;
+        private static function _bc_read175(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5145,9 +5115,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read178_fields = ["model" => "ConfPaymentKeyCode", "columns" => [["_lm_n", "int"], ["code", "string"]]];
-        private static ?\Closure $_bc_read178_fn = null;
-        private static function _bc_read178(array $rows, array $pos): array
+        private const _bc_read176_fields = ["model" => "ConfPaymentKeyCode", "columns" => [["_lm_n", "int"], ["code", "string"]]];
+        private static ?\Closure $_bc_read176_fn = null;
+        private static function _bc_read176(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5171,9 +5141,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read179_fields = ["model" => "ConfPaymentKeyExact", "columns" => [["_lm_n", "int"], ["exact", "string"]]];
-        private static ?\Closure $_bc_read179_fn = null;
-        private static function _bc_read179(array $rows, array $pos): array
+        private const _bc_read177_fields = ["model" => "ConfPaymentKeyExact", "columns" => [["_lm_n", "int"], ["exact", "string"]]];
+        private static ?\Closure $_bc_read177_fn = null;
+        private static function _bc_read177(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -5197,9 +5167,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read180_fields = ["model" => "ConfPaymentKeyPartWord", "columns" => [["_lm_n", "int"], ["part", "int"], ["word", "string"]]];
-        private static ?\Closure $_bc_read180_fn = null;
-        private static function _bc_read180(array $rows, array $pos): array
+        private const _bc_read178_fields = ["model" => "ConfPaymentKeyPartWord", "columns" => [["_lm_n", "int"], ["part", "int"], ["word", "string"]]];
+        private static ?\Closure $_bc_read178_fn = null;
+        private static function _bc_read178(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -15849,108 +15819,6 @@ namespace {
         /**
          * @return list<\Conformance\postgres\ConfLabel>
          */
-        public static function labelsOfNumber(int $n): array
-        {
-            \assert(self::sameShapes());
-            try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
-            }
-            try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", [$_bc_v1], "ConfLabel.find:id,kind,label", " AND ", 41, 1, null, self::_bc_read162_fields, self::$_bc_read162_fn ??= self::_bc_read162(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
-                }
-                throw self::opFailed($_bc_v4);
-            }
-            return $_bc_v3;
-        }
-
-        /**
-         * @param list<int> $ns
-         * @return list<\Conformance\postgres\ConfLabel>
-         */
-        public static function labelsOfNumbers(array $ns): array
-        {
-            \assert(self::sameShapes());
-            $_bc_v2 = [];
-            foreach ($ns as $_bc_v1) {
-                try {
-                    $_bc_v3 = \LiteDbModel\Runtime\Leaves::jsonText($_bc_v1, "");
-                } catch (\Exception $_bc_v4) {
-                    throw self::opFailed($_bc_v4);
-                }
-                $_bc_v2[] = $_bc_v3;
-            }
-            try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_labels WHERE label = ANY(?) ORDER BY id ASC", [$_bc_v2], "ConfLabel.find:id,kind,label", " AND ", 46, 1, null, self::_bc_read162_fields, self::$_bc_read162_fn ??= self::_bc_read162(...));
-            } catch (\Exception $_bc_v7) {
-                if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v7;
-                }
-                throw self::opFailed($_bc_v7);
-            }
-            return $_bc_v6;
-        }
-
-        /**
-         * @return list<\Conformance\postgres\LabelsOfFractionConfLabel>
-         */
-        public static function labelsOfFraction(float $n): array
-        {
-            \assert(self::sameShapes());
-            try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::numberText($n);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
-            }
-            try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::query("SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC", [$_bc_v1], "ConfLabel.find:id,kind,label", " AND ", 44, 1, null, self::_bc_read163_fields, self::$_bc_read163_fn ??= self::_bc_read163(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
-                }
-                throw self::opFailed($_bc_v4);
-            }
-            return $_bc_v3;
-        }
-
-        /**
-         * @return list<\Conformance\postgres\ConfLabel>
-         */
-        public static function labelsKeyed(int $first, int $second, int $n): array
-        {
-            \assert(self::sameShapes());
-            // const keys → $_bc_v0
-            $_bc_v0 = [$first, $second];
-            // const keys2 → $_bc_v1
-            try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v3) {
-                throw self::opFailed($_bc_v3);
-            }
-            try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::jsonText($n, "");
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
-            }
-            $_bc_v1 = [$_bc_v2, $_bc_v4];
-            try {
-                $_bc_v9 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT * FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_labels\").label])[1:0]))) ORDER BY id ASC", [$_bc_v0, $_bc_v1], "ConfLabel.find:id,kind,label", " AND ", 162, 2, null, self::_bc_read162_fields, self::$_bc_read162_fn ??= self::_bc_read162(...));
-            } catch (\Exception $_bc_v10) {
-                if ($_bc_v10 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v10;
-                }
-                throw self::opFailed($_bc_v10);
-            }
-            return $_bc_v9;
-        }
-
-        /**
-         * @return list<\Conformance\postgres\ConfLabel>
-         */
         public static function labelsCast(int $n): array
         {
             \assert(self::sameShapes());
@@ -15961,28 +15829,6 @@ namespace {
             }
             try {
                 $_bc_v3 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_labels WHERE label = ?::text ORDER BY id ASC", [$_bc_v1], "ConfLabel.find:id,kind,label", " AND ", 47, 1, null, self::_bc_read162_fields, self::$_bc_read162_fn ??= self::_bc_read162(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
-                }
-                throw self::opFailed($_bc_v4);
-            }
-            return $_bc_v3;
-        }
-
-        /**
-         * @return list<\Conformance\postgres\LabelsOfFlagConfLabel>
-         */
-        public static function labelsOfFlag(bool $flag): array
-        {
-            \assert(self::sameShapes());
-            try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::jsonText($flag, "");
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
-            }
-            try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::query("SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC", [$_bc_v1], "ConfLabel.find:id,kind,label", " AND ", 44, 1, null, self::_bc_read164_fields, self::$_bc_read164_fn ??= self::_bc_read164(...));
             } catch (\Exception $_bc_v4) {
                 if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v4;
@@ -16472,7 +16318,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM scp_other.conf_badges WHERE conf_badges.member_id = ANY(?::bigint[]) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read165_fields, self::$_bc_read165_fn ??= self::_bc_read165(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM scp_other.conf_badges WHERE conf_badges.member_id = ANY(?::bigint[]) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read163_fields, self::$_bc_read163_fn ??= self::_bc_read163(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -16490,7 +16336,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_items WHERE conf_items.member_id = ANY(?::bigint[]) ORDER BY id ASC", [$keys], "", "", 0, 0, (object) ["db" => "other", "parts" => null, "guard" => null, "cast" => null], self::_bc_read166_fields, self::$_bc_read166_fn ??= self::_bc_read166(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_items WHERE conf_items.member_id = ANY(?::bigint[]) ORDER BY id ASC", [$keys], "", "", 0, 0, (object) ["db" => "other", "parts" => null, "guard" => null, "cast" => null], self::_bc_read164_fields, self::$_bc_read164_fn ??= self::_bc_read164(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -16595,7 +16441,7 @@ namespace {
                 throw self::opFailed($_bc_v5);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT conf_bookings.* FROM conf_bookings JOIN unnest(COALESCE(?, ARRAY[(NULL::\"conf_bookings\").at]), COALESCE(?, (ARRAY[(NULL::\"conf_bookings\").room])[1:0])) AS _unnest_conf_bookings(_unnest_conf_bookings_at, _unnest_conf_bookings_room) ON conf_bookings.at = _unnest_conf_bookings._unnest_conf_bookings_at AND conf_bookings.room = _unnest_conf_bookings._unnest_conf_bookings_room WHERE id < ? AND (id > ?) ORDER BY id ASC", [$_bc_v1, $_bc_v4, 13, 11], "", "", 0, 0, null, self::_bc_read167_fields, self::$_bc_read167_fn ??= self::_bc_read167(...));
+                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT conf_bookings.* FROM conf_bookings JOIN unnest(COALESCE(?, ARRAY[(NULL::\"conf_bookings\").at]), COALESCE(?, (ARRAY[(NULL::\"conf_bookings\").room])[1:0])) AS _unnest_conf_bookings(_unnest_conf_bookings_at, _unnest_conf_bookings_room) ON conf_bookings.at = _unnest_conf_bookings._unnest_conf_bookings_at AND conf_bookings.room = _unnest_conf_bookings._unnest_conf_bookings_room WHERE id < ? AND (id > ?) ORDER BY id ASC", [$_bc_v1, $_bc_v4, 13, 11], "", "", 0, 0, null, self::_bc_read165_fields, self::$_bc_read165_fn ??= self::_bc_read165(...));
             } catch (\Exception $_bc_v8) {
                 if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v8;
@@ -16622,7 +16468,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_bookings\").at]), COALESCE(?, (ARRAY[(NULL::\"conf_bookings\").room])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON conf_bookings.at = _keys.k0 AND conf_bookings.room = _keys.k1 GROUP BY _keys.n, conf_bookings.at, conf_bookings.room::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read168_fields, self::$_bc_read168_fn ??= self::_bc_read168(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_bookings\").at]), COALESCE(?, (ARRAY[(NULL::\"conf_bookings\").room])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON conf_bookings.at = _keys.k0 AND conf_bookings.room = _keys.k1 GROUP BY _keys.n, conf_bookings.at, conf_bookings.room::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read166_fields, self::$_bc_read166_fn ??= self::_bc_read166(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
@@ -16644,7 +16490,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.slot_id = ANY(?::bigint[]) ORDER BY id ASC", [100, $keys], "", "", 0, 0, null, self::_bc_read169_fields, self::$_bc_read169_fn ??= self::_bc_read169(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.slot_id = ANY(?::bigint[]) ORDER BY id ASC", [100, $keys], "", "", 0, 0, null, self::_bc_read167_fields, self::$_bc_read167_fn ??= self::_bc_read167(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -16662,7 +16508,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.at = ANY(?) ORDER BY id ASC", [100, $keys], "", "", 0, 0, null, self::_bc_read169_fields, self::$_bc_read169_fn ??= self::_bc_read169(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.at = ANY(?) ORDER BY id ASC", [100, $keys], "", "", 0, 0, null, self::_bc_read167_fields, self::$_bc_read167_fn ??= self::_bc_read167(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -16690,7 +16536,7 @@ namespace {
                 throw self::opFailed($_bc_v5);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("WITH _unnest_queried_bookings AS (SELECT * FROM unnest(COALESCE(?, ARRAY[(SELECT at FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)]), COALESCE(?, (ARRAY[(SELECT room FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_queried_bookings_at, _unnest_queried_bookings_room)), queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT queried_bookings.* FROM queried_bookings JOIN _unnest_queried_bookings ON queried_bookings.at = _unnest_queried_bookings._unnest_queried_bookings_at AND queried_bookings.room = _unnest_queried_bookings._unnest_queried_bookings_room ORDER BY id ASC", [$_bc_v1, 100, $_bc_v4, 100, 100], "", "", 0, 0, null, self::_bc_read169_fields, self::$_bc_read169_fn ??= self::_bc_read169(...));
+                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("WITH _unnest_queried_bookings AS (SELECT * FROM unnest(COALESCE(?, ARRAY[(SELECT at FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)]), COALESCE(?, (ARRAY[(SELECT room FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_queried_bookings_at, _unnest_queried_bookings_room)), queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT queried_bookings.* FROM queried_bookings JOIN _unnest_queried_bookings ON queried_bookings.at = _unnest_queried_bookings._unnest_queried_bookings_at AND queried_bookings.room = _unnest_queried_bookings._unnest_queried_bookings_room ORDER BY id ASC", [$_bc_v1, 100, $_bc_v4, 100, 100], "", "", 0, 0, null, self::_bc_read167_fields, self::$_bc_read167_fn ??= self::_bc_read167(...));
             } catch (\Exception $_bc_v8) {
                 if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v8;
@@ -16717,7 +16563,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN UNNEST(?::timestamp[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, queried_bookings.room::text COLLATE \"C\"", [100, $_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read170_fields, self::$_bc_read170_fn ??= self::_bc_read170(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN UNNEST(?::timestamp[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, queried_bookings.room::text COLLATE \"C\"", [100, $_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read168_fields, self::$_bc_read168_fn ??= self::_bc_read168(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
@@ -16739,7 +16585,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT queried_bookings.* FROM unnest(COALESCE(?, ARRAY[(SELECT at FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)])) AS _keys(key) CROSS JOIN LATERAL (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.at = _keys.key ORDER BY id DESC LIMIT 1) queried_bookings", [$keys, 100, 100], "", "", 0, 0, null, self::_bc_read169_fields, self::$_bc_read169_fn ??= self::_bc_read169(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT queried_bookings.* FROM unnest(COALESCE(?, ARRAY[(SELECT at FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)])) AS _keys(key) CROSS JOIN LATERAL (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.at = _keys.key ORDER BY id DESC LIMIT 1) queried_bookings", [$keys, 100, 100], "", "", 0, 0, null, self::_bc_read167_fields, self::$_bc_read167_fn ??= self::_bc_read167(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -16767,7 +16613,7 @@ namespace {
                 throw self::opFailed($_bc_v5);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT queried_bookings.* FROM unnest(COALESCE(?, ARRAY[(SELECT at FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)]), COALESCE(?, (ARRAY[(SELECT room FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.at = _keys.key0 AND queried_bookings.room = _keys.key1 ORDER BY id DESC LIMIT 1) queried_bookings", [$_bc_v1, 100, $_bc_v4, 100, 100], "", "", 0, 0, null, self::_bc_read169_fields, self::$_bc_read169_fn ??= self::_bc_read169(...));
+                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT queried_bookings.* FROM unnest(COALESCE(?, ARRAY[(SELECT at FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)]), COALESCE(?, (ARRAY[(SELECT room FROM (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) AS _q LIMIT 0)])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE queried_bookings.at = _keys.key0 AND queried_bookings.room = _keys.key1 ORDER BY id DESC LIMIT 1) queried_bookings", [$_bc_v1, 100, $_bc_v4, 100, 100], "", "", 0, 0, null, self::_bc_read167_fields, self::$_bc_read167_fn ??= self::_bc_read167(...));
             } catch (\Exception $_bc_v8) {
                 if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v8;
@@ -16794,7 +16640,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN UNNEST(?::timestamp[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, queried_bookings.room::text COLLATE \"C\"", [100, $_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read170_fields, self::$_bc_read170_fn ??= self::_bc_read170(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.n AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN UNNEST(?::timestamp[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON queried_bookings.at = _keys.k0 AND queried_bookings.room = _keys.k1 GROUP BY _keys.n, queried_bookings.at, queried_bookings.room::text COLLATE \"C\"", [100, $_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read168_fields, self::$_bc_read168_fn ??= self::_bc_read168(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
@@ -16981,7 +16827,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"impl\").nil])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON impl.fn = _keys.k0 AND impl.nil = _keys.k1 GROUP BY _keys.n, impl.fn, impl.nil::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read171_fields, self::$_bc_read171_fn ??= self::_bc_read171(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"impl\").nil])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON impl.fn = _keys.k0 AND impl.nil = _keys.k1 GROUP BY _keys.n, impl.fn, impl.nil::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read169_fields, self::$_bc_read169_fn ??= self::_bc_read169(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
@@ -17038,7 +16884,7 @@ namespace {
         public static function _vecImportEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(pass.class) AS class FROM pass JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"pass\").class])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON pass.class = _keys.k0 GROUP BY _keys.n, pass.class::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read172_fields, self::$_bc_read172_fn ??= self::_bc_read172(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(pass.class) AS class FROM pass JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"pass\").class])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON pass.class = _keys.k0 GROUP BY _keys.n, pass.class::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read170_fields, self::$_bc_read170_fn ??= self::_bc_read170(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
@@ -17077,7 +16923,7 @@ namespace {
         public static function _listIsEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(trait.class) AS class FROM trait JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"trait\").class])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON trait.class = _keys.k0 GROUP BY _keys.n, trait.class::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read173_fields, self::$_bc_read173_fn ??= self::_bc_read173(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(trait.class) AS class FROM trait JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"trait\").class])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON trait.class = _keys.k0 GROUP BY _keys.n, trait.class::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read171_fields, self::$_bc_read171_fn ??= self::_bc_read171(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
@@ -17136,7 +16982,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"pass\").class])[1:0]), COALESCE(?, (ARRAY[(NULL::\"pass\").this])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON pass.class = _keys.k0 AND pass.this = _keys.k1 GROUP BY _keys.n, pass.class::text COLLATE \"C\", pass.this::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read174_fields, self::$_bc_read174_fn ??= self::_bc_read174(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"pass\").class])[1:0]), COALESCE(?, (ARRAY[(NULL::\"pass\").this])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON pass.class = _keys.k0 AND pass.this = _keys.k1 GROUP BY _keys.n, pass.class::text COLLATE \"C\", pass.this::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read172_fields, self::$_bc_read172_fn ??= self::_bc_read172(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
@@ -17176,7 +17022,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT id, author_id FROM conf_posts WHERE conf_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read175_fields, self::$_bc_read175_fn ??= self::_bc_read175(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT id, author_id FROM conf_posts WHERE conf_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read173_fields, self::$_bc_read173_fn ??= self::_bc_read173(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -17194,7 +17040,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT conf_posts.* FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts", [$keys], "", "", 0, 0, null, self::_bc_read176_fields, self::$_bc_read176_fn ??= self::_bc_read176(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT conf_posts.* FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts", [$keys], "", "", 0, 0, null, self::_bc_read174_fields, self::$_bc_read174_fn ??= self::_bc_read174(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -17212,7 +17058,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT id, author_id FROM conf_posts WHERE conf_posts.author_id = ANY(?::bigint[]) ORDER BY created_at DESC", [$keys], "", "", 0, 0, null, self::_bc_read177_fields, self::$_bc_read177_fn ??= self::_bc_read177(...));
+                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT id, author_id FROM conf_posts WHERE conf_posts.author_id = ANY(?::bigint[]) ORDER BY created_at DESC", [$keys], "", "", 0, 0, null, self::_bc_read175_fields, self::$_bc_read175_fn ??= self::_bc_read175(...));
             } catch (\Exception $_bc_v3) {
                 if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v3;
@@ -17567,7 +17413,7 @@ namespace {
         public static function _confPayerPaidByCodeEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_payments\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON conf_payments.code = _keys.k0 GROUP BY _keys.n, conf_payments.code::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read178_fields, self::$_bc_read178_fn ??= self::_bc_read178(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_payments\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON conf_payments.code = _keys.k0 GROUP BY _keys.n, conf_payments.code::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read176_fields, self::$_bc_read176_fn ??= self::_bc_read176(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
@@ -17663,7 +17509,7 @@ namespace {
         public static function _confPayerPaidByExactEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_payments\").exact])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON conf_payments.exact = _keys.k0 GROUP BY _keys.n, conf_payments.exact::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read179_fields, self::$_bc_read179_fn ??= self::_bc_read179(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_payments\").exact])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON conf_payments.exact = _keys.k0 GROUP BY _keys.n, conf_payments.exact::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read177_fields, self::$_bc_read177_fn ??= self::_bc_read177(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
@@ -17750,7 +17596,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_payments\").word])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON conf_payments.part = _keys.k0 AND conf_payments.word = _keys.k1 GROUP BY _keys.n, conf_payments.part, conf_payments.word::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read180_fields, self::$_bc_read180_fn ??= self::_bc_read180(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_payments\").word])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON conf_payments.part = _keys.k0 AND conf_payments.word = _keys.k1 GROUP BY _keys.n, conf_payments.part, conf_payments.word::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read178_fields, self::$_bc_read178_fn ??= self::_bc_read178(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
@@ -18141,7 +17987,7 @@ namespace {
         {
             static $checked = false;
             if ($checked) return true;
-            foreach ([\Conformance\postgres\ConfPost::class => ["id", "author_id", "created_at", "status", "title"], \Conformance\postgres\PageConfPost::class => ["id", "title"], \Conformance\postgres\PageGivenConfPost::class => ["id", "title"], \Conformance\postgres\SelectUpperConfPost::class => ["id", "title"], \Conformance\postgres\SelectRenamedConfPost::class => ["id", "title"], \Conformance\postgres\SelectCoalescedConfPost::class => ["id", "title"], \Conformance\postgres\SelectDistinctConfPost::class => ["status"], \Conformance\postgres\SelectSpacedConfPost::class => ["id", "title"], \Conformance\postgres\SelectJoinedConfPost::class => ["id", "title"], \Conformance\postgres\PostsByIdsConfPost::class => ["id", "title"], \Conformance\postgres\PostsByIdsJoinedConfPost::class => ["id", "title"], \Conformance\postgres\PageOfAuthorsConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\ConfNote::class => ["id", "archived", "author_id", "body"], \Conformance\postgres\FeedConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\PagedFeedConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\OptionalOnlyFeedConfPost::class => ["id", "author_id", "status"], \Conformance\postgres\EitherFeedConfPost::class => ["id", "author_id", "status"], \Conformance\postgres\QuotedOrderFeedConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\QuotedWhereOrderFeedConfPost::class => ["id", "status", "title"], \Conformance\postgres\ConfFirstTwo::class => ["author_id", "id", "status", "title"], \Conformance\postgres\UsersPostedConfUser::class => ["id"], \Conformance\postgres\UsersNotPostedConfUser::class => ["id"], \Conformance\postgres\UsersWithPostConfUser::class => ["id"], \Conformance\postgres\UsersWithoutPostConfUser::class => ["id"], \Conformance\postgres\SomeUsersPostedConfUser::class => ["id"], \Conformance\postgres\ConfPostsOf::class => ["author_id", "id", "title"], \Conformance\postgres\ConfUser::class => ["id", "name", "post_count"], \Conformance\postgres\UsersOfPartsConfUser::class => ["id"], \Conformance\postgres\UsersOfPostsConfUser::class => ["id"], \Conformance\postgres\UsersWithPostsConfUser::class => ["id", "name"], \Conformance\postgres\ConfTag::class => ["id", "label", "post_id"], \Conformance\postgres\ConfMember::class => ["id", "group_id"], \Conformance\postgres\ConfPlainMember::class => ["id", "group_id"], \Conformance\postgres\ConfSlot::class => ["id", "at", "room"], \Conformance\postgres\ConfSwitch::class => ["id", "level", "lit"], \Conformance\postgres\Option::class => ["id", "class", "ctx", "def", "echo", "err", "fn", "lambda", "self", "type"], \Conformance\postgres\Result::class => ["id", "fn", "nil", "params", "super", "this_"], \Conformance\postgres\Vec::class => ["class", "class_", "class__", "global", "handlers", "input", "property"], \Conformance\postgres\DelVec::class => ["class", "class_"], \Conformance\postgres\BC_List::class => ["id", "class", "this_"], \Conformance\postgres\ConfWriter::class => ["id"], \Conformance\postgres\ConfShelf::class => ["Body", "area", "class", "code", "id", "zone"], \Conformance\postgres\ConfMate::class => ["id", "team"], \Conformance\postgres\ConfOldMate::class => ["id", "team"], \Conformance\postgres\ConfToken::class => ["id", "part", "token"], \Conformance\postgres\ConfTokenUse::class => ["id", "part", "token"], \Conformance\postgres\ConfWriterNewPostsConfNewPost::class => ["id", "author_id"], \Conformance\postgres\ConfPostAuthor::class => ["author_id"], \Conformance\postgres\ConfPayer::class => ["id", "amount", "at", "code", "exact", "part", "uid", "word"], \Conformance\postgres\ConfPayment::class => ["id", "amount", "at", "code", "exact", "part", "uid", "word"], \Conformance\postgres\ConfLamp::class => ["id", "level", "lit"], \Conformance\postgres\ConfItem::class => ["id", "group_id", "member_id"], \Conformance\postgres\ConfProfile::class => ["id", "bio", "member_id", "mentor_id"], \Conformance\postgres\UserWithPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithFilteredRelationsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithCappedPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithUncappedPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithTopPostsConfUser::class => ["id", "name"], \Conformance\postgres\ConfTyped::class => ["id", "flag", "label", "ts"], \Conformance\postgres\StampsAtConfStamp::class => ["id"], \Conformance\postgres\StampsInConfStamp::class => ["id"], \Conformance\postgres\ConfBooking::class => ["id", "at", "room"], \Conformance\postgres\CreateFileConfFile::class => ["id"], \Conformance\postgres\CreateFilesConfFile::class => ["id"], \Conformance\postgres\ReplaceFilesConfFile::class => ["id"], \Conformance\postgres\MatchingPartsConfPart::class => ["id"], \Conformance\postgres\PartsByHelpersConfPart::class => ["id"], \Conformance\postgres\PostsTaggedConfPost::class => ["id", "title"], \Conformance\postgres\ConfNewestTagged::class => ["author", "id", "note"], \Conformance\postgres\ConfPhrase::class => ["id", "body"], \Conformance\postgres\EitherPageConfPost::class => ["id"], \Conformance\postgres\StampsWrittenAtConfStamp::class => ["id"], \Conformance\postgres\StampsWrittenAfterConfStamp::class => ["id"], \Conformance\postgres\NewestPostOfConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfIdsConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfIdOrSqlConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfTitleOrSqlConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfNeitherTitleConfPost::class => ["id", "title"], \Conformance\postgres\FilesOfBodiesConfFile::class => ["id"], \Conformance\postgres\FilesNotOfBodiesConfFile::class => ["id"], \Conformance\postgres\BlobsOfKeysConfBlob::class => ["part", "note"], \Conformance\postgres\BlobsOfSomeKeysConfBlob::class => ["part", "note"], \Conformance\postgres\PostsInSqlConfPost::class => ["id", "title"], \Conformance\postgres\PostsNotInSqlConfPost::class => ["id", "title"], \Conformance\postgres\FirstTwoPageConfFirstTwo::class => ["id", "title"], \Conformance\postgres\ConfAuthorReport::class => ["author", "author_id", "first_at", "posts", "statuses", "total"], \Conformance\postgres\FirstTwoKeyedConfFirstTwo::class => ["id", "title"], \Conformance\postgres\ReportKeyedConfAuthorReport::class => ["author", "author_id"], \Conformance\postgres\ConfMessageStat::class => ["first_at", "from_box", "last_at", "n", "to_box"], \Conformance\postgres\ConfReadStat::class => ["n", "to_box"], \Conformance\postgres\ConfMessageBounds::class => ["n", "first_at", "last_at"], \Conformance\postgres\ConfPostCount::class => ["author_id", "posts"], \Conformance\postgres\UsersBySubqueriesConfUser::class => ["id"], \Conformance\postgres\UsersWithoutNoteConfUser::class => ["id"], \Conformance\postgres\PartsBetweenConfPart::class => ["id"], \Conformance\postgres\PartsOfKindPageConfPart::class => ["id"], \Conformance\postgres\PartsOfHeightPageConfPart::class => ["id"], \Conformance\postgres\PartsNamedLikePageConfPart::class => ["id"], \Conformance\postgres\PartsOfDepthPageConfPart::class => ["id"], \Conformance\postgres\PartsNotGonePageConfPart::class => ["id"], \Conformance\postgres\UsersWithPostOfStatusPageConfUser::class => ["id"], \Conformance\postgres\UsersWithAnyNoteConfUser::class => ["id"], \Conformance\postgres\ConfName::class => ["id", "name"], \Conformance\postgres\EntriesConfEntry::class => ["id", "title"], \Conformance\postgres\CreateTagsAndRemoveConfPost::class => ["id", "title"], \Conformance\postgres\ConfLine::class => ["line_no", "order_id", "sku"], \Conformance\postgres\PostsOfStatusesConfPost::class => ["id", "status"], \Conformance\postgres\ConfLineView::class => ["line_no", "order_id", "sku"], \Conformance\postgres\ConfPaper::class => ["id", "doc"], \Conformance\postgres\ConfCappedPost::class => ["id", "author_id", "title"], \Conformance\postgres\UsersWithLimitedPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithRelationLimitsConfUser::class => ["id", "name"], \Conformance\postgres\ConfAuthorTotals::class => ["id", "newest", "posts"], \Conformance\postgres\ConfSetting::class => ["id", "amount", "label", "note"], \Conformance\postgres\SettingsOfEitherConfSetting::class => ["id"], \Conformance\postgres\ConfBox::class => ["id", "owner_id", "room", "spot"], \Conformance\postgres\ConfOwner::class => ["id", "name"], \Conformance\postgres\ConfPlace::class => ["room", "spot", "name"], \Conformance\postgres\ConfSeal::class => ["id", "owner_id", "room", "spot"], \Conformance\postgres\ConfPlainBox::class => ["id", "owner_id", "room", "spot"], \Conformance\postgres\ConfWord::class => ["word", "id", "note"], \Conformance\postgres\ConfWordUse::class => ["id", "word"], \Conformance\postgres\PostsByCastsConfPost::class => ["id", "status"], \Conformance\postgres\ConfPlainUser::class => ["id", "name", "post_count"], \Conformance\postgres\ConfLink::class => ["id", "name"], \Conformance\postgres\ConfTableTitle::class => ["id", "author_id", "created_at", "status"], \Conformance\postgres\ConfModelSubtitle::class => ["id", "author_id", "created_at", "status", "subtitle", "title"], \Conformance\postgres\UsersWithPostsByIdsConfUser::class => ["id", "name"], \Conformance\postgres\ConfColumnSample::class => ["id", "amount", "at", "body", "data", "day", "flag", "flags", "ints", "n", "numbers", "ratio", "raw", "texts", "times", "uid"], \Conformance\postgres\CreateArraysConfColumnSample::class => ["id", "flags", "ints", "numbers", "texts", "times"], \Conformance\postgres\ChangeArraysConfColumnSample::class => ["id", "flags", "ints", "numbers", "texts", "times"], \Conformance\postgres\ConfKeySample::class => ["at", "n"], \Conformance\postgres\PostsByTuplesConfPost::class => ["id"], \Conformance\postgres\PostsByMixedBoundsConfPost::class => ["id"], \Conformance\postgres\MatchingPartsPageConfPart::class => ["id"], \Conformance\postgres\UsersBySubqueriesPageConfUser::class => ["id"], \Conformance\postgres\ConfBig::class => ["id", "body", "n"], \Conformance\postgres\EntriesInOrderConfEntry::class => ["id", "title"], \Conformance\postgres\ConfReader::class => ["id", "name"], \Conformance\postgres\ConfRate::class => ["k", "g", "name"], \Conformance\postgres\ConfRateUse::class => ["id", "g", "name", "rate_k"], \Conformance\postgres\RatesOfKeysConfRate::class => ["name"], \Conformance\postgres\SumsOfConfSum::class => ["name"], \Conformance\postgres\SumsNotOfConfSum::class => ["name"], \Conformance\postgres\ConfLot::class => ["id", "at", "code", "due", "flag"], \Conformance\postgres\LotNotesEitherConfLotNote::class => ["id"], \Conformance\postgres\LotNotesEitherNotConfLotNote::class => ["id"], \Conformance\postgres\ConfLabel::class => ["id", "kind", "label"], \Conformance\postgres\LabelsOfFractionConfLabel::class => ["kind"], \Conformance\postgres\LabelsOfFlagConfLabel::class => ["kind"], \Conformance\postgres\ConfBadge::class => ["id", "label", "member_id"], \Conformance\postgres\ConfOtherItem::class => ["id", "member_id"], \Conformance\postgres\ConfKeptBooking::class => ["id", "at", "room"], \Conformance\postgres\ConfQueriedBooking::class => ["at", "id", "room", "slot_id"], \Conformance\postgres\ConfWriterOldPostsConfNewPost::class => ["id", "author_id"], \Conformance\postgres\ConfWriterFirstPostConfNewPost::class => ["id", "author_id"], \Conformance\postgres\ConfWriterNewPostConfNewPost::class => ["id", "author_id"]] as $class => $expected) {
+            foreach ([\Conformance\postgres\ConfPost::class => ["id", "author_id", "created_at", "status", "title"], \Conformance\postgres\PageConfPost::class => ["id", "title"], \Conformance\postgres\PageGivenConfPost::class => ["id", "title"], \Conformance\postgres\SelectUpperConfPost::class => ["id", "title"], \Conformance\postgres\SelectRenamedConfPost::class => ["id", "title"], \Conformance\postgres\SelectCoalescedConfPost::class => ["id", "title"], \Conformance\postgres\SelectDistinctConfPost::class => ["status"], \Conformance\postgres\SelectSpacedConfPost::class => ["id", "title"], \Conformance\postgres\SelectJoinedConfPost::class => ["id", "title"], \Conformance\postgres\PostsByIdsConfPost::class => ["id", "title"], \Conformance\postgres\PostsByIdsJoinedConfPost::class => ["id", "title"], \Conformance\postgres\PageOfAuthorsConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\ConfNote::class => ["id", "archived", "author_id", "body"], \Conformance\postgres\FeedConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\PagedFeedConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\OptionalOnlyFeedConfPost::class => ["id", "author_id", "status"], \Conformance\postgres\EitherFeedConfPost::class => ["id", "author_id", "status"], \Conformance\postgres\QuotedOrderFeedConfPost::class => ["id", "author_id", "status", "title"], \Conformance\postgres\QuotedWhereOrderFeedConfPost::class => ["id", "status", "title"], \Conformance\postgres\ConfFirstTwo::class => ["author_id", "id", "status", "title"], \Conformance\postgres\UsersPostedConfUser::class => ["id"], \Conformance\postgres\UsersNotPostedConfUser::class => ["id"], \Conformance\postgres\UsersWithPostConfUser::class => ["id"], \Conformance\postgres\UsersWithoutPostConfUser::class => ["id"], \Conformance\postgres\SomeUsersPostedConfUser::class => ["id"], \Conformance\postgres\ConfPostsOf::class => ["author_id", "id", "title"], \Conformance\postgres\ConfUser::class => ["id", "name", "post_count"], \Conformance\postgres\UsersOfPartsConfUser::class => ["id"], \Conformance\postgres\UsersOfPostsConfUser::class => ["id"], \Conformance\postgres\UsersWithPostsConfUser::class => ["id", "name"], \Conformance\postgres\ConfTag::class => ["id", "label", "post_id"], \Conformance\postgres\ConfMember::class => ["id", "group_id"], \Conformance\postgres\ConfPlainMember::class => ["id", "group_id"], \Conformance\postgres\ConfSlot::class => ["id", "at", "room"], \Conformance\postgres\ConfSwitch::class => ["id", "level", "lit"], \Conformance\postgres\Option::class => ["id", "class", "ctx", "def", "echo", "err", "fn", "lambda", "self", "type"], \Conformance\postgres\Result::class => ["id", "fn", "nil", "params", "super", "this_"], \Conformance\postgres\Vec::class => ["class", "class_", "class__", "global", "handlers", "input", "property"], \Conformance\postgres\DelVec::class => ["class", "class_"], \Conformance\postgres\BC_List::class => ["id", "class", "this_"], \Conformance\postgres\ConfWriter::class => ["id"], \Conformance\postgres\ConfShelf::class => ["Body", "area", "class", "code", "id", "zone"], \Conformance\postgres\ConfMate::class => ["id", "team"], \Conformance\postgres\ConfOldMate::class => ["id", "team"], \Conformance\postgres\ConfToken::class => ["id", "part", "token"], \Conformance\postgres\ConfTokenUse::class => ["id", "part", "token"], \Conformance\postgres\ConfWriterNewPostsConfNewPost::class => ["id", "author_id"], \Conformance\postgres\ConfPostAuthor::class => ["author_id"], \Conformance\postgres\ConfPayer::class => ["id", "amount", "at", "code", "exact", "part", "uid", "word"], \Conformance\postgres\ConfPayment::class => ["id", "amount", "at", "code", "exact", "part", "uid", "word"], \Conformance\postgres\ConfLamp::class => ["id", "level", "lit"], \Conformance\postgres\ConfItem::class => ["id", "group_id", "member_id"], \Conformance\postgres\ConfProfile::class => ["id", "bio", "member_id", "mentor_id"], \Conformance\postgres\UserWithPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithFilteredRelationsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithCappedPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithUncappedPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithTopPostsConfUser::class => ["id", "name"], \Conformance\postgres\ConfTyped::class => ["id", "flag", "label", "ts"], \Conformance\postgres\StampsAtConfStamp::class => ["id"], \Conformance\postgres\StampsInConfStamp::class => ["id"], \Conformance\postgres\ConfBooking::class => ["id", "at", "room"], \Conformance\postgres\CreateFileConfFile::class => ["id"], \Conformance\postgres\CreateFilesConfFile::class => ["id"], \Conformance\postgres\ReplaceFilesConfFile::class => ["id"], \Conformance\postgres\MatchingPartsConfPart::class => ["id"], \Conformance\postgres\PartsByHelpersConfPart::class => ["id"], \Conformance\postgres\PostsTaggedConfPost::class => ["id", "title"], \Conformance\postgres\ConfNewestTagged::class => ["author", "id", "note"], \Conformance\postgres\ConfPhrase::class => ["id", "body"], \Conformance\postgres\EitherPageConfPost::class => ["id"], \Conformance\postgres\StampsWrittenAtConfStamp::class => ["id"], \Conformance\postgres\StampsWrittenAfterConfStamp::class => ["id"], \Conformance\postgres\NewestPostOfConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfIdsConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfIdOrSqlConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfTitleOrSqlConfPost::class => ["id", "title"], \Conformance\postgres\PostsOfNeitherTitleConfPost::class => ["id", "title"], \Conformance\postgres\FilesOfBodiesConfFile::class => ["id"], \Conformance\postgres\FilesNotOfBodiesConfFile::class => ["id"], \Conformance\postgres\BlobsOfKeysConfBlob::class => ["part", "note"], \Conformance\postgres\BlobsOfSomeKeysConfBlob::class => ["part", "note"], \Conformance\postgres\PostsInSqlConfPost::class => ["id", "title"], \Conformance\postgres\PostsNotInSqlConfPost::class => ["id", "title"], \Conformance\postgres\FirstTwoPageConfFirstTwo::class => ["id", "title"], \Conformance\postgres\ConfAuthorReport::class => ["author", "author_id", "first_at", "posts", "statuses", "total"], \Conformance\postgres\FirstTwoKeyedConfFirstTwo::class => ["id", "title"], \Conformance\postgres\ReportKeyedConfAuthorReport::class => ["author", "author_id"], \Conformance\postgres\ConfMessageStat::class => ["first_at", "from_box", "last_at", "n", "to_box"], \Conformance\postgres\ConfReadStat::class => ["n", "to_box"], \Conformance\postgres\ConfMessageBounds::class => ["n", "first_at", "last_at"], \Conformance\postgres\ConfPostCount::class => ["author_id", "posts"], \Conformance\postgres\UsersBySubqueriesConfUser::class => ["id"], \Conformance\postgres\UsersWithoutNoteConfUser::class => ["id"], \Conformance\postgres\PartsBetweenConfPart::class => ["id"], \Conformance\postgres\PartsOfKindPageConfPart::class => ["id"], \Conformance\postgres\PartsOfHeightPageConfPart::class => ["id"], \Conformance\postgres\PartsNamedLikePageConfPart::class => ["id"], \Conformance\postgres\PartsOfDepthPageConfPart::class => ["id"], \Conformance\postgres\PartsNotGonePageConfPart::class => ["id"], \Conformance\postgres\UsersWithPostOfStatusPageConfUser::class => ["id"], \Conformance\postgres\UsersWithAnyNoteConfUser::class => ["id"], \Conformance\postgres\ConfName::class => ["id", "name"], \Conformance\postgres\EntriesConfEntry::class => ["id", "title"], \Conformance\postgres\CreateTagsAndRemoveConfPost::class => ["id", "title"], \Conformance\postgres\ConfLine::class => ["line_no", "order_id", "sku"], \Conformance\postgres\PostsOfStatusesConfPost::class => ["id", "status"], \Conformance\postgres\ConfLineView::class => ["line_no", "order_id", "sku"], \Conformance\postgres\ConfPaper::class => ["id", "doc"], \Conformance\postgres\ConfCappedPost::class => ["id", "author_id", "title"], \Conformance\postgres\UsersWithLimitedPostsConfUser::class => ["id", "name"], \Conformance\postgres\UsersWithRelationLimitsConfUser::class => ["id", "name"], \Conformance\postgres\ConfAuthorTotals::class => ["id", "newest", "posts"], \Conformance\postgres\ConfSetting::class => ["id", "amount", "label", "note"], \Conformance\postgres\SettingsOfEitherConfSetting::class => ["id"], \Conformance\postgres\ConfBox::class => ["id", "owner_id", "room", "spot"], \Conformance\postgres\ConfOwner::class => ["id", "name"], \Conformance\postgres\ConfPlace::class => ["room", "spot", "name"], \Conformance\postgres\ConfSeal::class => ["id", "owner_id", "room", "spot"], \Conformance\postgres\ConfPlainBox::class => ["id", "owner_id", "room", "spot"], \Conformance\postgres\ConfWord::class => ["word", "id", "note"], \Conformance\postgres\ConfWordUse::class => ["id", "word"], \Conformance\postgres\PostsByCastsConfPost::class => ["id", "status"], \Conformance\postgres\ConfPlainUser::class => ["id", "name", "post_count"], \Conformance\postgres\ConfLink::class => ["id", "name"], \Conformance\postgres\ConfTableTitle::class => ["id", "author_id", "created_at", "status"], \Conformance\postgres\ConfModelSubtitle::class => ["id", "author_id", "created_at", "status", "subtitle", "title"], \Conformance\postgres\UsersWithPostsByIdsConfUser::class => ["id", "name"], \Conformance\postgres\ConfColumnSample::class => ["id", "amount", "at", "body", "data", "day", "flag", "flags", "ints", "n", "numbers", "ratio", "raw", "texts", "times", "uid"], \Conformance\postgres\CreateArraysConfColumnSample::class => ["id", "flags", "ints", "numbers", "texts", "times"], \Conformance\postgres\ChangeArraysConfColumnSample::class => ["id", "flags", "ints", "numbers", "texts", "times"], \Conformance\postgres\ConfKeySample::class => ["at", "n"], \Conformance\postgres\PostsByTuplesConfPost::class => ["id"], \Conformance\postgres\PostsByMixedBoundsConfPost::class => ["id"], \Conformance\postgres\MatchingPartsPageConfPart::class => ["id"], \Conformance\postgres\UsersBySubqueriesPageConfUser::class => ["id"], \Conformance\postgres\ConfBig::class => ["id", "body", "n"], \Conformance\postgres\EntriesInOrderConfEntry::class => ["id", "title"], \Conformance\postgres\ConfReader::class => ["id", "name"], \Conformance\postgres\ConfRate::class => ["k", "g", "name"], \Conformance\postgres\ConfRateUse::class => ["id", "g", "name", "rate_k"], \Conformance\postgres\RatesOfKeysConfRate::class => ["name"], \Conformance\postgres\SumsOfConfSum::class => ["name"], \Conformance\postgres\SumsNotOfConfSum::class => ["name"], \Conformance\postgres\ConfLot::class => ["id", "at", "code", "due", "flag"], \Conformance\postgres\LotNotesEitherConfLotNote::class => ["id"], \Conformance\postgres\LotNotesEitherNotConfLotNote::class => ["id"], \Conformance\postgres\ConfLabel::class => ["id", "kind", "label"], \Conformance\postgres\ConfBadge::class => ["id", "label", "member_id"], \Conformance\postgres\ConfOtherItem::class => ["id", "member_id"], \Conformance\postgres\ConfKeptBooking::class => ["id", "at", "room"], \Conformance\postgres\ConfQueriedBooking::class => ["at", "id", "room", "slot_id"], \Conformance\postgres\ConfWriterOldPostsConfNewPost::class => ["id", "author_id"], \Conformance\postgres\ConfWriterFirstPostConfNewPost::class => ["id", "author_id"], \Conformance\postgres\ConfWriterNewPostConfNewPost::class => ["id", "author_id"]] as $class => $expected) {
                 $params = (new \ReflectionMethod($class, '__construct'))->getParameters();
                 $actual = array_map(static fn($p) => $p->getName(), $params);
                 if ($actual !== $expected) throw new \AssertionError($class . ': expected ' . implode(', ', $expected) . ', got ' . implode(', ', $actual));

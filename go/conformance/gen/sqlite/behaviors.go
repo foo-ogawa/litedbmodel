@@ -2287,8 +2287,10 @@ var _ = func(v models.RatesOfKeysConfRate) struct {
 	}{v.Name}
 }
 
-type F__ConfRateKey struct {
-	K string // "k"
+type F__AddRatesRecord struct {
+	G    int64  // "g"
+	K    string // "k"
+	Name string // "name"
 }
 
 type AddRatesRows struct {
@@ -2297,9 +2299,19 @@ type AddRatesRows struct {
 	Name string // "name"
 }
 
+type F__ConfRateKey struct {
+	K string // "k"
+}
+
 type ConfRatePkeyResult struct {
 	Key    []string   // "key"
 	Values [][]string // "values"
+}
+
+type F__AddRatesOnceRecord struct {
+	G    int64  // "g"
+	K    string // "k"
+	Name string // "name"
 }
 
 type AddRatesOnceRows struct {
@@ -2322,6 +2334,11 @@ var _ = func(v models.SumsNotOfConfSum) struct {
 	return struct {
 		Name *string
 	}{v.Name}
+}
+
+type F__RenameSumsRecord struct {
+	Id   string // "id"
+	Name string // "name"
 }
 
 type RenameSumsRows struct {
@@ -2371,22 +2388,6 @@ var _ = func(v models.ConfLabel) struct {
 		Kind  *string
 		Label *string
 	}{v.Id, v.Kind, v.Label}
-}
-
-var _ = func(v models.LabelsOfFractionConfLabel) struct {
-	Kind *string
-} {
-	return struct {
-		Kind *string
-	}{v.Kind}
-}
-
-var _ = func(v models.LabelsOfFlagConfLabel) struct {
-	Kind *string
-} {
-	return struct {
-		Kind *string
-	}{v.Kind}
 }
 
 var _ = func(v models.ConfBadge) struct {
@@ -2833,82 +2834,82 @@ func bcParam_WordUseRow(v WordUseRow) litedbmodel_runtime.BCParamObject {
 }
 
 func bcParam_SampleItem(v SampleItem) litedbmodel_runtime.BCParamObject {
-	var ex_2898 any
-	if ex_2899 := v.Flag; ex_2899 != nil {
-		ex_2898 = (*ex_2899)
+	var ex_2901 any
+	if ex_2902 := v.Flag; ex_2902 != nil {
+		ex_2901 = (*ex_2902)
 	}
-	var ex_2900 any
-	if ex_2901 := v.Label; ex_2901 != nil {
-		ex_2900 = (*ex_2901)
+	var ex_2903 any
+	if ex_2904 := v.Label; ex_2904 != nil {
+		ex_2903 = (*ex_2904)
 	}
-	return litedbmodel_runtime.BCParamObject{{Name: "flag", Value: ex_2898}, {Name: "label", Value: ex_2900}}
+	return litedbmodel_runtime.BCParamObject{{Name: "flag", Value: ex_2901}, {Name: "label", Value: ex_2903}}
 }
 
 func bcParam_SampleData(v SampleData) litedbmodel_runtime.BCParamObject {
-	var ex_2894 any
-	if ex_2895 := v.Items; ex_2895 != nil {
-		ex_2894 = func() []any {
-			xs := (*ex_2895)
+	var ex_2897 any
+	if ex_2898 := v.Items; ex_2898 != nil {
+		ex_2897 = func() []any {
+			xs := (*ex_2898)
 			out := make([]any, len(xs))
 			for i := range xs {
-				var ex_2896 any
-				if ex_2897 := xs[i]; ex_2897 != nil {
-					ex_2896 = bcParam_SampleItem((*ex_2897))
+				var ex_2899 any
+				if ex_2900 := xs[i]; ex_2900 != nil {
+					ex_2899 = bcParam_SampleItem((*ex_2900))
 				}
-				out[i] = ex_2896
+				out[i] = ex_2899
 			}
 			return out
 		}()
 	}
-	return litedbmodel_runtime.BCParamObject{{Name: "items", Value: ex_2894}}
+	return litedbmodel_runtime.BCParamObject{{Name: "items", Value: ex_2897}}
 }
 
 func bcParam__CreateArraysRecord(v F__CreateArraysRecord) litedbmodel_runtime.BCParamObject {
-	var ex_2977 any
-	if ex_2978 := v.Flags; ex_2978 != nil {
-		ex_2977 = (*ex_2978)
+	var ex_2980 any
+	if ex_2981 := v.Flags; ex_2981 != nil {
+		ex_2980 = (*ex_2981)
 	}
-	var ex_2979 any
-	if ex_2980 := v.Ints; ex_2980 != nil {
-		ex_2979 = (*ex_2980)
+	var ex_2982 any
+	if ex_2983 := v.Ints; ex_2983 != nil {
+		ex_2982 = (*ex_2983)
 	}
-	var ex_2981 any
-	if ex_2982 := v.Numbers; ex_2982 != nil {
-		ex_2981 = (*ex_2982)
+	var ex_2984 any
+	if ex_2985 := v.Numbers; ex_2985 != nil {
+		ex_2984 = (*ex_2985)
 	}
-	var ex_2983 any
-	if ex_2984 := v.Texts; ex_2984 != nil {
-		ex_2983 = (*ex_2984)
+	var ex_2986 any
+	if ex_2987 := v.Texts; ex_2987 != nil {
+		ex_2986 = (*ex_2987)
 	}
-	var ex_2985 any
-	if ex_2986 := v.Times; ex_2986 != nil {
-		ex_2985 = (*ex_2986)
+	var ex_2988 any
+	if ex_2989 := v.Times; ex_2989 != nil {
+		ex_2988 = (*ex_2989)
 	}
-	return litedbmodel_runtime.BCParamObject{{Name: "flags", Value: ex_2977}, {Name: "id", Value: v.Id}, {Name: "ints", Value: ex_2979}, {Name: "numbers", Value: ex_2981}, {Name: "texts", Value: ex_2983}, {Name: "times", Value: ex_2985}}
+	return litedbmodel_runtime.BCParamObject{{Name: "flags", Value: ex_2980}, {Name: "id", Value: v.Id}, {Name: "ints", Value: ex_2982}, {Name: "numbers", Value: ex_2984}, {Name: "texts", Value: ex_2986}, {Name: "times", Value: ex_2988}}
 }
 
 func bcParam__ChangeArraysRecord(v F__ChangeArraysRecord) litedbmodel_runtime.BCParamObject {
-	var ex_3016 any
-	if ex_3017 := v.Flags; ex_3017 != nil {
-		ex_3016 = (*ex_3017)
+	var ex_3019 any
+	if ex_3020 := v.Flags; ex_3020 != nil {
+		ex_3019 = (*ex_3020)
 	}
-	var ex_3018 any
-	if ex_3019 := v.Ints; ex_3019 != nil {
-		ex_3018 = (*ex_3019)
+	var ex_3021 any
+	if ex_3022 := v.Ints; ex_3022 != nil {
+		ex_3021 = (*ex_3022)
 	}
-	var ex_3020 any
-	if ex_3021 := v.Numbers; ex_3021 != nil {
-		ex_3020 = (*ex_3021)
+	var ex_3023 any
+	if ex_3024 := v.Numbers; ex_3024 != nil {
+		ex_3023 = (*ex_3024)
 	}
-	var ex_3022 any
-	if ex_3023 := v.Texts; ex_3023 != nil {
-		ex_3022 = (*ex_3023)
+	var ex_3025 any
+	if ex_3026 := v.Texts; ex_3026 != nil {
+		ex_3025 = (*ex_3026)
 	}
-	var ex_3024 any
-	if ex_3025 := v.Times; ex_3025 != nil {
-		ex_3024 = (*ex_3025)
+	var ex_3027 any
+	if ex_3028 := v.Times; ex_3028 != nil {
+		ex_3027 = (*ex_3028)
 	}
-	return litedbmodel_runtime.BCParamObject{{Name: "flags", Value: ex_3016}, {Name: "id", Value: v.Id}, {Name: "ints", Value: ex_3018}, {Name: "numbers", Value: ex_3020}, {Name: "texts", Value: ex_3022}, {Name: "times", Value: ex_3024}}
+	return litedbmodel_runtime.BCParamObject{{Name: "flags", Value: ex_3019}, {Name: "id", Value: v.Id}, {Name: "ints", Value: ex_3021}, {Name: "numbers", Value: ex_3023}, {Name: "texts", Value: ex_3025}, {Name: "times", Value: ex_3027}}
 }
 
 func bcParam_KeyRow(v KeyRow) litedbmodel_runtime.BCParamObject {
@@ -2916,26 +2917,26 @@ func bcParam_KeyRow(v KeyRow) litedbmodel_runtime.BCParamObject {
 }
 
 func bcParam_BigRow(v BigRow) litedbmodel_runtime.BCParamObject {
-	var ex_3113 any
-	if ex_3114 := v.Body; ex_3114 != nil {
-		ex_3113 = (*ex_3114)
+	var ex_3116 any
+	if ex_3117 := v.Body; ex_3117 != nil {
+		ex_3116 = (*ex_3117)
 	}
-	var ex_3115 any
-	if ex_3116 := v.N; ex_3116 != nil {
-		ex_3115 = (*ex_3116)
+	var ex_3118 any
+	if ex_3119 := v.N; ex_3119 != nil {
+		ex_3118 = (*ex_3119)
 	}
-	return litedbmodel_runtime.BCParamObject{{Name: "body", Value: ex_3113}, {Name: "id", Value: v.Id}, {Name: "n", Value: ex_3115}}
+	return litedbmodel_runtime.BCParamObject{{Name: "body", Value: ex_3116}, {Name: "id", Value: v.Id}, {Name: "n", Value: ex_3118}}
 }
 
-func bcParam_AddRatesRows(v AddRatesRows) litedbmodel_runtime.BCParamObject {
+func bcParam__AddRatesRecord(v F__AddRatesRecord) litedbmodel_runtime.BCParamObject {
 	return litedbmodel_runtime.BCParamObject{{Name: "g", Value: v.G}, {Name: "k", Value: v.K}, {Name: "name", Value: v.Name}}
 }
 
-func bcParam_AddRatesOnceRows(v AddRatesOnceRows) litedbmodel_runtime.BCParamObject {
+func bcParam__AddRatesOnceRecord(v F__AddRatesOnceRecord) litedbmodel_runtime.BCParamObject {
 	return litedbmodel_runtime.BCParamObject{{Name: "g", Value: v.G}, {Name: "k", Value: v.K}, {Name: "name", Value: v.Name}}
 }
 
-func bcParam_RenameSumsRows(v RenameSumsRows) litedbmodel_runtime.BCParamObject {
+func bcParam__RenameSumsRecord(v F__RenameSumsRecord) litedbmodel_runtime.BCParamObject {
 	return litedbmodel_runtime.BCParamObject{{Name: "id", Value: v.Id}, {Name: "name", Value: v.Name}}
 }
 
@@ -7953,41 +7954,9 @@ func bcRead167(r *litedbmodel_runtime.Reader) (models.ConfLabel, error) {
 	return out, nil
 }
 
-var bcRead168Fields = []litedbmodel_runtime.Field{{Name: "kind", Kind: "string", Nullable: true}}
+var bcRead168Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "member_id", Kind: "int", Nullable: true}, {Name: "label", Kind: "string", Nullable: true}}
 
-func bcRead168(r *litedbmodel_runtime.Reader) (models.LabelsOfFractionConfLabel, error) {
-	var out models.LabelsOfFractionConfLabel
-	v0, s0 := r.Text(0)
-	if s0 == litedbmodel_runtime.WrongType {
-		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("LabelsOfFractionConfLabel", "kind", "string", actual, raw, false)}
-	}
-	if s0 == litedbmodel_runtime.Value {
-		x0 := v0
-		out.Kind = &x0
-	}
-	return out, nil
-}
-
-var bcRead169Fields = []litedbmodel_runtime.Field{{Name: "kind", Kind: "string", Nullable: true}}
-
-func bcRead169(r *litedbmodel_runtime.Reader) (models.LabelsOfFlagConfLabel, error) {
-	var out models.LabelsOfFlagConfLabel
-	v0, s0 := r.Text(0)
-	if s0 == litedbmodel_runtime.WrongType {
-		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("LabelsOfFlagConfLabel", "kind", "string", actual, raw, false)}
-	}
-	if s0 == litedbmodel_runtime.Value {
-		x0 := v0
-		out.Kind = &x0
-	}
-	return out, nil
-}
-
-var bcRead170Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "member_id", Kind: "int", Nullable: true}, {Name: "label", Kind: "string", Nullable: true}}
-
-func bcRead170(r *litedbmodel_runtime.Reader) (models.ConfBadge, error) {
+func bcRead168(r *litedbmodel_runtime.Reader) (models.ConfBadge, error) {
 	var out models.ConfBadge
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8019,9 +7988,9 @@ func bcRead170(r *litedbmodel_runtime.Reader) (models.ConfBadge, error) {
 	return out, nil
 }
 
-var bcRead171Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "member_id", Kind: "int", Nullable: true}}
+var bcRead169Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "member_id", Kind: "int", Nullable: true}}
 
-func bcRead171(r *litedbmodel_runtime.Reader) (models.ConfOtherItem, error) {
+func bcRead169(r *litedbmodel_runtime.Reader) (models.ConfOtherItem, error) {
 	var out models.ConfOtherItem
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8044,9 +8013,9 @@ func bcRead171(r *litedbmodel_runtime.Reader) (models.ConfOtherItem, error) {
 	return out, nil
 }
 
-var bcRead172Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "at", Kind: "string", Nullable: true}, {Name: "room", Kind: "string", Nullable: true}}
+var bcRead170Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "at", Kind: "string", Nullable: true}, {Name: "room", Kind: "string", Nullable: true}}
 
-func bcRead172(r *litedbmodel_runtime.Reader) (models.ConfKeptBooking, error) {
+func bcRead170(r *litedbmodel_runtime.Reader) (models.ConfKeptBooking, error) {
 	var out models.ConfKeptBooking
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8078,9 +8047,9 @@ func bcRead172(r *litedbmodel_runtime.Reader) (models.ConfKeptBooking, error) {
 	return out, nil
 }
 
-var bcRead173Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "at", Kind: "string"}, {Name: "room", Kind: "string"}}
+var bcRead171Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "at", Kind: "string"}, {Name: "room", Kind: "string"}}
 
-func bcRead173(r *litedbmodel_runtime.Reader) (ConfKeptBookingKeyAtRoom, error) {
+func bcRead171(r *litedbmodel_runtime.Reader) (ConfKeptBookingKeyAtRoom, error) {
 	var out ConfKeptBookingKeyAtRoom
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8112,9 +8081,9 @@ func bcRead173(r *litedbmodel_runtime.Reader) (ConfKeptBookingKeyAtRoom, error) 
 	return out, nil
 }
 
-var bcRead174Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int", Nullable: true}, {Name: "slot_id", Kind: "int", Nullable: true}, {Name: "at", Kind: "string", Nullable: true}, {Name: "room", Kind: "string", Nullable: true}}
+var bcRead172Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int", Nullable: true}, {Name: "slot_id", Kind: "int", Nullable: true}, {Name: "at", Kind: "string", Nullable: true}, {Name: "room", Kind: "string", Nullable: true}}
 
-func bcRead174(r *litedbmodel_runtime.Reader) (models.ConfQueriedBooking, error) {
+func bcRead172(r *litedbmodel_runtime.Reader) (models.ConfQueriedBooking, error) {
 	var out models.ConfQueriedBooking
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.WrongType {
@@ -8155,9 +8124,9 @@ func bcRead174(r *litedbmodel_runtime.Reader) (models.ConfQueriedBooking, error)
 	return out, nil
 }
 
-var bcRead175Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "at", Kind: "string"}, {Name: "room", Kind: "string"}}
+var bcRead173Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "at", Kind: "string"}, {Name: "room", Kind: "string"}}
 
-func bcRead175(r *litedbmodel_runtime.Reader) (ConfQueriedBookingKeyAtRoom, error) {
+func bcRead173(r *litedbmodel_runtime.Reader) (ConfQueriedBookingKeyAtRoom, error) {
 	var out ConfQueriedBookingKeyAtRoom
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8189,9 +8158,9 @@ func bcRead175(r *litedbmodel_runtime.Reader) (ConfQueriedBookingKeyAtRoom, erro
 	return out, nil
 }
 
-var bcRead176Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "fn", Kind: "int"}, {Name: "nil", Kind: "string"}}
+var bcRead174Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "fn", Kind: "int"}, {Name: "nil", Kind: "string"}}
 
-func bcRead176(r *litedbmodel_runtime.Reader) (ResultKeyFnNil, error) {
+func bcRead174(r *litedbmodel_runtime.Reader) (ResultKeyFnNil, error) {
 	var out ResultKeyFnNil
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8223,9 +8192,9 @@ func bcRead176(r *litedbmodel_runtime.Reader) (ResultKeyFnNil, error) {
 	return out, nil
 }
 
-var bcRead177Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "class", Kind: "string"}}
+var bcRead175Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "class", Kind: "string"}}
 
-func bcRead177(r *litedbmodel_runtime.Reader) (ListKeyClass, error) {
+func bcRead175(r *litedbmodel_runtime.Reader) (ListKeyClass, error) {
 	var out ListKeyClass
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8248,9 +8217,9 @@ func bcRead177(r *litedbmodel_runtime.Reader) (ListKeyClass, error) {
 	return out, nil
 }
 
-var bcRead178Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "class", Kind: "string"}}
+var bcRead176Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "class", Kind: "string"}}
 
-func bcRead178(r *litedbmodel_runtime.Reader) (VecKeyClass, error) {
+func bcRead176(r *litedbmodel_runtime.Reader) (VecKeyClass, error) {
 	var out VecKeyClass
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8273,9 +8242,9 @@ func bcRead178(r *litedbmodel_runtime.Reader) (VecKeyClass, error) {
 	return out, nil
 }
 
-var bcRead179Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "class", Kind: "string"}, {Name: "this", Kind: "string"}}
+var bcRead177Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "class", Kind: "string"}, {Name: "this", Kind: "string"}}
 
-func bcRead179(r *litedbmodel_runtime.Reader) (ListKeyClassThis, error) {
+func bcRead177(r *litedbmodel_runtime.Reader) (ListKeyClassThis, error) {
 	var out ListKeyClassThis
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8307,9 +8276,9 @@ func bcRead179(r *litedbmodel_runtime.Reader) (ListKeyClassThis, error) {
 	return out, nil
 }
 
-var bcRead180Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}}
+var bcRead178Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}}
 
-func bcRead180(r *litedbmodel_runtime.Reader) (models.ConfWriterOldPostsConfNewPost, error) {
+func bcRead178(r *litedbmodel_runtime.Reader) (models.ConfWriterOldPostsConfNewPost, error) {
 	var out models.ConfWriterOldPostsConfNewPost
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8332,9 +8301,9 @@ func bcRead180(r *litedbmodel_runtime.Reader) (models.ConfWriterOldPostsConfNewP
 	return out, nil
 }
 
-var bcRead181Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}}
+var bcRead179Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}}
 
-func bcRead181(r *litedbmodel_runtime.Reader) (models.ConfWriterFirstPostConfNewPost, error) {
+func bcRead179(r *litedbmodel_runtime.Reader) (models.ConfWriterFirstPostConfNewPost, error) {
 	var out models.ConfWriterFirstPostConfNewPost
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8357,9 +8326,9 @@ func bcRead181(r *litedbmodel_runtime.Reader) (models.ConfWriterFirstPostConfNew
 	return out, nil
 }
 
-var bcRead182Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}}
+var bcRead180Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}}
 
-func bcRead182(r *litedbmodel_runtime.Reader) (models.ConfWriterNewPostConfNewPost, error) {
+func bcRead180(r *litedbmodel_runtime.Reader) (models.ConfWriterNewPostConfNewPost, error) {
 	var out models.ConfWriterNewPostConfNewPost
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8382,9 +8351,9 @@ func bcRead182(r *litedbmodel_runtime.Reader) (models.ConfWriterNewPostConfNewPo
 	return out, nil
 }
 
-var bcRead183Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "code", Kind: "string"}}
+var bcRead181Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "code", Kind: "string"}}
 
-func bcRead183(r *litedbmodel_runtime.Reader) (ConfPaymentKeyCode, error) {
+func bcRead181(r *litedbmodel_runtime.Reader) (ConfPaymentKeyCode, error) {
 	var out ConfPaymentKeyCode
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8407,9 +8376,9 @@ func bcRead183(r *litedbmodel_runtime.Reader) (ConfPaymentKeyCode, error) {
 	return out, nil
 }
 
-var bcRead184Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "uid", Kind: "string"}}
+var bcRead182Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "uid", Kind: "string"}}
 
-func bcRead184(r *litedbmodel_runtime.Reader) (ConfPaymentKeyUid, error) {
+func bcRead182(r *litedbmodel_runtime.Reader) (ConfPaymentKeyUid, error) {
 	var out ConfPaymentKeyUid
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8432,9 +8401,9 @@ func bcRead184(r *litedbmodel_runtime.Reader) (ConfPaymentKeyUid, error) {
 	return out, nil
 }
 
-var bcRead185Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "exact", Kind: "string"}}
+var bcRead183Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "exact", Kind: "string"}}
 
-func bcRead185(r *litedbmodel_runtime.Reader) (ConfPaymentKeyExact, error) {
+func bcRead183(r *litedbmodel_runtime.Reader) (ConfPaymentKeyExact, error) {
 	var out ConfPaymentKeyExact
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -8457,9 +8426,9 @@ func bcRead185(r *litedbmodel_runtime.Reader) (ConfPaymentKeyExact, error) {
 	return out, nil
 }
 
-var bcRead186Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "part", Kind: "int"}, {Name: "word", Kind: "string"}}
+var bcRead184Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "part", Kind: "int"}, {Name: "word", Kind: "string"}}
 
-func bcRead186(r *litedbmodel_runtime.Reader) (ConfPaymentKeyPartWord, error) {
+func bcRead184(r *litedbmodel_runtime.Reader) (ConfPaymentKeyPartWord, error) {
 	var out ConfPaymentKeyPartWord
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
@@ -16270,411 +16239,422 @@ func UsersWithPostsByIds(ctx context.Context, ids []int64) ([]models.UsersWithPo
 }
 
 func RoundTripColumns(ctx context.Context, row ColumnSampleRow) ([]models.ConfColumnSample, error) {
-	var ex_2887 any
-	if ex_2888 := row.Amount; ex_2888 != nil {
-		ex_2887 = (*ex_2888)
-	}
-	var ex_2889 any
-	if ex_2890 := row.At; ex_2890 != nil {
-		ex_2889 = (*ex_2890)
+	var ex_2887 *string
+	if row.Amount == nil {
+		ex_2887 = nil
+	} else {
+		ex_2888, ex_2889 := litedbmodel_runtime.Numeral(ctx, (*(row.Amount)))
+		if ex_2889 != nil {
+			return nil, bcOpFailed(ex_2889)
+		}
+		ex_2890 := ex_2888
+		ex_2887 = &ex_2890
 	}
 	var ex_2891 any
-	if ex_2892 := row.Body; ex_2892 != nil {
-		ex_2891 = (*ex_2892)
+	if ex_2887 != nil {
+		ex_2891 = (*ex_2887)
 	}
-	var ex_2893 *string
+	var ex_2892 any
+	if ex_2893 := row.At; ex_2893 != nil {
+		ex_2892 = (*ex_2893)
+	}
+	var ex_2894 any
+	if ex_2895 := row.Body; ex_2895 != nil {
+		ex_2894 = (*ex_2895)
+	}
+	var ex_2896 *string
 	if row.Data == nil {
-		ex_2893 = nil
+		ex_2896 = nil
 	} else {
-		ex_2902, ex_2903 := litedbmodel_runtime.JsonText(ctx, bcParam_SampleData((*(row.Data))), "items,items.flag,items.label")
-		if ex_2903 != nil {
-			return nil, bcOpFailed(ex_2903)
+		ex_2905, ex_2906 := litedbmodel_runtime.JsonText(ctx, bcParam_SampleData((*(row.Data))), "items,items.flag,items.label")
+		if ex_2906 != nil {
+			return nil, bcOpFailed(ex_2906)
 		}
-		ex_2904 := ex_2902
-		ex_2893 = &ex_2904
-	}
-	var ex_2905 any
-	if ex_2893 != nil {
-		ex_2905 = (*ex_2893)
-	}
-	var ex_2906 any
-	if ex_2907 := row.Day; ex_2907 != nil {
-		ex_2906 = (*ex_2907)
+		ex_2907 := ex_2905
+		ex_2896 = &ex_2907
 	}
 	var ex_2908 any
-	if ex_2909 := row.Flag; ex_2909 != nil {
-		ex_2908 = (*ex_2909)
+	if ex_2896 != nil {
+		ex_2908 = (*ex_2896)
 	}
-	var ex_2910 *string
+	var ex_2909 any
+	if ex_2910 := row.Day; ex_2910 != nil {
+		ex_2909 = (*ex_2910)
+	}
+	var ex_2911 any
+	if ex_2912 := row.Flag; ex_2912 != nil {
+		ex_2911 = (*ex_2912)
+	}
+	var ex_2913 *string
 	if row.Flags == nil {
-		ex_2910 = nil
+		ex_2913 = nil
 	} else {
-		ex_2911, ex_2912 := litedbmodel_runtime.JsonText(ctx, (*(row.Flags)), "")
-		if ex_2912 != nil {
-			return nil, bcOpFailed(ex_2912)
+		ex_2914, ex_2915 := litedbmodel_runtime.JsonText(ctx, (*(row.Flags)), "")
+		if ex_2915 != nil {
+			return nil, bcOpFailed(ex_2915)
 		}
-		ex_2913 := ex_2911
-		ex_2910 = &ex_2913
+		ex_2916 := ex_2914
+		ex_2913 = &ex_2916
 	}
-	var ex_2914 any
-	if ex_2910 != nil {
-		ex_2914 = (*ex_2910)
+	var ex_2917 any
+	if ex_2913 != nil {
+		ex_2917 = (*ex_2913)
 	}
-	var ex_2915 *string
+	var ex_2918 *string
 	if row.Ints == nil {
-		ex_2915 = nil
+		ex_2918 = nil
 	} else {
-		ex_2916, ex_2917 := litedbmodel_runtime.JsonText(ctx, (*(row.Ints)), "")
-		if ex_2917 != nil {
-			return nil, bcOpFailed(ex_2917)
+		ex_2919, ex_2920 := litedbmodel_runtime.JsonText(ctx, (*(row.Ints)), "")
+		if ex_2920 != nil {
+			return nil, bcOpFailed(ex_2920)
 		}
-		ex_2918 := ex_2916
-		ex_2915 = &ex_2918
+		ex_2921 := ex_2919
+		ex_2918 = &ex_2921
 	}
-	var ex_2919 any
-	if ex_2915 != nil {
-		ex_2919 = (*ex_2915)
+	var ex_2922 any
+	if ex_2918 != nil {
+		ex_2922 = (*ex_2918)
 	}
-	var ex_2920 any
-	if ex_2921 := row.N; ex_2921 != nil {
-		ex_2920 = (*ex_2921)
+	var ex_2923 any
+	if ex_2924 := row.N; ex_2924 != nil {
+		ex_2923 = (*ex_2924)
 	}
-	var ex_2922 *string
+	var ex_2925 *string
 	if row.Numbers == nil {
-		ex_2922 = nil
+		ex_2925 = nil
 	} else {
-		ex_2923, ex_2924 := litedbmodel_runtime.JsonText(ctx, (*(row.Numbers)), "")
-		if ex_2924 != nil {
-			return nil, bcOpFailed(ex_2924)
+		ex_2926, ex_2927 := litedbmodel_runtime.JsonText(ctx, (*(row.Numbers)), "")
+		if ex_2927 != nil {
+			return nil, bcOpFailed(ex_2927)
 		}
-		ex_2925 := ex_2923
-		ex_2922 = &ex_2925
-	}
-	var ex_2926 any
-	if ex_2922 != nil {
-		ex_2926 = (*ex_2922)
-	}
-	var ex_2927 any
-	if ex_2928 := row.Ratio; ex_2928 != nil {
-		ex_2927 = (*ex_2928)
+		ex_2928 := ex_2926
+		ex_2925 = &ex_2928
 	}
 	var ex_2929 any
-	if ex_2930 := row.Raw; ex_2930 != nil {
-		ex_2929 = (*ex_2930)
+	if ex_2925 != nil {
+		ex_2929 = (*ex_2925)
 	}
-	var ex_2931 *string
+	var ex_2930 any
+	if ex_2931 := row.Ratio; ex_2931 != nil {
+		ex_2930 = (*ex_2931)
+	}
+	var ex_2932 any
+	if ex_2933 := row.Raw; ex_2933 != nil {
+		ex_2932 = (*ex_2933)
+	}
+	var ex_2934 *string
 	if row.Texts == nil {
-		ex_2931 = nil
+		ex_2934 = nil
 	} else {
-		ex_2932, ex_2933 := litedbmodel_runtime.JsonText(ctx, (*(row.Texts)), "")
-		if ex_2933 != nil {
-			return nil, bcOpFailed(ex_2933)
+		ex_2935, ex_2936 := litedbmodel_runtime.JsonText(ctx, (*(row.Texts)), "")
+		if ex_2936 != nil {
+			return nil, bcOpFailed(ex_2936)
 		}
-		ex_2934 := ex_2932
-		ex_2931 = &ex_2934
+		ex_2937 := ex_2935
+		ex_2934 = &ex_2937
 	}
-	var ex_2935 any
-	if ex_2931 != nil {
-		ex_2935 = (*ex_2931)
+	var ex_2938 any
+	if ex_2934 != nil {
+		ex_2938 = (*ex_2934)
 	}
-	var ex_2936 *string
+	var ex_2939 *string
 	if row.Times == nil {
-		ex_2936 = nil
+		ex_2939 = nil
 	} else {
-		ex_2937, ex_2938 := litedbmodel_runtime.JsonText(ctx, (*(row.Times)), "")
-		if ex_2938 != nil {
-			return nil, bcOpFailed(ex_2938)
+		ex_2940, ex_2941 := litedbmodel_runtime.JsonText(ctx, (*(row.Times)), "")
+		if ex_2941 != nil {
+			return nil, bcOpFailed(ex_2941)
 		}
-		ex_2939 := ex_2937
-		ex_2936 = &ex_2939
+		ex_2942 := ex_2940
+		ex_2939 = &ex_2942
 	}
-	var ex_2940 any
-	if ex_2936 != nil {
-		ex_2940 = (*ex_2936)
+	var ex_2943 any
+	if ex_2939 != nil {
+		ex_2943 = (*ex_2939)
 	}
-	var ex_2941 any
-	if ex_2942 := row.Uid; ex_2942 != nil {
-		ex_2941 = (*ex_2942)
+	var ex_2944 any
+	if ex_2945 := row.Uid; ex_2945 != nil {
+		ex_2944 = (*ex_2945)
 	}
-	_, ex_2943 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_column_samples (amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", []any{ex_2887, ex_2889, ex_2891, ex_2905, ex_2906, ex_2908, ex_2914, row.Id, ex_2919, ex_2920, ex_2926, ex_2927, ex_2929, ex_2935, ex_2940, ex_2941}, "ConfColumnSample.create:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;amount=0,at=1,body=2,data=3,day=4,flag=5,flags=6,id=7,ints=8,n=9,numbers=10,ratio=11,raw=12,texts=13,times=14,uid=15", "", int64(0), int64(0), nil)
-	if ex_2943 != nil {
-		return nil, bcOpFailed(ex_2943)
+	_, ex_2946 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_column_samples (amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", []any{ex_2891, ex_2892, ex_2894, ex_2908, ex_2909, ex_2911, ex_2917, row.Id, ex_2922, ex_2923, ex_2929, ex_2930, ex_2932, ex_2938, ex_2943, ex_2944}, "ConfColumnSample.create:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;amount=0,at=1,body=2,data=3,day=4,flag=5,flags=6,id=7,ints=8,n=9,numbers=10,ratio=11,raw=12,texts=13,times=14,uid=15", "", int64(0), int64(0), nil)
+	if ex_2946 != nil {
+		return nil, bcOpFailed(ex_2946)
 	}
-	ex_2945 := []string{"flag"}
-	ex_2946 := []string{"amount"}
-	ex_2947 := []string{"raw"}
-	ex_2948 := F__CastColumns{Bool: &ex_2945, Text: &ex_2946, Passthrough: &ex_2947}
-	ex_2949 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_2948}
-	ex_2950, ex_2951 := litedbmodel_runtime.Query[models.ConfColumnSample](ctx, "SELECT * FROM conf_column_samples WHERE id = ?", []any{row.Id}, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " AND ", int64(46), int64(1), &ex_2949, bcRead142Fields, bcRead142)
-	if ex_2951 != nil {
-		if original, ok := ex_2951.(*bcReadFailure); ok {
+	ex_2948 := []string{"flag"}
+	ex_2949 := []string{"amount"}
+	ex_2950 := []string{"raw"}
+	ex_2951 := F__CastColumns{Bool: &ex_2948, Text: &ex_2949, Passthrough: &ex_2950}
+	ex_2952 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_2951}
+	ex_2953, ex_2954 := litedbmodel_runtime.Query[models.ConfColumnSample](ctx, "SELECT * FROM conf_column_samples WHERE id = ?", []any{row.Id}, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " AND ", int64(46), int64(1), &ex_2952, bcRead142Fields, bcRead142)
+	if ex_2954 != nil {
+		if original, ok := ex_2954.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_2951)
+		return nil, bcOpFailed(ex_2954)
 	}
-	return ex_2950, nil
+	return ex_2953, nil
 }
 
 func CreateArrays(ctx context.Context, rows []ArraysRow) ([]models.CreateArraysConfColumnSample, error) {
-	// const records → ex_2954
-	ex_2954 := make([]F__CreateArraysRecord, len(rows))
-	for ex_2975, ex_2953 := range rows {
-		var ex_2955 *string
-		if ex_2953.Texts == nil {
-			ex_2955 = nil
+	// const records → ex_2957
+	ex_2957 := make([]F__CreateArraysRecord, len(rows))
+	for ex_2978, ex_2956 := range rows {
+		var ex_2958 *string
+		if ex_2956.Texts == nil {
+			ex_2958 = nil
 		} else {
-			ex_2956, ex_2957 := litedbmodel_runtime.JsonText(ctx, (*(ex_2953.Texts)), "")
-			if ex_2957 != nil {
-				return nil, bcOpFailed(ex_2957)
+			ex_2959, ex_2960 := litedbmodel_runtime.JsonText(ctx, (*(ex_2956.Texts)), "")
+			if ex_2960 != nil {
+				return nil, bcOpFailed(ex_2960)
 			}
-			ex_2958 := ex_2956
-			ex_2955 = &ex_2958
+			ex_2961 := ex_2959
+			ex_2958 = &ex_2961
 		}
-		var ex_2959 *string
-		if ex_2953.Ints == nil {
-			ex_2959 = nil
+		var ex_2962 *string
+		if ex_2956.Ints == nil {
+			ex_2962 = nil
 		} else {
-			ex_2960, ex_2961 := litedbmodel_runtime.JsonText(ctx, (*(ex_2953.Ints)), "")
-			if ex_2961 != nil {
-				return nil, bcOpFailed(ex_2961)
+			ex_2963, ex_2964 := litedbmodel_runtime.JsonText(ctx, (*(ex_2956.Ints)), "")
+			if ex_2964 != nil {
+				return nil, bcOpFailed(ex_2964)
 			}
-			ex_2962 := ex_2960
-			ex_2959 = &ex_2962
+			ex_2965 := ex_2963
+			ex_2962 = &ex_2965
 		}
-		var ex_2963 *string
-		if ex_2953.Numbers == nil {
-			ex_2963 = nil
+		var ex_2966 *string
+		if ex_2956.Numbers == nil {
+			ex_2966 = nil
 		} else {
-			ex_2964, ex_2965 := litedbmodel_runtime.JsonText(ctx, (*(ex_2953.Numbers)), "")
-			if ex_2965 != nil {
-				return nil, bcOpFailed(ex_2965)
+			ex_2967, ex_2968 := litedbmodel_runtime.JsonText(ctx, (*(ex_2956.Numbers)), "")
+			if ex_2968 != nil {
+				return nil, bcOpFailed(ex_2968)
 			}
-			ex_2966 := ex_2964
-			ex_2963 = &ex_2966
+			ex_2969 := ex_2967
+			ex_2966 = &ex_2969
 		}
-		var ex_2967 *string
-		if ex_2953.Flags == nil {
-			ex_2967 = nil
+		var ex_2970 *string
+		if ex_2956.Flags == nil {
+			ex_2970 = nil
 		} else {
-			ex_2968, ex_2969 := litedbmodel_runtime.JsonText(ctx, (*(ex_2953.Flags)), "")
-			if ex_2969 != nil {
-				return nil, bcOpFailed(ex_2969)
+			ex_2971, ex_2972 := litedbmodel_runtime.JsonText(ctx, (*(ex_2956.Flags)), "")
+			if ex_2972 != nil {
+				return nil, bcOpFailed(ex_2972)
 			}
-			ex_2970 := ex_2968
-			ex_2967 = &ex_2970
+			ex_2973 := ex_2971
+			ex_2970 = &ex_2973
 		}
-		var ex_2971 *string
-		if ex_2953.Times == nil {
-			ex_2971 = nil
+		var ex_2974 *string
+		if ex_2956.Times == nil {
+			ex_2974 = nil
 		} else {
-			ex_2972, ex_2973 := litedbmodel_runtime.JsonText(ctx, (*(ex_2953.Times)), "")
-			if ex_2973 != nil {
-				return nil, bcOpFailed(ex_2973)
+			ex_2975, ex_2976 := litedbmodel_runtime.JsonText(ctx, (*(ex_2956.Times)), "")
+			if ex_2976 != nil {
+				return nil, bcOpFailed(ex_2976)
 			}
-			ex_2974 := ex_2972
-			ex_2971 = &ex_2974
+			ex_2977 := ex_2975
+			ex_2974 = &ex_2977
 		}
-		ex_2954[ex_2975] = F__CreateArraysRecord{Id: ex_2953.Id, Texts: ex_2955, Ints: ex_2959, Numbers: ex_2963, Flags: ex_2967, Times: ex_2971}
+		ex_2957[ex_2978] = F__CreateArraysRecord{Id: ex_2956.Id, Texts: ex_2958, Ints: ex_2962, Numbers: ex_2966, Flags: ex_2970, Times: ex_2974}
 	}
-	_, ex_2976 := litedbmodel_runtime.Writable(ctx, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", nil)
-	if ex_2976 != nil {
-		return nil, bcOpFailed(ex_2976)
+	_, ex_2979 := litedbmodel_runtime.Writable(ctx, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", nil)
+	if ex_2979 != nil {
+		return nil, bcOpFailed(ex_2979)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_2987 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", []any{func() []any {
-			xs := ex_2954
+		_, ex_2990 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", []any{func() []any {
+			xs := ex_2957
 			out := make([]any, len(xs))
 			for i := range xs {
 				out[i] = bcParam__CreateArraysRecord(xs[i])
 			}
 			return out
 		}()}, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", "", int64(0), int64(0), nil)
-		if ex_2987 != nil {
-			return nil, bcOpFailed(ex_2987)
+		if ex_2990 != nil {
+			return nil, bcOpFailed(ex_2990)
 		}
 	}
-	ex_2989, ex_2990 := litedbmodel_runtime.Query[models.CreateArraysConfColumnSample](ctx, "SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", []any{}, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", int64(70), int64(0), nil, bcRead148Fields, bcRead148)
-	if ex_2990 != nil {
-		if original, ok := ex_2990.(*bcReadFailure); ok {
+	ex_2992, ex_2993 := litedbmodel_runtime.Query[models.CreateArraysConfColumnSample](ctx, "SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", []any{}, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", int64(70), int64(0), nil, bcRead148Fields, bcRead148)
+	if ex_2993 != nil {
+		if original, ok := ex_2993.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_2990)
+		return nil, bcOpFailed(ex_2993)
 	}
-	return ex_2989, nil
+	return ex_2992, nil
 }
 
 func ChangeArrays(ctx context.Context, rows []ArraysRow, changes []ArraysRow) ([]models.ChangeArraysConfColumnSample, error) {
-	// const records → ex_2993
-	ex_2993 := make([]F__ChangeArraysRecord, len(rows))
-	for ex_3014, ex_2992 := range rows {
-		var ex_2994 *string
-		if ex_2992.Texts == nil {
-			ex_2994 = nil
+	// const records → ex_2996
+	ex_2996 := make([]F__ChangeArraysRecord, len(rows))
+	for ex_3017, ex_2995 := range rows {
+		var ex_2997 *string
+		if ex_2995.Texts == nil {
+			ex_2997 = nil
 		} else {
-			ex_2995, ex_2996 := litedbmodel_runtime.JsonText(ctx, (*(ex_2992.Texts)), "")
-			if ex_2996 != nil {
-				return nil, bcOpFailed(ex_2996)
+			ex_2998, ex_2999 := litedbmodel_runtime.JsonText(ctx, (*(ex_2995.Texts)), "")
+			if ex_2999 != nil {
+				return nil, bcOpFailed(ex_2999)
 			}
-			ex_2997 := ex_2995
-			ex_2994 = &ex_2997
+			ex_3000 := ex_2998
+			ex_2997 = &ex_3000
 		}
-		var ex_2998 *string
-		if ex_2992.Ints == nil {
-			ex_2998 = nil
+		var ex_3001 *string
+		if ex_2995.Ints == nil {
+			ex_3001 = nil
 		} else {
-			ex_2999, ex_3000 := litedbmodel_runtime.JsonText(ctx, (*(ex_2992.Ints)), "")
-			if ex_3000 != nil {
-				return nil, bcOpFailed(ex_3000)
+			ex_3002, ex_3003 := litedbmodel_runtime.JsonText(ctx, (*(ex_2995.Ints)), "")
+			if ex_3003 != nil {
+				return nil, bcOpFailed(ex_3003)
 			}
-			ex_3001 := ex_2999
-			ex_2998 = &ex_3001
+			ex_3004 := ex_3002
+			ex_3001 = &ex_3004
 		}
-		var ex_3002 *string
-		if ex_2992.Numbers == nil {
-			ex_3002 = nil
+		var ex_3005 *string
+		if ex_2995.Numbers == nil {
+			ex_3005 = nil
 		} else {
-			ex_3003, ex_3004 := litedbmodel_runtime.JsonText(ctx, (*(ex_2992.Numbers)), "")
-			if ex_3004 != nil {
-				return nil, bcOpFailed(ex_3004)
+			ex_3006, ex_3007 := litedbmodel_runtime.JsonText(ctx, (*(ex_2995.Numbers)), "")
+			if ex_3007 != nil {
+				return nil, bcOpFailed(ex_3007)
 			}
-			ex_3005 := ex_3003
-			ex_3002 = &ex_3005
+			ex_3008 := ex_3006
+			ex_3005 = &ex_3008
 		}
-		var ex_3006 *string
-		if ex_2992.Flags == nil {
-			ex_3006 = nil
+		var ex_3009 *string
+		if ex_2995.Flags == nil {
+			ex_3009 = nil
 		} else {
-			ex_3007, ex_3008 := litedbmodel_runtime.JsonText(ctx, (*(ex_2992.Flags)), "")
-			if ex_3008 != nil {
-				return nil, bcOpFailed(ex_3008)
+			ex_3010, ex_3011 := litedbmodel_runtime.JsonText(ctx, (*(ex_2995.Flags)), "")
+			if ex_3011 != nil {
+				return nil, bcOpFailed(ex_3011)
 			}
-			ex_3009 := ex_3007
-			ex_3006 = &ex_3009
+			ex_3012 := ex_3010
+			ex_3009 = &ex_3012
 		}
-		var ex_3010 *string
-		if ex_2992.Times == nil {
-			ex_3010 = nil
+		var ex_3013 *string
+		if ex_2995.Times == nil {
+			ex_3013 = nil
 		} else {
-			ex_3011, ex_3012 := litedbmodel_runtime.JsonText(ctx, (*(ex_2992.Times)), "")
-			if ex_3012 != nil {
-				return nil, bcOpFailed(ex_3012)
+			ex_3014, ex_3015 := litedbmodel_runtime.JsonText(ctx, (*(ex_2995.Times)), "")
+			if ex_3015 != nil {
+				return nil, bcOpFailed(ex_3015)
 			}
-			ex_3013 := ex_3011
-			ex_3010 = &ex_3013
+			ex_3016 := ex_3014
+			ex_3013 = &ex_3016
 		}
-		ex_2993[ex_3014] = F__ChangeArraysRecord{Id: ex_2992.Id, Texts: ex_2994, Ints: ex_2998, Numbers: ex_3002, Flags: ex_3006, Times: ex_3010}
+		ex_2996[ex_3017] = F__ChangeArraysRecord{Id: ex_2995.Id, Texts: ex_2997, Ints: ex_3001, Numbers: ex_3005, Flags: ex_3009, Times: ex_3013}
 	}
-	_, ex_3015 := litedbmodel_runtime.Writable(ctx, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", nil)
-	if ex_3015 != nil {
-		return nil, bcOpFailed(ex_3015)
+	_, ex_3018 := litedbmodel_runtime.Writable(ctx, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", nil)
+	if ex_3018 != nil {
+		return nil, bcOpFailed(ex_3018)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_3026 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", []any{func() []any {
-			xs := ex_2993
+		_, ex_3029 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", []any{func() []any {
+			xs := ex_2996
 			out := make([]any, len(xs))
 			for i := range xs {
 				out[i] = bcParam__ChangeArraysRecord(xs[i])
 			}
 			return out
 		}()}, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", "", int64(0), int64(0), nil)
-		if ex_3026 != nil {
-			return nil, bcOpFailed(ex_3026)
+		if ex_3029 != nil {
+			return nil, bcOpFailed(ex_3029)
 		}
 	}
-	// const records2 → ex_3029
-	ex_3029 := make([]F__ChangeArraysRecord, len(changes))
-	for ex_3050, ex_3028 := range changes {
-		var ex_3030 *string
-		if ex_3028.Texts == nil {
-			ex_3030 = nil
+	// const records2 → ex_3032
+	ex_3032 := make([]F__ChangeArraysRecord, len(changes))
+	for ex_3053, ex_3031 := range changes {
+		var ex_3033 *string
+		if ex_3031.Texts == nil {
+			ex_3033 = nil
 		} else {
-			ex_3031, ex_3032 := litedbmodel_runtime.JsonText(ctx, (*(ex_3028.Texts)), "")
-			if ex_3032 != nil {
-				return nil, bcOpFailed(ex_3032)
+			ex_3034, ex_3035 := litedbmodel_runtime.JsonText(ctx, (*(ex_3031.Texts)), "")
+			if ex_3035 != nil {
+				return nil, bcOpFailed(ex_3035)
 			}
-			ex_3033 := ex_3031
-			ex_3030 = &ex_3033
+			ex_3036 := ex_3034
+			ex_3033 = &ex_3036
 		}
-		var ex_3034 *string
-		if ex_3028.Ints == nil {
-			ex_3034 = nil
+		var ex_3037 *string
+		if ex_3031.Ints == nil {
+			ex_3037 = nil
 		} else {
-			ex_3035, ex_3036 := litedbmodel_runtime.JsonText(ctx, (*(ex_3028.Ints)), "")
-			if ex_3036 != nil {
-				return nil, bcOpFailed(ex_3036)
+			ex_3038, ex_3039 := litedbmodel_runtime.JsonText(ctx, (*(ex_3031.Ints)), "")
+			if ex_3039 != nil {
+				return nil, bcOpFailed(ex_3039)
 			}
-			ex_3037 := ex_3035
-			ex_3034 = &ex_3037
+			ex_3040 := ex_3038
+			ex_3037 = &ex_3040
 		}
-		var ex_3038 *string
-		if ex_3028.Numbers == nil {
-			ex_3038 = nil
+		var ex_3041 *string
+		if ex_3031.Numbers == nil {
+			ex_3041 = nil
 		} else {
-			ex_3039, ex_3040 := litedbmodel_runtime.JsonText(ctx, (*(ex_3028.Numbers)), "")
-			if ex_3040 != nil {
-				return nil, bcOpFailed(ex_3040)
+			ex_3042, ex_3043 := litedbmodel_runtime.JsonText(ctx, (*(ex_3031.Numbers)), "")
+			if ex_3043 != nil {
+				return nil, bcOpFailed(ex_3043)
 			}
-			ex_3041 := ex_3039
-			ex_3038 = &ex_3041
+			ex_3044 := ex_3042
+			ex_3041 = &ex_3044
 		}
-		var ex_3042 *string
-		if ex_3028.Flags == nil {
-			ex_3042 = nil
+		var ex_3045 *string
+		if ex_3031.Flags == nil {
+			ex_3045 = nil
 		} else {
-			ex_3043, ex_3044 := litedbmodel_runtime.JsonText(ctx, (*(ex_3028.Flags)), "")
-			if ex_3044 != nil {
-				return nil, bcOpFailed(ex_3044)
+			ex_3046, ex_3047 := litedbmodel_runtime.JsonText(ctx, (*(ex_3031.Flags)), "")
+			if ex_3047 != nil {
+				return nil, bcOpFailed(ex_3047)
 			}
-			ex_3045 := ex_3043
-			ex_3042 = &ex_3045
+			ex_3048 := ex_3046
+			ex_3045 = &ex_3048
 		}
-		var ex_3046 *string
-		if ex_3028.Times == nil {
-			ex_3046 = nil
+		var ex_3049 *string
+		if ex_3031.Times == nil {
+			ex_3049 = nil
 		} else {
-			ex_3047, ex_3048 := litedbmodel_runtime.JsonText(ctx, (*(ex_3028.Times)), "")
-			if ex_3048 != nil {
-				return nil, bcOpFailed(ex_3048)
+			ex_3050, ex_3051 := litedbmodel_runtime.JsonText(ctx, (*(ex_3031.Times)), "")
+			if ex_3051 != nil {
+				return nil, bcOpFailed(ex_3051)
 			}
-			ex_3049 := ex_3047
-			ex_3046 = &ex_3049
+			ex_3052 := ex_3050
+			ex_3049 = &ex_3052
 		}
-		ex_3029[ex_3050] = F__ChangeArraysRecord{Id: ex_3028.Id, Texts: ex_3030, Ints: ex_3034, Numbers: ex_3038, Flags: ex_3042, Times: ex_3046}
+		ex_3032[ex_3053] = F__ChangeArraysRecord{Id: ex_3031.Id, Texts: ex_3033, Ints: ex_3037, Numbers: ex_3041, Flags: ex_3045, Times: ex_3049}
 	}
-	_, ex_3051 := litedbmodel_runtime.Writable(ctx, "ConfColumnSample.updateMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id!@,texts=@,ints=@,numbers=@,flags=@,times=@", nil)
-	if ex_3051 != nil {
-		return nil, bcOpFailed(ex_3051)
+	_, ex_3054 := litedbmodel_runtime.Writable(ctx, "ConfColumnSample.updateMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id!@,texts=@,ints=@,numbers=@,flags=@,times=@", nil)
+	if ex_3054 != nil {
+		return nil, bcOpFailed(ex_3054)
 	}
 	if !(int64(len(changes)) == int64(0)) {
-		_, ex_3052 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_column_samples SET flags = v.flags, ints = v.ints, numbers = v.numbers, texts = v.texts, times = v.times FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.flags') AS flags, json_extract(value, '$.ints') AS ints, json_extract(value, '$.numbers') AS numbers, json_extract(value, '$.texts') AS texts, json_extract(value, '$.times') AS times FROM json_each(?)) AS v WHERE conf_column_samples.id = v.id", []any{func() []any {
-			xs := ex_3029
+		_, ex_3055 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_column_samples SET flags = v.flags, ints = v.ints, numbers = v.numbers, texts = v.texts, times = v.times FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.flags') AS flags, json_extract(value, '$.ints') AS ints, json_extract(value, '$.numbers') AS numbers, json_extract(value, '$.texts') AS texts, json_extract(value, '$.times') AS times FROM json_each(?)) AS v WHERE conf_column_samples.id = v.id", []any{func() []any {
+			xs := ex_3032
 			out := make([]any, len(xs))
 			for i := range xs {
 				out[i] = bcParam__ChangeArraysRecord(xs[i])
 			}
 			return out
 		}()}, "ConfColumnSample.updateMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id!@,texts=@,ints=@,numbers=@,flags=@,times=@", " AND ", int64(430), int64(1), nil)
-		if ex_3052 != nil {
-			return nil, bcOpFailed(ex_3052)
+		if ex_3055 != nil {
+			return nil, bcOpFailed(ex_3055)
 		}
 	}
-	ex_3054, ex_3055 := litedbmodel_runtime.Query[models.ChangeArraysConfColumnSample](ctx, "SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", []any{}, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", int64(70), int64(0), nil, bcRead149Fields, bcRead149)
-	if ex_3055 != nil {
-		if original, ok := ex_3055.(*bcReadFailure); ok {
+	ex_3057, ex_3058 := litedbmodel_runtime.Query[models.ChangeArraysConfColumnSample](ctx, "SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", []any{}, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", int64(70), int64(0), nil, bcRead149Fields, bcRead149)
+	if ex_3058 != nil {
+		if original, ok := ex_3058.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3055)
+		return nil, bcOpFailed(ex_3058)
 	}
-	return ex_3054, nil
+	return ex_3057, nil
 }
 
 func RoundTripKeys(ctx context.Context, rows []KeyRow, n int64, at string) (RoundTripKeysResult, error) {
-	_, ex_3056 := litedbmodel_runtime.Writable(ctx, "ConfKeySample.createMany:n,at;n=@,at=@", nil)
-	if ex_3056 != nil {
-		return RoundTripKeysResult{}, bcOpFailed(ex_3056)
+	_, ex_3059 := litedbmodel_runtime.Writable(ctx, "ConfKeySample.createMany:n,at;n=@,at=@", nil)
+	if ex_3059 != nil {
+		return RoundTripKeysResult{}, bcOpFailed(ex_3059)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_3057 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_key_samples (at, n) SELECT json_extract(value, '$.at'), json_extract(value, '$.n') FROM json_each(?)", []any{func() []any {
+		_, ex_3060 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_key_samples (at, n) SELECT json_extract(value, '$.at'), json_extract(value, '$.n') FROM json_each(?)", []any{func() []any {
 			xs := rows
 			out := make([]any, len(xs))
 			for i := range xs {
@@ -16682,48 +16662,37 @@ func RoundTripKeys(ctx context.Context, rows []KeyRow, n int64, at string) (Roun
 			}
 			return out
 		}()}, "ConfKeySample.createMany:n,at;n=@,at=@", "", int64(0), int64(0), nil)
-		if ex_3057 != nil {
-			return RoundTripKeysResult{}, bcOpFailed(ex_3057)
+		if ex_3060 != nil {
+			return RoundTripKeysResult{}, bcOpFailed(ex_3060)
 		}
 	}
-	// const keys → ex_3058
-	var ex_3058 []_bc_Pair_int_string = []_bc_Pair_int_string{_bc_Pair_int_string{A: n, B: at}}
-	// const keyed → ex_3062
-	ex_3060, ex_3061 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3058)
-	if ex_3061 != nil {
-		return RoundTripKeysResult{}, bcOpFailed(ex_3061)
+	// const keys → ex_3061
+	var ex_3061 []_bc_Pair_int_string = []_bc_Pair_int_string{_bc_Pair_int_string{A: n, B: at}}
+	// const keyed → ex_3065
+	ex_3063, ex_3064 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3061)
+	if ex_3064 != nil {
+		return RoundTripKeysResult{}, bcOpFailed(ex_3064)
 	}
-	ex_3062, ex_3063 := litedbmodel_runtime.Query[models.ConfKeySample](ctx, "SELECT * FROM conf_key_samples WHERE (conf_key_samples.n, conf_key_samples.at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3060}, "ConfKeySample.findById:n,at", " AND ", int64(165), int64(1), nil, bcRead150Fields, bcRead150)
-	if ex_3063 != nil {
-		if original, ok := ex_3063.(*bcReadFailure); ok {
-			return RoundTripKeysResult{}, original.BehaviorError
-		}
-		return RoundTripKeysResult{}, bcOpFailed(ex_3063)
-	}
-	// const matched → ex_3065
-	ex_3065, ex_3066 := litedbmodel_runtime.Query[models.ConfKeySample](ctx, "SELECT * FROM conf_key_samples WHERE n = ? AND at = ?", []any{n, at}, "ConfKeySample.find:n,at", " AND ", int64(53), int64(2), nil, bcRead150Fields, bcRead150)
+	ex_3065, ex_3066 := litedbmodel_runtime.Query[models.ConfKeySample](ctx, "SELECT * FROM conf_key_samples WHERE (conf_key_samples.n, conf_key_samples.at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3063}, "ConfKeySample.findById:n,at", " AND ", int64(165), int64(1), nil, bcRead150Fields, bcRead150)
 	if ex_3066 != nil {
 		if original, ok := ex_3066.(*bcReadFailure); ok {
 			return RoundTripKeysResult{}, original.BehaviorError
 		}
 		return RoundTripKeysResult{}, bcOpFailed(ex_3066)
 	}
-	return RoundTripKeysResult{Keyed: ex_3062, Matched: ex_3065}, nil
+	// const matched → ex_3068
+	ex_3068, ex_3069 := litedbmodel_runtime.Query[models.ConfKeySample](ctx, "SELECT * FROM conf_key_samples WHERE n = ? AND at = ?", []any{n, at}, "ConfKeySample.find:n,at", " AND ", int64(53), int64(2), nil, bcRead150Fields, bcRead150)
+	if ex_3069 != nil {
+		if original, ok := ex_3069.(*bcReadFailure); ok {
+			return RoundTripKeysResult{}, original.BehaviorError
+		}
+		return RoundTripKeysResult{}, bcOpFailed(ex_3069)
+	}
+	return RoundTripKeysResult{Keyed: ex_3065, Matched: ex_3068}, nil
 }
 
 func PostsByTuples(ctx context.Context, first int64, end int64) ([]models.PostsByTuplesConfPost, error) {
-	ex_3068, ex_3069 := litedbmodel_runtime.QueryRows[models.PostsByTuplesConfPost](ctx, "SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", []any{first, end}, "ConfPost.find:id,author_id,title,status,created_at", " AND ", int64(50), int64(2), nil, bcRead151Fields, bcRead151)
-	if ex_3069 != nil {
-		if original, ok := ex_3069.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3069)
-	}
-	return ex_3068, nil
-}
-
-func PostsByMixedBounds(ctx context.Context, first int64, end int64) ([]models.PostsByMixedBoundsConfPost, error) {
-	ex_3071, ex_3072 := litedbmodel_runtime.QueryRows[models.PostsByMixedBoundsConfPost](ctx, "SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", []any{first, end}, "ConfPost.find:id,author_id,title,status,created_at", " AND ", int64(50), int64(2), nil, bcRead152Fields, bcRead152)
+	ex_3071, ex_3072 := litedbmodel_runtime.QueryRows[models.PostsByTuplesConfPost](ctx, "SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", []any{first, end}, "ConfPost.find:id,author_id,title,status,created_at", " AND ", int64(50), int64(2), nil, bcRead151Fields, bcRead151)
 	if ex_3072 != nil {
 		if original, ok := ex_3072.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -16733,78 +16702,78 @@ func PostsByMixedBounds(ctx context.Context, first int64, end int64) ([]models.P
 	return ex_3071, nil
 }
 
-func CountByMixedBounds(ctx context.Context, first int64, end int64) (int64, error) {
-	// const count → ex_3076
-	ex_3074, ex_3075 := litedbmodel_runtime.Query[F__Count](ctx, "SELECT COUNT(*) as count FROM conf_posts WHERE id >= ? AND id < ?", []any{first, end}, "ConfPost.count:id,author_id,title,status,created_at", " AND ", int64(65), int64(2), nil, bcRead94Fields, bcRead94)
+func PostsByMixedBounds(ctx context.Context, first int64, end int64) ([]models.PostsByMixedBoundsConfPost, error) {
+	ex_3074, ex_3075 := litedbmodel_runtime.QueryRows[models.PostsByMixedBoundsConfPost](ctx, "SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", []any{first, end}, "ConfPost.find:id,author_id,title,status,created_at", " AND ", int64(50), int64(2), nil, bcRead152Fields, bcRead152)
 	if ex_3075 != nil {
 		if original, ok := ex_3075.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3075)
+	}
+	return ex_3074, nil
+}
+
+func CountByMixedBounds(ctx context.Context, first int64, end int64) (int64, error) {
+	// const count → ex_3079
+	ex_3077, ex_3078 := litedbmodel_runtime.Query[F__Count](ctx, "SELECT COUNT(*) as count FROM conf_posts WHERE id >= ? AND id < ?", []any{first, end}, "ConfPost.count:id,author_id,title,status,created_at", " AND ", int64(65), int64(2), nil, bcRead94Fields, bcRead94)
+	if ex_3078 != nil {
+		if original, ok := ex_3078.(*bcReadFailure); ok {
 			return 0, original.BehaviorError
 		}
-		return 0, bcOpFailed(ex_3075)
+		return 0, bcOpFailed(ex_3078)
 	}
-	ex_3076, ex_3077 := litedbmodel_runtime.One[F__Count](ctx, ex_3074)
-	if ex_3077 != nil {
-		return 0, bcOpFailed(ex_3077)
+	ex_3079, ex_3080 := litedbmodel_runtime.One[F__Count](ctx, ex_3077)
+	if ex_3080 != nil {
+		return 0, bcOpFailed(ex_3080)
 	}
-	return ex_3076.Count, nil
+	return ex_3079.Count, nil
 }
 
 func UpdateByMixedBounds(ctx context.Context, first int64, end int64, title string) (*struct{}, error) {
-	_, ex_3078 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_posts SET title = ? WHERE id >= ? AND id < ?", []any{title, first, end}, "ConfPost.update:id,author_id,title,status,created_at;title=0", " AND ", int64(56), int64(3), nil)
-	if ex_3078 != nil {
-		return nil, bcOpFailed(ex_3078)
+	_, ex_3081 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_posts SET title = ? WHERE id >= ? AND id < ?", []any{title, first, end}, "ConfPost.update:id,author_id,title,status,created_at;title=0", " AND ", int64(56), int64(3), nil)
+	if ex_3081 != nil {
+		return nil, bcOpFailed(ex_3081)
 	}
 	return (*struct{})(nil), nil
 }
 
 func DeleteByMixedBounds(ctx context.Context, first int64, end int64) (*struct{}, error) {
-	_, ex_3079 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_posts WHERE id >= ? AND id < ?", []any{first, end}, "ConfPost.delete:id,author_id,title,status,created_at", " AND ", int64(47), int64(2), nil)
-	if ex_3079 != nil {
-		return nil, bcOpFailed(ex_3079)
+	_, ex_3082 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_posts WHERE id >= ? AND id < ?", []any{first, end}, "ConfPost.delete:id,author_id,title,status,created_at", " AND ", int64(47), int64(2), nil)
+	if ex_3082 != nil {
+		return nil, bcOpFailed(ex_3082)
 	}
 	return (*struct{})(nil), nil
 }
 
 func MatchingPartsPage(ctx context.Context, above int64, below int64, low int64, high int64, unequal int64, pattern string, unlike string, kinds []string, others []string, limit int64, offset int64) ([]models.MatchingPartsPageConfPart, error) {
-	ex_3081, ex_3082 := litedbmodel_runtime.PageCount(ctx, "LIMIT", limit)
-	if ex_3082 != nil {
-		return nil, bcOpFailed(ex_3082)
+	ex_3084, ex_3085 := litedbmodel_runtime.PageCount(ctx, "LIMIT", limit)
+	if ex_3085 != nil {
+		return nil, bcOpFailed(ex_3085)
 	}
-	ex_3083, ex_3084 := litedbmodel_runtime.PageCount(ctx, "OFFSET", offset)
-	if ex_3084 != nil {
-		return nil, bcOpFailed(ex_3084)
+	ex_3086, ex_3087 := litedbmodel_runtime.PageCount(ctx, "OFFSET", offset)
+	if ex_3087 != nil {
+		return nil, bcOpFailed(ex_3087)
 	}
-	ex_3085, ex_3086 := litedbmodel_runtime.Query[models.MatchingPartsPageConfPart](ctx, "SELECT id FROM conf_parts WHERE width > ? AND width < ? AND height >= ? AND height <= ? AND height != ? AND depth BETWEEN ? AND ? AND name LIKE ? AND name NOT LIKE ? AND kind IN (SELECT +value FROM json_each(?)) AND (kind NOT IN (SELECT +value FROM json_each(?)) AND ?) AND gone IS NULL AND seen IS NOT NULL ORDER BY id ASC LIMIT ? OFFSET ?", []any{above, below, low, high, unequal, low, high, pattern, unlike, kinds, others, (int64(len(others)) > int64(0)), ex_3081, ex_3083}, "ConfPart.find:id,width,height,depth,name,kind,gone,seen,active,archived", " AND ", int64(307), int64(12), nil, bcRead153Fields, bcRead153)
-	if ex_3086 != nil {
-		if original, ok := ex_3086.(*bcReadFailure); ok {
+	ex_3088, ex_3089 := litedbmodel_runtime.Query[models.MatchingPartsPageConfPart](ctx, "SELECT id FROM conf_parts WHERE width > ? AND width < ? AND height >= ? AND height <= ? AND height != ? AND depth BETWEEN ? AND ? AND name LIKE ? AND name NOT LIKE ? AND kind IN (SELECT +value FROM json_each(?)) AND (kind NOT IN (SELECT +value FROM json_each(?)) AND ?) AND gone IS NULL AND seen IS NOT NULL ORDER BY id ASC LIMIT ? OFFSET ?", []any{above, below, low, high, unequal, low, high, pattern, unlike, kinds, others, (int64(len(others)) > int64(0)), ex_3084, ex_3086}, "ConfPart.find:id,width,height,depth,name,kind,gone,seen,active,archived", " AND ", int64(307), int64(12), nil, bcRead153Fields, bcRead153)
+	if ex_3089 != nil {
+		if original, ok := ex_3089.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3086)
+		return nil, bcOpFailed(ex_3089)
 	}
-	return ex_3085, nil
+	return ex_3088, nil
 }
 
 func UsersBySubqueriesPage(ctx context.Context, titles []string, other string, limit int64, offset int64) ([]models.UsersBySubqueriesPageConfUser, error) {
-	ex_3088, ex_3089 := litedbmodel_runtime.PageCount(ctx, "LIMIT", limit)
-	if ex_3089 != nil {
-		return nil, bcOpFailed(ex_3089)
+	ex_3091, ex_3092 := litedbmodel_runtime.PageCount(ctx, "LIMIT", limit)
+	if ex_3092 != nil {
+		return nil, bcOpFailed(ex_3092)
 	}
-	ex_3090, ex_3091 := litedbmodel_runtime.PageCount(ctx, "OFFSET", offset)
-	if ex_3091 != nil {
-		return nil, bcOpFailed(ex_3091)
+	ex_3093, ex_3094 := litedbmodel_runtime.PageCount(ctx, "OFFSET", offset)
+	if ex_3094 != nil {
+		return nil, bcOpFailed(ex_3094)
 	}
-	ex_3092, ex_3093 := litedbmodel_runtime.QueryRows[models.UsersBySubqueriesPageConfUser](ctx, "SELECT id FROM conf_users WHERE conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title IN (SELECT +value FROM json_each(?))) AND (conf_users.id NOT IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title = ?)) ORDER BY id ASC LIMIT ? OFFSET ?", []any{titles, other, ex_3088, ex_3090}, "ConfUser.find:id,name,post_count", " AND ", int64(254), int64(2), nil, bcRead154Fields, bcRead154)
-	if ex_3093 != nil {
-		if original, ok := ex_3093.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3093)
-	}
-	return ex_3092, nil
-}
-
-func BigOf(ctx context.Context, id int64) ([]models.ConfBig, error) {
-	ex_3095, ex_3096 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs WHERE id = ?", []any{id}, "ConfBig.find:id,n,body", " AND ", int64(36), int64(1), nil, bcRead155Fields, bcRead155)
+	ex_3095, ex_3096 := litedbmodel_runtime.QueryRows[models.UsersBySubqueriesPageConfUser](ctx, "SELECT id FROM conf_users WHERE conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title IN (SELECT +value FROM json_each(?))) AND (conf_users.id NOT IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title = ?)) ORDER BY id ASC LIMIT ? OFFSET ?", []any{titles, other, ex_3091, ex_3093}, "ConfUser.find:id,name,post_count", " AND ", int64(254), int64(2), nil, bcRead154Fields, bcRead154)
 	if ex_3096 != nil {
 		if original, ok := ex_3096.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -16814,8 +16783,8 @@ func BigOf(ctx context.Context, id int64) ([]models.ConfBig, error) {
 	return ex_3095, nil
 }
 
-func BigsOfIds(ctx context.Context, ids []int64) ([]models.ConfBig, error) {
-	ex_3098, ex_3099 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ids}, "ConfBig.find:id,n,body", " AND ", int64(69), int64(1), nil, bcRead155Fields, bcRead155)
+func BigOf(ctx context.Context, id int64) ([]models.ConfBig, error) {
+	ex_3098, ex_3099 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs WHERE id = ?", []any{id}, "ConfBig.find:id,n,body", " AND ", int64(36), int64(1), nil, bcRead155Fields, bcRead155)
 	if ex_3099 != nil {
 		if original, ok := ex_3099.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -16825,25 +16794,25 @@ func BigsOfIds(ctx context.Context, ids []int64) ([]models.ConfBig, error) {
 	return ex_3098, nil
 }
 
-func BigsOfN(ctx context.Context, n *int64) ([]models.ConfBig, error) {
-	var ex_3101 any
-	if n != nil {
-		ex_3101 = (*n)
-	}
-	ex_3102 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (n == nil), Sql: "n = ?", Params: []any{ex_3101}}, F__PartItem{Skipped: (n != nil), Sql: "n IS NULL", Params: []any{}}}, Tail: " ORDER BY id ASC", TailParams: []any{}, Needed: false}}
-	ex_3103 := F__ExecOptions{Db: nil, Parts: &ex_3102, Guard: nil, Cast: nil}
-	ex_3104, ex_3105 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs", []any{}, "ConfBig.find:id,n,body", "", int64(0), int64(0), &ex_3103, bcRead155Fields, bcRead155)
-	if ex_3105 != nil {
-		if original, ok := ex_3105.(*bcReadFailure); ok {
+func BigsOfIds(ctx context.Context, ids []int64) ([]models.ConfBig, error) {
+	ex_3101, ex_3102 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ids}, "ConfBig.find:id,n,body", " AND ", int64(69), int64(1), nil, bcRead155Fields, bcRead155)
+	if ex_3102 != nil {
+		if original, ok := ex_3102.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3105)
+		return nil, bcOpFailed(ex_3102)
 	}
-	return ex_3104, nil
+	return ex_3101, nil
 }
 
-func BigsOfNs(ctx context.Context, ns []int64) ([]models.ConfBig, error) {
-	ex_3107, ex_3108 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs WHERE n IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ns}, "ConfBig.find:id,n,body", " AND ", int64(68), int64(1), nil, bcRead155Fields, bcRead155)
+func BigsOfN(ctx context.Context, n *int64) ([]models.ConfBig, error) {
+	var ex_3104 any
+	if n != nil {
+		ex_3104 = (*n)
+	}
+	ex_3105 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (n == nil), Sql: "n = ?", Params: []any{ex_3104}}, F__PartItem{Skipped: (n != nil), Sql: "n IS NULL", Params: []any{}}}, Tail: " ORDER BY id ASC", TailParams: []any{}, Needed: false}}
+	ex_3106 := F__ExecOptions{Db: nil, Parts: &ex_3105, Guard: nil, Cast: nil}
+	ex_3107, ex_3108 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs", []any{}, "ConfBig.find:id,n,body", "", int64(0), int64(0), &ex_3106, bcRead155Fields, bcRead155)
 	if ex_3108 != nil {
 		if original, ok := ex_3108.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -16853,29 +16822,40 @@ func BigsOfNs(ctx context.Context, ns []int64) ([]models.ConfBig, error) {
 	return ex_3107, nil
 }
 
-func CreateBig(ctx context.Context, id int64, n *int64, body *string) (*struct{}, error) {
-	var ex_3109 any
-	if body != nil {
-		ex_3109 = (*body)
-	}
-	var ex_3110 any
-	if n != nil {
-		ex_3110 = (*n)
-	}
-	_, ex_3111 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_bigs (body, id, n) VALUES (?, ?, ?)", []any{ex_3109, id, ex_3110}, "ConfBig.create:id,n,body;body=0,id=1,n=2", "", int64(0), int64(0), nil)
+func BigsOfNs(ctx context.Context, ns []int64) ([]models.ConfBig, error) {
+	ex_3110, ex_3111 := litedbmodel_runtime.Query[models.ConfBig](ctx, "SELECT * FROM conf_bigs WHERE n IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ns}, "ConfBig.find:id,n,body", " AND ", int64(68), int64(1), nil, bcRead155Fields, bcRead155)
 	if ex_3111 != nil {
+		if original, ok := ex_3111.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
 		return nil, bcOpFailed(ex_3111)
+	}
+	return ex_3110, nil
+}
+
+func CreateBig(ctx context.Context, id int64, n *int64, body *string) (*struct{}, error) {
+	var ex_3112 any
+	if body != nil {
+		ex_3112 = (*body)
+	}
+	var ex_3113 any
+	if n != nil {
+		ex_3113 = (*n)
+	}
+	_, ex_3114 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_bigs (body, id, n) VALUES (?, ?, ?)", []any{ex_3112, id, ex_3113}, "ConfBig.create:id,n,body;body=0,id=1,n=2", "", int64(0), int64(0), nil)
+	if ex_3114 != nil {
+		return nil, bcOpFailed(ex_3114)
 	}
 	return (*struct{})(nil), nil
 }
 
 func CreateBigs(ctx context.Context, rows []BigRow) (*struct{}, error) {
-	_, ex_3112 := litedbmodel_runtime.Writable(ctx, "ConfBig.createMany:id,n,body;id=@,n=@,body=@", nil)
-	if ex_3112 != nil {
-		return nil, bcOpFailed(ex_3112)
+	_, ex_3115 := litedbmodel_runtime.Writable(ctx, "ConfBig.createMany:id,n,body;id=@,n=@,body=@", nil)
+	if ex_3115 != nil {
+		return nil, bcOpFailed(ex_3115)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_3117 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_bigs (body, id, n) SELECT json_extract(value, '$.body'), json_extract(value, '$.id'), json_extract(value, '$.n') FROM json_each(?)", []any{func() []any {
+		_, ex_3120 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_bigs (body, id, n) SELECT json_extract(value, '$.body'), json_extract(value, '$.id'), json_extract(value, '$.n') FROM json_each(?)", []any{func() []any {
 			xs := rows
 			out := make([]any, len(xs))
 			for i := range xs {
@@ -16883,36 +16863,36 @@ func CreateBigs(ctx context.Context, rows []BigRow) (*struct{}, error) {
 			}
 			return out
 		}()}, "ConfBig.createMany:id,n,body;id=@,n=@,body=@", "", int64(0), int64(0), nil)
-		if ex_3117 != nil {
-			return nil, bcOpFailed(ex_3117)
+		if ex_3120 != nil {
+			return nil, bcOpFailed(ex_3120)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func ChangeBig(ctx context.Context, id int64, n *int64, body *string) (*struct{}, error) {
-	var ex_3118 any
+	var ex_3121 any
 	if n != nil {
-		ex_3118 = (*n)
+		ex_3121 = (*n)
 	}
-	var ex_3119 any
+	var ex_3122 any
 	if body != nil {
-		ex_3119 = (*body)
+		ex_3122 = (*body)
 	}
-	_, ex_3120 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_bigs SET n = ?, body = ? WHERE id = ?", []any{ex_3118, ex_3119, id}, "ConfBig.update:id,n,body;n=0,body=1", " AND ", int64(49), int64(3), nil)
-	if ex_3120 != nil {
-		return nil, bcOpFailed(ex_3120)
+	_, ex_3123 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_bigs SET n = ?, body = ? WHERE id = ?", []any{ex_3121, ex_3122, id}, "ConfBig.update:id,n,body;n=0,body=1", " AND ", int64(49), int64(3), nil)
+	if ex_3123 != nil {
+		return nil, bcOpFailed(ex_3123)
 	}
 	return (*struct{})(nil), nil
 }
 
 func ChangeBigs(ctx context.Context, rows []BigRow) (*struct{}, error) {
-	_, ex_3121 := litedbmodel_runtime.Writable(ctx, "ConfBig.updateMany:id,n,body;id!@,n=@,body=@", nil)
-	if ex_3121 != nil {
-		return nil, bcOpFailed(ex_3121)
+	_, ex_3124 := litedbmodel_runtime.Writable(ctx, "ConfBig.updateMany:id,n,body;id!@,n=@,body=@", nil)
+	if ex_3124 != nil {
+		return nil, bcOpFailed(ex_3124)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_3122 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_bigs SET body = v.body, n = v.n FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.body') AS body, json_extract(value, '$.n') AS n FROM json_each(?)) AS v WHERE conf_bigs.id = v.id", []any{func() []any {
+		_, ex_3125 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_bigs SET body = v.body, n = v.n FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.body') AS body, json_extract(value, '$.n') AS n FROM json_each(?)) AS v WHERE conf_bigs.id = v.id", []any{func() []any {
 			xs := rows
 			out := make([]any, len(xs))
 			for i := range xs {
@@ -16920,891 +16900,784 @@ func ChangeBigs(ctx context.Context, rows []BigRow) (*struct{}, error) {
 			}
 			return out
 		}()}, "ConfBig.updateMany:id,n,body;id!@,n=@,body=@", " AND ", int64(212), int64(1), nil)
-		if ex_3122 != nil {
-			return nil, bcOpFailed(ex_3122)
+		if ex_3125 != nil {
+			return nil, bcOpFailed(ex_3125)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func RemoveBig(ctx context.Context, id int64) (*struct{}, error) {
-	_, ex_3123 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_bigs WHERE id = ?", []any{id}, "ConfBig.delete:id,n,body", " AND ", int64(34), int64(1), nil)
-	if ex_3123 != nil {
-		return nil, bcOpFailed(ex_3123)
+	_, ex_3126 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_bigs WHERE id = ?", []any{id}, "ConfBig.delete:id,n,body", " AND ", int64(34), int64(1), nil)
+	if ex_3126 != nil {
+		return nil, bcOpFailed(ex_3126)
 	}
 	return (*struct{})(nil), nil
 }
 
 func RemoveBigs(ctx context.Context, ids []int64) (*struct{}, error) {
-	_, ex_3124 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_bigs WHERE id IN (SELECT +value FROM json_each(?))", []any{ids}, "ConfBig.delete:id,n,body", " AND ", int64(67), int64(1), nil)
-	if ex_3124 != nil {
-		return nil, bcOpFailed(ex_3124)
+	_, ex_3127 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_bigs WHERE id IN (SELECT +value FROM json_each(?))", []any{ids}, "ConfBig.delete:id,n,body", " AND ", int64(67), int64(1), nil)
+	if ex_3127 != nil {
+		return nil, bcOpFailed(ex_3127)
 	}
 	return (*struct{})(nil), nil
 }
 
 func CountNotesOf(ctx context.Context, authorId int64) (int64, error) {
-	// const count → ex_3128
-	ex_3126, ex_3127 := litedbmodel_runtime.Query[F__Count](ctx, "SELECT COUNT(*) as count FROM conf_notes WHERE author_id = ? AND (archived = ?)", []any{authorId, int64(0)}, "ConfNote.count:id,author_id,body,archived", " AND ", int64(79), int64(2), nil, bcRead94Fields, bcRead94)
-	if ex_3127 != nil {
-		if original, ok := ex_3127.(*bcReadFailure); ok {
+	// const count → ex_3131
+	ex_3129, ex_3130 := litedbmodel_runtime.Query[F__Count](ctx, "SELECT COUNT(*) as count FROM conf_notes WHERE author_id = ? AND (archived = ?)", []any{authorId, int64(0)}, "ConfNote.count:id,author_id,body,archived", " AND ", int64(79), int64(2), nil, bcRead94Fields, bcRead94)
+	if ex_3130 != nil {
+		if original, ok := ex_3130.(*bcReadFailure); ok {
 			return 0, original.BehaviorError
 		}
-		return 0, bcOpFailed(ex_3127)
+		return 0, bcOpFailed(ex_3130)
 	}
-	ex_3128, ex_3129 := litedbmodel_runtime.One[F__Count](ctx, ex_3126)
-	if ex_3129 != nil {
-		return 0, bcOpFailed(ex_3129)
+	ex_3131, ex_3132 := litedbmodel_runtime.One[F__Count](ctx, ex_3129)
+	if ex_3132 != nil {
+		return 0, bcOpFailed(ex_3132)
 	}
-	return ex_3128.Count, nil
+	return ex_3131.Count, nil
 }
 
 func NewestNoteOf(ctx context.Context, authorId int64) (*models.ConfNote, error) {
-	// const rowList → ex_3131
-	ex_3131, ex_3132 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id DESC LIMIT 1", []any{authorId, int64(0)}, "ConfNote.findOne:id,author_id,body,archived", " AND ", int64(63), int64(2), nil, bcRead12Fields, bcRead12)
-	if ex_3132 != nil {
-		if original, ok := ex_3132.(*bcReadFailure); ok {
+	// const rowList → ex_3134
+	ex_3134, ex_3135 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id DESC LIMIT 1", []any{authorId, int64(0)}, "ConfNote.findOne:id,author_id,body,archived", " AND ", int64(63), int64(2), nil, bcRead12Fields, bcRead12)
+	if ex_3135 != nil {
+		if original, ok := ex_3135.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3132)
-	}
-	ex_3134, ex_3135 := litedbmodel_runtime.First[models.ConfNote](ctx, ex_3131)
-	if ex_3135 != nil {
 		return nil, bcOpFailed(ex_3135)
 	}
-	return ex_3134, nil
-}
-
-func NotesOfIds(ctx context.Context, ids []int64) ([]models.ConfNote, error) {
-	var ex_3137 []models.ConfNote
-	if int64(len(ids)) == int64(0) {
-		ex_3137 = []models.ConfNote{}
-	} else {
-		ex_3138, ex_3139 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{ids, int64(0)}, "ConfNote.findById:id,author_id,body,archived", " AND ", int64(89), int64(2), nil, bcRead12Fields, bcRead12)
-		if ex_3139 != nil {
-			if original, ok := ex_3139.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_3139)
-		}
-		ex_3137 = ex_3138
+	ex_3137, ex_3138 := litedbmodel_runtime.First[models.ConfNote](ctx, ex_3134)
+	if ex_3138 != nil {
+		return nil, bcOpFailed(ex_3138)
 	}
 	return ex_3137, nil
 }
 
-func EntriesInOrder(ctx context.Context) ([]models.EntriesInOrderConfEntry, error) {
-	ex_3141, ex_3142 := litedbmodel_runtime.Query[models.EntriesInOrderConfEntry](ctx, "SELECT id, title FROM conf_entries ORDER BY id ASC", []any{}, "ConfEntry.find:id,title,created_at", " WHERE ", int64(34), int64(0), nil, bcRead156Fields, bcRead156)
-	if ex_3142 != nil {
-		if original, ok := ex_3142.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
+func NotesOfIds(ctx context.Context, ids []int64) ([]models.ConfNote, error) {
+	var ex_3140 []models.ConfNote
+	if int64(len(ids)) == int64(0) {
+		ex_3140 = []models.ConfNote{}
+	} else {
+		ex_3141, ex_3142 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{ids, int64(0)}, "ConfNote.findById:id,author_id,body,archived", " AND ", int64(89), int64(2), nil, bcRead12Fields, bcRead12)
+		if ex_3142 != nil {
+			if original, ok := ex_3142.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_3142)
 		}
-		return nil, bcOpFailed(ex_3142)
+		ex_3140 = ex_3141
 	}
-	return ex_3141, nil
+	return ex_3140, nil
 }
 
-func ReadersWithNotes(ctx context.Context) ([]models.ConfReader, error) {
-	// const readers → ex_3144
-	ex_3144, ex_3145 := litedbmodel_runtime.QueryRows[models.ConfReader](ctx, "SELECT * FROM conf_users ORDER BY id ASC", []any{}, "ConfReader.find:id,name", " WHERE ", int64(24), int64(0), nil, bcRead157Fields, bcRead157)
+func EntriesInOrder(ctx context.Context) ([]models.EntriesInOrderConfEntry, error) {
+	ex_3144, ex_3145 := litedbmodel_runtime.Query[models.EntriesInOrderConfEntry](ctx, "SELECT id, title FROM conf_entries ORDER BY id ASC", []any{}, "ConfEntry.find:id,title,created_at", " WHERE ", int64(34), int64(0), nil, bcRead156Fields, bcRead156)
 	if ex_3145 != nil {
 		if original, ok := ex_3145.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
 		return nil, bcOpFailed(ex_3145)
 	}
-	// const sameNoteParentKeys → ex_3148
-	ex_3151 := make([]int64, len(ex_3144))
-	ex_3148 := make([]*int64, len(ex_3144))
-	for ex_3150, ex_3147 := range ex_3144 {
-		ex_3151[ex_3150] = ex_3147.Id
-		ex_3148[ex_3150] = &ex_3151[ex_3150]
+	return ex_3144, nil
+}
+
+func ReadersWithNotes(ctx context.Context) ([]models.ConfReader, error) {
+	// const readers → ex_3147
+	ex_3147, ex_3148 := litedbmodel_runtime.QueryRows[models.ConfReader](ctx, "SELECT * FROM conf_users ORDER BY id ASC", []any{}, "ConfReader.find:id,name", " WHERE ", int64(24), int64(0), nil, bcRead157Fields, bcRead157)
+	if ex_3148 != nil {
+		if original, ok := ex_3148.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3148)
 	}
-	// const sameNoteKeys → ex_3153
-	ex_3153, ex_3154 := litedbmodel_runtime.Distinct[int64](ctx, ex_3148)
-	if ex_3154 != nil {
-		return nil, bcOpFailed(ex_3154)
+	// const sameNoteParentKeys → ex_3151
+	ex_3154 := make([]int64, len(ex_3147))
+	ex_3151 := make([]*int64, len(ex_3147))
+	for ex_3153, ex_3150 := range ex_3147 {
+		ex_3154[ex_3153] = ex_3150.Id
+		ex_3151[ex_3153] = &ex_3154[ex_3153]
 	}
-	// const sameNote → ex_3155
-	var ex_3156 []models.ConfNote
-	if int64(len(ex_3153)) == int64(0) {
-		ex_3156 = []models.ConfNote{}
+	// const sameNoteKeys → ex_3156
+	ex_3156, ex_3157 := litedbmodel_runtime.Distinct[int64](ctx, ex_3151)
+	if ex_3157 != nil {
+		return nil, bcOpFailed(ex_3157)
+	}
+	// const sameNote → ex_3158
+	var ex_3159 []models.ConfNote
+	if int64(len(ex_3156)) == int64(0) {
+		ex_3159 = []models.ConfNote{}
 	} else {
-		ex_3157, ex_3158 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{ex_3153, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-		if ex_3158 != nil {
-			if original, ok := ex_3158.(*bcReadFailure); ok {
+		ex_3160, ex_3161 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{ex_3156, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+		if ex_3161 != nil {
+			if original, ok := ex_3161.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3158)
+			return nil, bcOpFailed(ex_3161)
 		}
-		ex_3156 = ex_3157
+		ex_3159 = ex_3160
 	}
-	var ex_3155 []models.ConfNote = ex_3156
-	// const ownNoteParentKeys → ex_3161
-	ex_3164 := make([]int64, len(ex_3144))
-	ex_3161 := make([]*int64, len(ex_3144))
-	for ex_3163, ex_3160 := range ex_3144 {
-		ex_3164[ex_3163] = ex_3160.Id
-		ex_3161[ex_3163] = &ex_3164[ex_3163]
+	var ex_3158 []models.ConfNote = ex_3159
+	// const ownNoteParentKeys → ex_3164
+	ex_3167 := make([]int64, len(ex_3147))
+	ex_3164 := make([]*int64, len(ex_3147))
+	for ex_3166, ex_3163 := range ex_3147 {
+		ex_3167[ex_3166] = ex_3163.Id
+		ex_3164[ex_3166] = &ex_3167[ex_3166]
 	}
-	// const ownNoteKeys → ex_3166
-	ex_3166, ex_3167 := litedbmodel_runtime.Distinct[int64](ctx, ex_3161)
-	if ex_3167 != nil {
-		return nil, bcOpFailed(ex_3167)
+	// const ownNoteKeys → ex_3169
+	ex_3169, ex_3170 := litedbmodel_runtime.Distinct[int64](ctx, ex_3164)
+	if ex_3170 != nil {
+		return nil, bcOpFailed(ex_3170)
 	}
-	// const ownNote → ex_3168
-	var ex_3169 []models.ConfNote
-	if int64(len(ex_3166)) == int64(0) {
-		ex_3169 = []models.ConfNote{}
+	// const ownNote → ex_3171
+	var ex_3172 []models.ConfNote
+	if int64(len(ex_3169)) == int64(0) {
+		ex_3172 = []models.ConfNote{}
 	} else {
-		ex_3170, ex_3171 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{ex_3166, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-		if ex_3171 != nil {
-			if original, ok := ex_3171.(*bcReadFailure); ok {
+		ex_3173, ex_3174 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{ex_3169, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+		if ex_3174 != nil {
+			if original, ok := ex_3174.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3171)
+			return nil, bcOpFailed(ex_3174)
 		}
-		ex_3169 = ex_3170
+		ex_3172 = ex_3173
 	}
-	var ex_3168 []models.ConfNote = ex_3169
-	// const ownNotesParentKeys → ex_3174
-	ex_3177 := make([]int64, len(ex_3144))
-	ex_3174 := make([]*int64, len(ex_3144))
-	for ex_3176, ex_3173 := range ex_3144 {
-		ex_3177[ex_3176] = ex_3173.Id
-		ex_3174[ex_3176] = &ex_3177[ex_3176]
+	var ex_3171 []models.ConfNote = ex_3172
+	// const ownNotesParentKeys → ex_3177
+	ex_3180 := make([]int64, len(ex_3147))
+	ex_3177 := make([]*int64, len(ex_3147))
+	for ex_3179, ex_3176 := range ex_3147 {
+		ex_3180[ex_3179] = ex_3176.Id
+		ex_3177[ex_3179] = &ex_3180[ex_3179]
 	}
-	// const ownNotesKeys → ex_3179
-	ex_3179, ex_3180 := litedbmodel_runtime.Distinct[int64](ctx, ex_3174)
-	if ex_3180 != nil {
-		return nil, bcOpFailed(ex_3180)
+	// const ownNotesKeys → ex_3182
+	ex_3182, ex_3183 := litedbmodel_runtime.Distinct[int64](ctx, ex_3177)
+	if ex_3183 != nil {
+		return nil, bcOpFailed(ex_3183)
 	}
-	// const ownNotes → ex_3181
-	var ex_3182 []models.ConfNote
-	if int64(len(ex_3179)) == int64(0) {
-		ex_3182 = []models.ConfNote{}
+	// const ownNotes → ex_3184
+	var ex_3185 []models.ConfNote
+	if int64(len(ex_3182)) == int64(0) {
+		ex_3185 = []models.ConfNote{}
 	} else {
-		ex_3183, ex_3184 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{ex_3179, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-		if ex_3184 != nil {
-			if original, ok := ex_3184.(*bcReadFailure); ok {
+		ex_3186, ex_3187 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{ex_3182, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+		if ex_3187 != nil {
+			if original, ok := ex_3187.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3184)
+			return nil, bcOpFailed(ex_3187)
 		}
-		ex_3182 = ex_3183
+		ex_3185 = ex_3186
 	}
-	var ex_3181 []models.ConfNote = ex_3182
-	// const readersWithSameNote → ex_3191
-	ex_3190 := make([]int64, len(ex_3155))
-	ex_3187 := make([]*int64, len(ex_3155))
-	for ex_3189, ex_3186 := range ex_3155 {
-		ex_3190[ex_3189] = ex_3186.Id
-		ex_3187[ex_3189] = &ex_3190[ex_3189]
+	var ex_3184 []models.ConfNote = ex_3185
+	// const readersWithSameNote → ex_3194
+	ex_3193 := make([]int64, len(ex_3158))
+	ex_3190 := make([]*int64, len(ex_3158))
+	for ex_3192, ex_3189 := range ex_3158 {
+		ex_3193[ex_3192] = ex_3189.Id
+		ex_3190[ex_3192] = &ex_3193[ex_3192]
 	}
-	ex_3191, ex_3192 := litedbmodel_runtime.LoadedManyKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3144, "sameNote", ex_3155, ex_3187, ex_3153)
-	if ex_3192 != nil {
-		return nil, bcOpFailed(ex_3192)
+	ex_3194, ex_3195 := litedbmodel_runtime.LoadedManyKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3147, "sameNote", ex_3158, ex_3190, ex_3156)
+	if ex_3195 != nil {
+		return nil, bcOpFailed(ex_3195)
 	}
-	// const readersWithOwnNote → ex_3197
-	ex_3195 := make([]*int64, len(ex_3168))
-	for ex_3196, ex_3194 := range ex_3168 {
-		ex_3195[ex_3196] = ex_3194.Author_id
+	// const readersWithOwnNote → ex_3200
+	ex_3198 := make([]*int64, len(ex_3171))
+	for ex_3199, ex_3197 := range ex_3171 {
+		ex_3198[ex_3199] = ex_3197.Author_id
 	}
-	ex_3197, ex_3198 := litedbmodel_runtime.LoadedManyKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3191, "ownNote", ex_3168, ex_3195, ex_3166)
-	if ex_3198 != nil {
-		return nil, bcOpFailed(ex_3198)
+	ex_3200, ex_3201 := litedbmodel_runtime.LoadedManyKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3194, "ownNote", ex_3171, ex_3198, ex_3169)
+	if ex_3201 != nil {
+		return nil, bcOpFailed(ex_3201)
 	}
-	ex_3201 := make([]*int64, len(ex_3181))
-	for ex_3202, ex_3200 := range ex_3181 {
-		ex_3201[ex_3202] = ex_3200.Author_id
+	ex_3204 := make([]*int64, len(ex_3184))
+	for ex_3205, ex_3203 := range ex_3184 {
+		ex_3204[ex_3205] = ex_3203.Author_id
 	}
-	ex_3203, ex_3204 := litedbmodel_runtime.LoadedManyKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3197, "ownNotes", ex_3181, ex_3201, ex_3179)
-	if ex_3204 != nil {
-		return nil, bcOpFailed(ex_3204)
+	ex_3206, ex_3207 := litedbmodel_runtime.LoadedManyKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3200, "ownNotes", ex_3184, ex_3204, ex_3182)
+	if ex_3207 != nil {
+		return nil, bcOpFailed(ex_3207)
 	}
-	return ex_3203, nil
+	return ex_3206, nil
 }
 
 func ReaderWithNotes(ctx context.Context, id int64) (*models.ConfReader, error) {
-	// const readerList → ex_3206
-	ex_3206, ex_3207 := litedbmodel_runtime.QueryRows[models.ConfReader](ctx, "SELECT * FROM conf_users WHERE id = ? LIMIT 1", []any{id}, "ConfReader.findOne:id,name", " AND ", int64(37), int64(1), nil, bcRead157Fields, bcRead157)
-	if ex_3207 != nil {
-		if original, ok := ex_3207.(*bcReadFailure); ok {
+	// const readerList → ex_3209
+	ex_3209, ex_3210 := litedbmodel_runtime.QueryRows[models.ConfReader](ctx, "SELECT * FROM conf_users WHERE id = ? LIMIT 1", []any{id}, "ConfReader.findOne:id,name", " AND ", int64(37), int64(1), nil, bcRead157Fields, bcRead157)
+	if ex_3210 != nil {
+		if original, ok := ex_3210.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3207)
-	}
-	// const readerRow → ex_3209
-	ex_3209, ex_3210 := litedbmodel_runtime.First[models.ConfReader](ctx, ex_3206)
-	if ex_3210 != nil {
 		return nil, bcOpFailed(ex_3210)
 	}
-	// const sameNote → ex_3211
-	var ex_3212 []models.ConfNote
-	if ex_3209 == nil {
-		ex_3212 = []models.ConfNote{}
+	// const readerRow → ex_3212
+	ex_3212, ex_3213 := litedbmodel_runtime.First[models.ConfReader](ctx, ex_3209)
+	if ex_3213 != nil {
+		return nil, bcOpFailed(ex_3213)
+	}
+	// const sameNote → ex_3214
+	var ex_3215 []models.ConfNote
+	if ex_3212 == nil {
+		ex_3215 = []models.ConfNote{}
 	} else {
-		ex_3213, ex_3214 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id = ? AND (archived = ?)", []any{(*(ex_3209)).Id, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-		if ex_3214 != nil {
-			if original, ok := ex_3214.(*bcReadFailure); ok {
+		ex_3216, ex_3217 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id = ? AND (archived = ?)", []any{(*(ex_3212)).Id, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+		if ex_3217 != nil {
+			if original, ok := ex_3217.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3214)
+			return nil, bcOpFailed(ex_3217)
 		}
-		ex_3212 = ex_3213
+		ex_3215 = ex_3216
 	}
-	var ex_3211 []models.ConfNote = ex_3212
-	// const ownNote → ex_3215
-	var ex_3216 []models.ConfNote
-	if ex_3209 == nil {
-		ex_3216 = []models.ConfNote{}
+	var ex_3214 []models.ConfNote = ex_3215
+	// const ownNote → ex_3218
+	var ex_3219 []models.ConfNote
+	if ex_3212 == nil {
+		ex_3219 = []models.ConfNote{}
 	} else {
-		ex_3217, ex_3218 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?)", []any{(*(ex_3209)).Id, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-		if ex_3218 != nil {
-			if original, ok := ex_3218.(*bcReadFailure); ok {
+		ex_3220, ex_3221 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?)", []any{(*(ex_3212)).Id, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+		if ex_3221 != nil {
+			if original, ok := ex_3221.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3218)
+			return nil, bcOpFailed(ex_3221)
 		}
-		ex_3216 = ex_3217
+		ex_3219 = ex_3220
 	}
-	var ex_3215 []models.ConfNote = ex_3216
-	// const ownNotes → ex_3219
-	var ex_3220 []models.ConfNote
-	if ex_3209 == nil {
-		ex_3220 = []models.ConfNote{}
+	var ex_3218 []models.ConfNote = ex_3219
+	// const ownNotes → ex_3222
+	var ex_3223 []models.ConfNote
+	if ex_3212 == nil {
+		ex_3223 = []models.ConfNote{}
 	} else {
-		ex_3221, ex_3222 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id ASC", []any{(*(ex_3209)).Id, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-		if ex_3222 != nil {
-			if original, ok := ex_3222.(*bcReadFailure); ok {
+		ex_3224, ex_3225 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id ASC", []any{(*(ex_3212)).Id, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+		if ex_3225 != nil {
+			if original, ok := ex_3225.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3222)
+			return nil, bcOpFailed(ex_3225)
 		}
-		ex_3220 = ex_3221
+		ex_3223 = ex_3224
 	}
-	var ex_3219 []models.ConfNote = ex_3220
-	// const readerRowLoaded → ex_3223
-	var ex_3224 *models.ConfReader
-	if ex_3209 == nil {
-		ex_3224 = nil
+	var ex_3222 []models.ConfNote = ex_3223
+	// const readerRowLoaded → ex_3226
+	var ex_3227 *models.ConfReader
+	if ex_3212 == nil {
+		ex_3227 = nil
 	} else {
-		ex_3225 := (*(ex_3209)).Id
-		ex_3226, ex_3227 := litedbmodel_runtime.LoadedOneKeyed[models.ConfReader, models.ConfNote, int64](ctx, (*(ex_3209)), "sameNote", ex_3211, &ex_3225)
-		if ex_3227 != nil {
-			return nil, bcOpFailed(ex_3227)
-		}
-		ex_3228 := (*(ex_3209)).Id
-		ex_3229, ex_3230 := litedbmodel_runtime.LoadedOneKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3226, "ownNote", ex_3215, &ex_3228)
+		ex_3228 := (*(ex_3212)).Id
+		ex_3229, ex_3230 := litedbmodel_runtime.LoadedOneKeyed[models.ConfReader, models.ConfNote, int64](ctx, (*(ex_3212)), "sameNote", ex_3214, &ex_3228)
 		if ex_3230 != nil {
 			return nil, bcOpFailed(ex_3230)
 		}
-		ex_3231 := (*(ex_3209)).Id
-		ex_3232, ex_3233 := litedbmodel_runtime.LoadedOneKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3229, "ownNotes", ex_3219, &ex_3231)
+		ex_3231 := (*(ex_3212)).Id
+		ex_3232, ex_3233 := litedbmodel_runtime.LoadedOneKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3229, "ownNote", ex_3218, &ex_3231)
 		if ex_3233 != nil {
 			return nil, bcOpFailed(ex_3233)
 		}
-		ex_3234 := ex_3232
-		ex_3224 = &ex_3234
+		ex_3234 := (*(ex_3212)).Id
+		ex_3235, ex_3236 := litedbmodel_runtime.LoadedOneKeyed[models.ConfReader, models.ConfNote, int64](ctx, ex_3232, "ownNotes", ex_3222, &ex_3234)
+		if ex_3236 != nil {
+			return nil, bcOpFailed(ex_3236)
+		}
+		ex_3237 := ex_3235
+		ex_3227 = &ex_3237
 	}
-	var ex_3223 *models.ConfReader = ex_3224
-	var ex_3235 *models.ConfReader
-	if ex_3223 == nil {
-		ex_3235 = nil
+	var ex_3226 *models.ConfReader = ex_3227
+	var ex_3238 *models.ConfReader
+	if ex_3226 == nil {
+		ex_3238 = nil
 	} else {
-		ex_3236 := (*(ex_3223))
-		ex_3235 = &ex_3236
+		ex_3239 := (*(ex_3226))
+		ex_3238 = &ex_3239
 	}
-	return ex_3235, nil
+	return ex_3238, nil
 }
 
 func RatesWithUses(ctx context.Context) ([]models.ConfRate, error) {
-	// const rates → ex_3241
-	ex_3238 := []string{"k"}
-	ex_3239 := F__CastColumns{Bool: nil, Text: &ex_3238, Passthrough: nil}
-	ex_3240 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3239}
-	ex_3241, ex_3242 := litedbmodel_runtime.QueryRows[models.ConfRate](ctx, "SELECT * FROM conf_rates ORDER BY k ASC", []any{}, "ConfRate.find:k,g,name", " WHERE ", int64(24), int64(0), &ex_3240, bcRead158Fields, bcRead158)
-	if ex_3242 != nil {
-		if original, ok := ex_3242.(*bcReadFailure); ok {
+	// const rates → ex_3244
+	ex_3241 := []string{"k"}
+	ex_3242 := F__CastColumns{Bool: nil, Text: &ex_3241, Passthrough: nil}
+	ex_3243 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3242}
+	ex_3244, ex_3245 := litedbmodel_runtime.QueryRows[models.ConfRate](ctx, "SELECT * FROM conf_rates ORDER BY k ASC", []any{}, "ConfRate.find:k,g,name", " WHERE ", int64(24), int64(0), &ex_3243, bcRead158Fields, bcRead158)
+	if ex_3245 != nil {
+		if original, ok := ex_3245.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3242)
+		return nil, bcOpFailed(ex_3245)
 	}
-	// const usesParentKeys → ex_3245
-	ex_3248 := make([]string, len(ex_3241))
-	ex_3245 := make([]*string, len(ex_3241))
-	for ex_3247, ex_3244 := range ex_3241 {
-		ex_3248[ex_3247] = ex_3244.K
-		ex_3245[ex_3247] = &ex_3248[ex_3247]
+	// const usesParentKeys → ex_3248
+	ex_3251 := make([]string, len(ex_3244))
+	ex_3248 := make([]*string, len(ex_3244))
+	for ex_3250, ex_3247 := range ex_3244 {
+		ex_3251[ex_3250] = ex_3247.K
+		ex_3248[ex_3250] = &ex_3251[ex_3250]
 	}
-	// const usesKeys → ex_3250
-	ex_3250, ex_3251 := litedbmodel_runtime.Distinct[string](ctx, ex_3245)
-	if ex_3251 != nil {
-		return nil, bcOpFailed(ex_3251)
+	// const usesKeys → ex_3253
+	ex_3253, ex_3254 := litedbmodel_runtime.Distinct[string](ctx, ex_3248)
+	if ex_3254 != nil {
+		return nil, bcOpFailed(ex_3254)
 	}
-	// const uses → ex_3252
-	var ex_3253 []models.ConfRateUse
-	if int64(len(ex_3250)) == int64(0) {
-		ex_3253 = []models.ConfRateUse{}
+	// const uses → ex_3255
+	var ex_3256 []models.ConfRateUse
+	if int64(len(ex_3253)) == int64(0) {
+		ex_3256 = []models.ConfRateUse{}
 	} else {
-		ex_3254 := []string{"rate_k"}
-		ex_3255 := F__CastColumns{Bool: nil, Text: &ex_3254, Passthrough: nil}
-		ex_3256 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3255}
-		ex_3257, ex_3258 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ex_3250}, "", "", int64(0), int64(0), &ex_3256, bcRead159Fields, bcRead159)
-		if ex_3258 != nil {
-			if original, ok := ex_3258.(*bcReadFailure); ok {
+		ex_3257 := []string{"rate_k"}
+		ex_3258 := F__CastColumns{Bool: nil, Text: &ex_3257, Passthrough: nil}
+		ex_3259 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3258}
+		ex_3260, ex_3261 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ex_3253}, "", "", int64(0), int64(0), &ex_3259, bcRead159Fields, bcRead159)
+		if ex_3261 != nil {
+			if original, ok := ex_3261.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3258)
+			return nil, bcOpFailed(ex_3261)
 		}
-		ex_3253 = ex_3257
+		ex_3256 = ex_3260
 	}
-	var ex_3252 []models.ConfRateUse = ex_3253
-	// const groupUsesParentKeys → ex_3261
-	ex_3265 := make([]_bc_Pair_int_string, len(ex_3241))
-	ex_3261 := make([]*_bc_Pair_int_string, len(ex_3241))
-	for ex_3264, ex_3260 := range ex_3241 {
-		if (!(ex_3260.G == nil)) {
-			ex_3265[ex_3264] = _bc_Pair_int_string{A: (*(ex_3260.G)), B: ex_3260.K}
-			ex_3261[ex_3264] = &ex_3265[ex_3264]
+	var ex_3255 []models.ConfRateUse = ex_3256
+	// const groupUsesParentKeys → ex_3264
+	ex_3268 := make([]_bc_Pair_int_string, len(ex_3244))
+	ex_3264 := make([]*_bc_Pair_int_string, len(ex_3244))
+	for ex_3267, ex_3263 := range ex_3244 {
+		if (!(ex_3263.G == nil)) {
+			ex_3268[ex_3267] = _bc_Pair_int_string{A: (*(ex_3263.G)), B: ex_3263.K}
+			ex_3264[ex_3267] = &ex_3268[ex_3267]
 		}
 	}
-	// const groupUsesKeys → ex_3267
-	ex_3267, ex_3268 := litedbmodel_runtime.Distinct[_bc_Pair_int_string](ctx, ex_3261)
-	if ex_3268 != nil {
-		return nil, bcOpFailed(ex_3268)
+	// const groupUsesKeys → ex_3270
+	ex_3270, ex_3271 := litedbmodel_runtime.Distinct[_bc_Pair_int_string](ctx, ex_3264)
+	if ex_3271 != nil {
+		return nil, bcOpFailed(ex_3271)
 	}
-	// const groupUses → ex_3269
-	var ex_3270 []models.ConfRateUse
-	if int64(len(ex_3267)) == int64(0) {
-		ex_3270 = []models.ConfRateUse{}
+	// const groupUses → ex_3272
+	var ex_3273 []models.ConfRateUse
+	if int64(len(ex_3270)) == int64(0) {
+		ex_3273 = []models.ConfRateUse{}
 	} else {
-		ex_3271, ex_3272 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3267)
-		if ex_3272 != nil {
-			return nil, bcOpFailed(ex_3272)
+		ex_3274, ex_3275 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3270)
+		if ex_3275 != nil {
+			return nil, bcOpFailed(ex_3275)
 		}
-		ex_3273 := []string{"rate_k"}
-		ex_3274 := F__CastColumns{Bool: nil, Text: &ex_3273, Passthrough: nil}
-		ex_3275 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3274}
-		ex_3276, ex_3277 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3271}, "", "", int64(0), int64(0), &ex_3275, bcRead159Fields, bcRead159)
-		if ex_3277 != nil {
-			if original, ok := ex_3277.(*bcReadFailure); ok {
+		ex_3276 := []string{"rate_k"}
+		ex_3277 := F__CastColumns{Bool: nil, Text: &ex_3276, Passthrough: nil}
+		ex_3278 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3277}
+		ex_3279, ex_3280 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3274}, "", "", int64(0), int64(0), &ex_3278, bcRead159Fields, bcRead159)
+		if ex_3280 != nil {
+			if original, ok := ex_3280.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3277)
+			return nil, bcOpFailed(ex_3280)
 		}
-		ex_3270 = ex_3276
+		ex_3273 = ex_3279
 	}
-	var ex_3269 []models.ConfRateUse = ex_3270
-	// const lastUseParentKeys → ex_3280
-	ex_3283 := make([]string, len(ex_3241))
-	ex_3280 := make([]*string, len(ex_3241))
-	for ex_3282, ex_3279 := range ex_3241 {
-		ex_3283[ex_3282] = ex_3279.K
-		ex_3280[ex_3282] = &ex_3283[ex_3282]
+	var ex_3272 []models.ConfRateUse = ex_3273
+	// const lastUseParentKeys → ex_3283
+	ex_3286 := make([]string, len(ex_3244))
+	ex_3283 := make([]*string, len(ex_3244))
+	for ex_3285, ex_3282 := range ex_3244 {
+		ex_3286[ex_3285] = ex_3282.K
+		ex_3283[ex_3285] = &ex_3286[ex_3285]
 	}
-	// const lastUseKeys → ex_3285
-	ex_3285, ex_3286 := litedbmodel_runtime.Distinct[string](ctx, ex_3280)
-	if ex_3286 != nil {
-		return nil, bcOpFailed(ex_3286)
+	// const lastUseKeys → ex_3288
+	ex_3288, ex_3289 := litedbmodel_runtime.Distinct[string](ctx, ex_3283)
+	if ex_3289 != nil {
+		return nil, bcOpFailed(ex_3289)
 	}
-	// const lastUse → ex_3287
-	var ex_3288 []models.ConfRateUse
-	if int64(len(ex_3285)) == int64(0) {
-		ex_3288 = []models.ConfRateUse{}
+	// const lastUse → ex_3290
+	var ex_3291 []models.ConfRateUse
+	if int64(len(ex_3288)) == int64(0) {
+		ex_3291 = []models.ConfRateUse{}
 	} else {
-		ex_3289 := []string{"rate_k"}
-		ex_3290 := F__CastColumns{Bool: nil, Text: &ex_3289, Passthrough: nil}
-		ex_3291 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3290}
-		ex_3292, ex_3293 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3285}, "", "", int64(0), int64(0), &ex_3291, bcRead159Fields, bcRead159)
-		if ex_3293 != nil {
-			if original, ok := ex_3293.(*bcReadFailure); ok {
+		ex_3292 := []string{"rate_k"}
+		ex_3293 := F__CastColumns{Bool: nil, Text: &ex_3292, Passthrough: nil}
+		ex_3294 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3293}
+		ex_3295, ex_3296 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3288}, "", "", int64(0), int64(0), &ex_3294, bcRead159Fields, bcRead159)
+		if ex_3296 != nil {
+			if original, ok := ex_3296.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_3293)
+			return nil, bcOpFailed(ex_3296)
 		}
-		ex_3288 = ex_3292
+		ex_3291 = ex_3295
 	}
-	var ex_3287 []models.ConfRateUse = ex_3288
-	// const ratesWithUses → ex_3298
-	ex_3296 := make([]*string, len(ex_3252))
-	for ex_3297, ex_3295 := range ex_3252 {
-		ex_3296[ex_3297] = ex_3295.Rate_k
+	var ex_3290 []models.ConfRateUse = ex_3291
+	// const ratesWithUses → ex_3301
+	ex_3299 := make([]*string, len(ex_3255))
+	for ex_3300, ex_3298 := range ex_3255 {
+		ex_3299[ex_3300] = ex_3298.Rate_k
 	}
-	ex_3298, ex_3299 := litedbmodel_runtime.LoadedManyKeyed[models.ConfRate, models.ConfRateUse, string](ctx, ex_3241, "uses", ex_3252, ex_3296, ex_3250)
-	if ex_3299 != nil {
-		return nil, bcOpFailed(ex_3299)
+	ex_3301, ex_3302 := litedbmodel_runtime.LoadedManyKeyed[models.ConfRate, models.ConfRateUse, string](ctx, ex_3244, "uses", ex_3255, ex_3299, ex_3253)
+	if ex_3302 != nil {
+		return nil, bcOpFailed(ex_3302)
 	}
-	// const ratesWithGroupUses → ex_3307
-	ex_3302 := make([]*_bc_Pair_int_string, len(ex_3269))
-	for ex_3306, ex_3301 := range ex_3269 {
-		var ex_3303 *_bc_Pair_int_string
-		if ex_3301.Rate_k == nil {
-			ex_3303 = nil
+	// const ratesWithGroupUses → ex_3310
+	ex_3305 := make([]*_bc_Pair_int_string, len(ex_3272))
+	for ex_3309, ex_3304 := range ex_3272 {
+		var ex_3306 *_bc_Pair_int_string
+		if ex_3304.Rate_k == nil {
+			ex_3306 = nil
 		} else {
-			var ex_3304 *_bc_Pair_int_string
-			if ex_3301.G == nil {
-				ex_3304 = nil
+			var ex_3307 *_bc_Pair_int_string
+			if ex_3304.G == nil {
+				ex_3307 = nil
 			} else {
-				ex_3305 := _bc_Pair_int_string{A: (*(ex_3301.G)), B: (*(ex_3301.Rate_k))}
-				ex_3304 = &ex_3305
+				ex_3308 := _bc_Pair_int_string{A: (*(ex_3304.G)), B: (*(ex_3304.Rate_k))}
+				ex_3307 = &ex_3308
 			}
-			ex_3303 = ex_3304
+			ex_3306 = ex_3307
 		}
-		ex_3302[ex_3306] = ex_3303
+		ex_3305[ex_3309] = ex_3306
 	}
-	ex_3307, ex_3308 := litedbmodel_runtime.LoadedManyKeyed[models.ConfRate, models.ConfRateUse, _bc_Pair_int_string](ctx, ex_3298, "groupUses", ex_3269, ex_3302, ex_3267)
-	if ex_3308 != nil {
-		return nil, bcOpFailed(ex_3308)
+	ex_3310, ex_3311 := litedbmodel_runtime.LoadedManyKeyed[models.ConfRate, models.ConfRateUse, _bc_Pair_int_string](ctx, ex_3301, "groupUses", ex_3272, ex_3305, ex_3270)
+	if ex_3311 != nil {
+		return nil, bcOpFailed(ex_3311)
 	}
-	ex_3311 := make([]*string, len(ex_3287))
-	for ex_3312, ex_3310 := range ex_3287 {
-		ex_3311[ex_3312] = ex_3310.Rate_k
+	ex_3314 := make([]*string, len(ex_3290))
+	for ex_3315, ex_3313 := range ex_3290 {
+		ex_3314[ex_3315] = ex_3313.Rate_k
 	}
-	ex_3313, ex_3314 := litedbmodel_runtime.LoadedManyKeyed[models.ConfRate, models.ConfRateUse, string](ctx, ex_3307, "lastUse", ex_3287, ex_3311, ex_3285)
-	if ex_3314 != nil {
-		return nil, bcOpFailed(ex_3314)
+	ex_3316, ex_3317 := litedbmodel_runtime.LoadedManyKeyed[models.ConfRate, models.ConfRateUse, string](ctx, ex_3310, "lastUse", ex_3290, ex_3314, ex_3288)
+	if ex_3317 != nil {
+		return nil, bcOpFailed(ex_3317)
 	}
-	return ex_3313, nil
+	return ex_3316, nil
 }
 
 func RatesOfKeys(ctx context.Context, keys *[]string) ([]models.RatesOfKeysConfRate, error) {
-	var ex_3316 any
-	if keys != nil {
-		ex_3316 = (*keys)
+	var ex_3319 *[]string
+	if keys == nil {
+		ex_3319 = nil
+	} else {
+		ex_3324 := (*(keys))
+		ex_3321 := make([]string, len(ex_3324))
+		for ex_3325, ex_3320 := range ex_3324 {
+			ex_3322, ex_3323 := litedbmodel_runtime.Numeral(ctx, ex_3320)
+			if ex_3323 != nil {
+				return nil, bcOpFailed(ex_3323)
+			}
+			ex_3321[ex_3325] = ex_3322
+		}
+		ex_3326 := ex_3321
+		ex_3319 = &ex_3326
 	}
-	ex_3317, ex_3318 := litedbmodel_runtime.Query[models.RatesOfKeysConfRate](ctx, "SELECT name FROM conf_rates WHERE k IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", []any{ex_3316}, "ConfRate.find:k,g,name", " AND ", int64(72), int64(1), nil, bcRead160Fields, bcRead160)
-	if ex_3318 != nil {
-		if original, ok := ex_3318.(*bcReadFailure); ok {
+	var ex_3327 any
+	if ex_3319 != nil {
+		ex_3327 = (*ex_3319)
+	}
+	ex_3328, ex_3329 := litedbmodel_runtime.Query[models.RatesOfKeysConfRate](ctx, "SELECT name FROM conf_rates WHERE k IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", []any{ex_3327}, "ConfRate.find:k,g,name", " AND ", int64(72), int64(1), nil, bcRead160Fields, bcRead160)
+	if ex_3329 != nil {
+		if original, ok := ex_3329.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3318)
+		return nil, bcOpFailed(ex_3329)
 	}
-	return ex_3317, nil
+	return ex_3328, nil
 }
 
 func AddRates(ctx context.Context, rows []AddRatesRows) (ConfRatePkeyResult, error) {
-	_, ex_3319 := litedbmodel_runtime.Writable(ctx, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", nil)
-	if ex_3319 != nil {
-		return ConfRatePkeyResult{}, bcOpFailed(ex_3319)
+	// const records → ex_3332
+	ex_3332 := make([]F__AddRatesRecord, len(rows))
+	for ex_3335, ex_3331 := range rows {
+		ex_3333, ex_3334 := litedbmodel_runtime.Numeral(ctx, ex_3331.K)
+		if ex_3334 != nil {
+			return ConfRatePkeyResult{}, bcOpFailed(ex_3334)
+		}
+		ex_3332[ex_3335] = F__AddRatesRecord{K: ex_3333, G: ex_3331.G, Name: ex_3331.Name}
 	}
-	// const written → ex_3320
-	var ex_3321 []F__ConfRateKey
+	_, ex_3336 := litedbmodel_runtime.Writable(ctx, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", nil)
+	if ex_3336 != nil {
+		return ConfRatePkeyResult{}, bcOpFailed(ex_3336)
+	}
+	// const written → ex_3337
+	var ex_3338 []F__ConfRateKey
 	if int64(len(rows)) == int64(0) {
-		ex_3321 = []F__ConfRateKey{}
+		ex_3338 = []F__ConfRateKey{}
 	} else {
-		ex_3322 := []string{"k"}
-		ex_3323 := F__CastColumns{Bool: nil, Text: &ex_3322, Passthrough: nil}
-		ex_3324 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3323}
-		ex_3325, ex_3326 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) RETURNING k", []any{func() []any {
-			xs := rows
+		ex_3339 := []string{"k"}
+		ex_3340 := F__CastColumns{Bool: nil, Text: &ex_3339, Passthrough: nil}
+		ex_3341 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3340}
+		ex_3342, ex_3343 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) RETURNING k", []any{func() []any {
+			xs := ex_3332
 			out := make([]any, len(xs))
 			for i := range xs {
-				out[i] = bcParam_AddRatesRows(xs[i])
+				out[i] = bcParam__AddRatesRecord(xs[i])
 			}
 			return out
-		}()}, nil, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", int64(0), int64(0), &ex_3324, bcRead161Fields, bcRead161)
-		if ex_3326 != nil {
-			if original, ok := ex_3326.(*bcReadFailure); ok {
+		}()}, nil, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", int64(0), int64(0), &ex_3341, bcRead161Fields, bcRead161)
+		if ex_3343 != nil {
+			if original, ok := ex_3343.(*bcReadFailure); ok {
 				return ConfRatePkeyResult{}, original.BehaviorError
 			}
-			return ConfRatePkeyResult{}, bcOpFailed(ex_3326)
+			return ConfRatePkeyResult{}, bcOpFailed(ex_3343)
 		}
-		ex_3321 = ex_3325
+		ex_3338 = ex_3342
 	}
-	var ex_3320 []F__ConfRateKey = ex_3321
-	ex_3328 := make([][]string, len(ex_3320))
-	for ex_3329, ex_3327 := range ex_3320 {
-		ex_3328[ex_3329] = []string{ex_3327.K}
+	var ex_3337 []F__ConfRateKey = ex_3338
+	ex_3345 := make([][]string, len(ex_3337))
+	for ex_3346, ex_3344 := range ex_3337 {
+		ex_3345[ex_3346] = []string{ex_3344.K}
 	}
-	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3328}, nil
+	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3345}, nil
 }
 
 func AddRatesOnce(ctx context.Context, rows []AddRatesOnceRows) (ConfRatePkeyResult, error) {
-	_, ex_3330 := litedbmodel_runtime.Writable(ctx, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", nil)
-	if ex_3330 != nil {
-		return ConfRatePkeyResult{}, bcOpFailed(ex_3330)
+	// const records → ex_3349
+	ex_3349 := make([]F__AddRatesOnceRecord, len(rows))
+	for ex_3352, ex_3348 := range rows {
+		ex_3350, ex_3351 := litedbmodel_runtime.Numeral(ctx, ex_3348.K)
+		if ex_3351 != nil {
+			return ConfRatePkeyResult{}, bcOpFailed(ex_3351)
+		}
+		ex_3349[ex_3352] = F__AddRatesOnceRecord{K: ex_3350, G: ex_3348.G, Name: ex_3348.Name}
 	}
-	// const written → ex_3331
-	var ex_3332 []F__ConfRateKey
+	_, ex_3353 := litedbmodel_runtime.Writable(ctx, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", nil)
+	if ex_3353 != nil {
+		return ConfRatePkeyResult{}, bcOpFailed(ex_3353)
+	}
+	// const written → ex_3354
+	var ex_3355 []F__ConfRateKey
 	if int64(len(rows)) == int64(0) {
-		ex_3332 = []F__ConfRateKey{}
+		ex_3355 = []F__ConfRateKey{}
 	} else {
-		ex_3333 := []string{"k"}
-		ex_3334 := F__CastColumns{Bool: nil, Text: &ex_3333, Passthrough: nil}
-		ex_3335 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3334}
-		ex_3336, ex_3337 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) WHERE true ON CONFLICT (k) DO NOTHING RETURNING k", []any{func() []any {
-			xs := rows
+		ex_3356 := []string{"k"}
+		ex_3357 := F__CastColumns{Bool: nil, Text: &ex_3356, Passthrough: nil}
+		ex_3358 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3357}
+		ex_3359, ex_3360 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) WHERE true ON CONFLICT (k) DO NOTHING RETURNING k", []any{func() []any {
+			xs := ex_3349
 			out := make([]any, len(xs))
 			for i := range xs {
-				out[i] = bcParam_AddRatesOnceRows(xs[i])
+				out[i] = bcParam__AddRatesOnceRecord(xs[i])
 			}
 			return out
-		}()}, nil, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", int64(0), int64(0), &ex_3335, bcRead161Fields, bcRead161)
-		if ex_3337 != nil {
-			if original, ok := ex_3337.(*bcReadFailure); ok {
+		}()}, nil, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", int64(0), int64(0), &ex_3358, bcRead161Fields, bcRead161)
+		if ex_3360 != nil {
+			if original, ok := ex_3360.(*bcReadFailure); ok {
 				return ConfRatePkeyResult{}, original.BehaviorError
 			}
-			return ConfRatePkeyResult{}, bcOpFailed(ex_3337)
+			return ConfRatePkeyResult{}, bcOpFailed(ex_3360)
 		}
-		ex_3332 = ex_3336
+		ex_3355 = ex_3359
 	}
-	var ex_3331 []F__ConfRateKey = ex_3332
-	ex_3339 := make([][]string, len(ex_3331))
-	for ex_3340, ex_3338 := range ex_3331 {
-		ex_3339[ex_3340] = []string{ex_3338.K}
+	var ex_3354 []F__ConfRateKey = ex_3355
+	ex_3362 := make([][]string, len(ex_3354))
+	for ex_3363, ex_3361 := range ex_3354 {
+		ex_3362[ex_3363] = []string{ex_3361.K}
 	}
-	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3339}, nil
+	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3362}, nil
 }
 
 func RenameRates(ctx context.Context, keys []string, to string, g *int64) (ConfRatePkeyResult, error) {
-	// const written → ex_3347
-	var ex_3342 any
-	if g != nil {
-		ex_3342 = (*g)
+	// const written → ex_3375
+	ex_3366 := make([]any, len(keys))
+	for ex_3369, ex_3365 := range keys {
+		ex_3367, ex_3368 := litedbmodel_runtime.Numeral(ctx, ex_3365)
+		if ex_3368 != nil {
+			return ConfRatePkeyResult{}, bcOpFailed(ex_3368)
+		}
+		ex_3366[ex_3369] = ex_3367
 	}
-	ex_3343 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: false, Sql: "k IN (SELECT +value FROM json_each(?))", Params: []any{keys}}, F__PartItem{Skipped: (g == nil), Sql: "g = ?", Params: []any{ex_3342}}}, Tail: " RETURNING k", TailParams: []any{}, Needed: false}}
-	ex_3344 := []string{"k"}
-	ex_3345 := F__CastColumns{Bool: nil, Text: &ex_3344, Passthrough: nil}
-	ex_3346 := F__ExecOptions{Db: nil, Parts: &ex_3343, Guard: nil, Cast: &ex_3345}
-	ex_3347, ex_3348 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "UPDATE conf_rates SET name = ?", []any{to}, nil, "ConfRate.update:k,g,name;name=0", "", int64(0), int64(0), &ex_3346, bcRead161Fields, bcRead161)
-	if ex_3348 != nil {
-		if original, ok := ex_3348.(*bcReadFailure); ok {
+	var ex_3370 any
+	if g != nil {
+		ex_3370 = (*g)
+	}
+	ex_3371 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: false, Sql: "k IN (SELECT +value FROM json_each(?))", Params: []any{ex_3366}}, F__PartItem{Skipped: (g == nil), Sql: "g = ?", Params: []any{ex_3370}}}, Tail: " RETURNING k", TailParams: []any{}, Needed: false}}
+	ex_3372 := []string{"k"}
+	ex_3373 := F__CastColumns{Bool: nil, Text: &ex_3372, Passthrough: nil}
+	ex_3374 := F__ExecOptions{Db: nil, Parts: &ex_3371, Guard: nil, Cast: &ex_3373}
+	ex_3375, ex_3376 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "UPDATE conf_rates SET name = ?", []any{to}, nil, "ConfRate.update:k,g,name;name=0", "", int64(0), int64(0), &ex_3374, bcRead161Fields, bcRead161)
+	if ex_3376 != nil {
+		if original, ok := ex_3376.(*bcReadFailure); ok {
 			return ConfRatePkeyResult{}, original.BehaviorError
 		}
-		return ConfRatePkeyResult{}, bcOpFailed(ex_3348)
+		return ConfRatePkeyResult{}, bcOpFailed(ex_3376)
 	}
-	ex_3350 := make([][]string, len(ex_3347))
-	for ex_3351, ex_3349 := range ex_3347 {
-		ex_3350[ex_3351] = []string{ex_3349.K}
+	ex_3378 := make([][]string, len(ex_3375))
+	for ex_3379, ex_3377 := range ex_3375 {
+		ex_3378[ex_3379] = []string{ex_3377.K}
 	}
-	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3350}, nil
+	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3378}, nil
 }
 
 func RemoveRates(ctx context.Context, keys []string, g *int64) (ConfRatePkeyResult, error) {
-	// const written → ex_3358
-	var ex_3353 any
-	if g != nil {
-		ex_3353 = (*g)
+	// const written → ex_3391
+	ex_3382 := make([]any, len(keys))
+	for ex_3385, ex_3381 := range keys {
+		ex_3383, ex_3384 := litedbmodel_runtime.Numeral(ctx, ex_3381)
+		if ex_3384 != nil {
+			return ConfRatePkeyResult{}, bcOpFailed(ex_3384)
+		}
+		ex_3382[ex_3385] = ex_3383
 	}
-	ex_3354 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: false, Sql: "k IN (SELECT +value FROM json_each(?))", Params: []any{keys}}, F__PartItem{Skipped: (g == nil), Sql: "g = ?", Params: []any{ex_3353}}}, Tail: " RETURNING k", TailParams: []any{}, Needed: false}}
-	ex_3355 := []string{"k"}
-	ex_3356 := F__CastColumns{Bool: nil, Text: &ex_3355, Passthrough: nil}
-	ex_3357 := F__ExecOptions{Db: nil, Parts: &ex_3354, Guard: nil, Cast: &ex_3356}
-	ex_3358, ex_3359 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "DELETE FROM conf_rates", []any{}, nil, "ConfRate.delete:k,g,name", "", int64(0), int64(0), &ex_3357, bcRead161Fields, bcRead161)
-	if ex_3359 != nil {
-		if original, ok := ex_3359.(*bcReadFailure); ok {
+	var ex_3386 any
+	if g != nil {
+		ex_3386 = (*g)
+	}
+	ex_3387 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: false, Sql: "k IN (SELECT +value FROM json_each(?))", Params: []any{ex_3382}}, F__PartItem{Skipped: (g == nil), Sql: "g = ?", Params: []any{ex_3386}}}, Tail: " RETURNING k", TailParams: []any{}, Needed: false}}
+	ex_3388 := []string{"k"}
+	ex_3389 := F__CastColumns{Bool: nil, Text: &ex_3388, Passthrough: nil}
+	ex_3390 := F__ExecOptions{Db: nil, Parts: &ex_3387, Guard: nil, Cast: &ex_3389}
+	ex_3391, ex_3392 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "DELETE FROM conf_rates", []any{}, nil, "ConfRate.delete:k,g,name", "", int64(0), int64(0), &ex_3390, bcRead161Fields, bcRead161)
+	if ex_3392 != nil {
+		if original, ok := ex_3392.(*bcReadFailure); ok {
 			return ConfRatePkeyResult{}, original.BehaviorError
 		}
-		return ConfRatePkeyResult{}, bcOpFailed(ex_3359)
+		return ConfRatePkeyResult{}, bcOpFailed(ex_3392)
 	}
-	ex_3361 := make([][]string, len(ex_3358))
-	for ex_3362, ex_3360 := range ex_3358 {
-		ex_3361[ex_3362] = []string{ex_3360.K}
+	ex_3394 := make([][]string, len(ex_3391))
+	for ex_3395, ex_3393 := range ex_3391 {
+		ex_3394[ex_3395] = []string{ex_3393.K}
 	}
-	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3361}, nil
+	return ConfRatePkeyResult{Key: []string{"k"}, Values: ex_3394}, nil
 }
 
 func SumsOf(ctx context.Context, ids []string) ([]models.SumsOfConfSum, error) {
-	ex_3364, ex_3365 := litedbmodel_runtime.Query[models.SumsOfConfSum](ctx, "SELECT name FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", []any{ids}, "ConfSum.find:id,name", " AND ", int64(72), int64(1), nil, bcRead162Fields, bcRead162)
-	if ex_3365 != nil {
-		if original, ok := ex_3365.(*bcReadFailure); ok {
+	ex_3398 := make([]any, len(ids))
+	for ex_3401, ex_3397 := range ids {
+		ex_3399, ex_3400 := litedbmodel_runtime.Numeral(ctx, ex_3397)
+		if ex_3400 != nil {
+			return nil, bcOpFailed(ex_3400)
+		}
+		ex_3398[ex_3401] = ex_3399
+	}
+	ex_3402, ex_3403 := litedbmodel_runtime.Query[models.SumsOfConfSum](ctx, "SELECT name FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", []any{ex_3398}, "ConfSum.find:id,name", " AND ", int64(72), int64(1), nil, bcRead162Fields, bcRead162)
+	if ex_3403 != nil {
+		if original, ok := ex_3403.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3365)
+		return nil, bcOpFailed(ex_3403)
 	}
-	return ex_3364, nil
+	return ex_3402, nil
 }
 
 func SumsNotOf(ctx context.Context, ids []string) ([]models.SumsNotOfConfSum, error) {
-	ex_3367, ex_3368 := litedbmodel_runtime.Query[models.SumsNotOfConfSum](ctx, "SELECT name FROM conf_sums WHERE (conf_sums.id NOT IN (SELECT +value FROM json_each(?)) AND ?) ORDER BY name ASC", []any{ids, (int64(len(ids)) > int64(0))}, "ConfSum.find:id,name", " AND ", int64(94), int64(2), nil, bcRead163Fields, bcRead163)
-	if ex_3368 != nil {
-		if original, ok := ex_3368.(*bcReadFailure); ok {
+	ex_3406 := make([]any, len(ids))
+	for ex_3409, ex_3405 := range ids {
+		ex_3407, ex_3408 := litedbmodel_runtime.Numeral(ctx, ex_3405)
+		if ex_3408 != nil {
+			return nil, bcOpFailed(ex_3408)
+		}
+		ex_3406[ex_3409] = ex_3407
+	}
+	ex_3410, ex_3411 := litedbmodel_runtime.Query[models.SumsNotOfConfSum](ctx, "SELECT name FROM conf_sums WHERE (conf_sums.id NOT IN (SELECT +value FROM json_each(?)) AND ?) ORDER BY name ASC", []any{ex_3406, (int64(len(ids)) > int64(0))}, "ConfSum.find:id,name", " AND ", int64(94), int64(2), nil, bcRead163Fields, bcRead163)
+	if ex_3411 != nil {
+		if original, ok := ex_3411.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3368)
+		return nil, bcOpFailed(ex_3411)
 	}
-	return ex_3367, nil
+	return ex_3410, nil
 }
 
 func RenameSums(ctx context.Context, rows []RenameSumsRows) (*struct{}, error) {
-	_, ex_3369 := litedbmodel_runtime.Writable(ctx, "ConfSum.updateMany:id,name;id!@,name=@", nil)
-	if ex_3369 != nil {
-		return nil, bcOpFailed(ex_3369)
+	// const records → ex_3414
+	ex_3414 := make([]F__RenameSumsRecord, len(rows))
+	for ex_3417, ex_3413 := range rows {
+		ex_3415, ex_3416 := litedbmodel_runtime.Numeral(ctx, ex_3413.Id)
+		if ex_3416 != nil {
+			return nil, bcOpFailed(ex_3416)
+		}
+		ex_3414[ex_3417] = F__RenameSumsRecord{Id: ex_3415, Name: ex_3413.Name}
+	}
+	_, ex_3418 := litedbmodel_runtime.Writable(ctx, "ConfSum.updateMany:id,name;id!@,name=@", nil)
+	if ex_3418 != nil {
+		return nil, bcOpFailed(ex_3418)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_3370 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_sums SET name = v.name FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.name') AS name FROM json_each(?)) AS v WHERE conf_sums.id = v.id", []any{func() []any {
-			xs := rows
+		_, ex_3419 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_sums SET name = v.name FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.name') AS name FROM json_each(?)) AS v WHERE conf_sums.id = v.id", []any{func() []any {
+			xs := ex_3414
 			out := make([]any, len(xs))
 			for i := range xs {
-				out[i] = bcParam_RenameSumsRows(xs[i])
+				out[i] = bcParam__RenameSumsRecord(xs[i])
 			}
 			return out
 		}()}, "ConfSum.updateMany:id,name;id!@,name=@", " AND ", int64(170), int64(1), nil)
-		if ex_3370 != nil {
-			return nil, bcOpFailed(ex_3370)
+		if ex_3419 != nil {
+			return nil, bcOpFailed(ex_3419)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func RemoveSums(ctx context.Context, ids []string) (*struct{}, error) {
-	_, ex_3371 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?))", []any{ids}, "ConfSum.delete:id,name", " AND ", int64(67), int64(1), nil)
-	if ex_3371 != nil {
-		return nil, bcOpFailed(ex_3371)
+	ex_3421 := make([]any, len(ids))
+	for ex_3424, ex_3420 := range ids {
+		ex_3422, ex_3423 := litedbmodel_runtime.Numeral(ctx, ex_3420)
+		if ex_3423 != nil {
+			return nil, bcOpFailed(ex_3423)
+		}
+		ex_3421[ex_3424] = ex_3422
+	}
+	_, ex_3425 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?))", []any{ex_3421}, "ConfSum.delete:id,name", " AND ", int64(67), int64(1), nil)
+	if ex_3425 != nil {
+		return nil, bcOpFailed(ex_3425)
 	}
 	return (*struct{})(nil), nil
 }
 
 func LotsOfCodes(ctx context.Context, codes []string) ([]models.ConfLot, error) {
-	ex_3373, ex_3374 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.code IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{codes}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(159), int64(1), nil, bcRead164Fields, bcRead164)
-	if ex_3374 != nil {
-		if original, ok := ex_3374.(*bcReadFailure); ok {
+	ex_3427, ex_3428 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.code IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{codes}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(159), int64(1), nil, bcRead164Fields, bcRead164)
+	if ex_3428 != nil {
+		if original, ok := ex_3428.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3374)
+		return nil, bcOpFailed(ex_3428)
 	}
-	return ex_3373, nil
+	return ex_3427, nil
 }
 
 func LotsNotOfDays(ctx context.Context, days []string) ([]models.ConfLot, error) {
-	ex_3376, ex_3377 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE conf_lots.id NOT IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.due IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{days}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(162), int64(1), nil, bcRead164Fields, bcRead164)
-	if ex_3377 != nil {
-		if original, ok := ex_3377.(*bcReadFailure); ok {
+	ex_3430, ex_3431 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE conf_lots.id NOT IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.due IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{days}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(162), int64(1), nil, bcRead164Fields, bcRead164)
+	if ex_3431 != nil {
+		if original, ok := ex_3431.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3377)
+		return nil, bcOpFailed(ex_3431)
 	}
-	return ex_3376, nil
+	return ex_3430, nil
 }
 
 func LotsOfTimes(ctx context.Context, times []string) ([]models.ConfLot, error) {
-	ex_3379, ex_3380 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.at IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{times}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(169), int64(1), nil, bcRead164Fields, bcRead164)
-	if ex_3380 != nil {
-		if original, ok := ex_3380.(*bcReadFailure); ok {
+	ex_3433, ex_3434 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.at IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{times}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(169), int64(1), nil, bcRead164Fields, bcRead164)
+	if ex_3434 != nil {
+		if original, ok := ex_3434.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3380)
+		return nil, bcOpFailed(ex_3434)
 	}
-	return ex_3379, nil
+	return ex_3433, nil
 }
 
 func LotsNotOfFlags(ctx context.Context, flags []bool) ([]models.ConfLot, error) {
-	ex_3382, ex_3383 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE NOT EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.flag IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{flags}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(175), int64(1), nil, bcRead164Fields, bcRead164)
-	if ex_3383 != nil {
-		if original, ok := ex_3383.(*bcReadFailure); ok {
+	ex_3436, ex_3437 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots WHERE NOT EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.flag IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", []any{flags}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(175), int64(1), nil, bcRead164Fields, bcRead164)
+	if ex_3437 != nil {
+		if original, ok := ex_3437.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3383)
+		return nil, bcOpFailed(ex_3437)
 	}
-	return ex_3382, nil
+	return ex_3436, nil
 }
 
 func LotsOfAny(ctx context.Context, codes *[]string, days *[]string, times *[]string) ([]models.ConfLot, error) {
-	var ex_3385 any
+	var ex_3439 any
 	if codes != nil {
-		ex_3385 = (*codes)
+		ex_3439 = (*codes)
 	}
-	var ex_3386 any
+	var ex_3440 any
 	if days != nil {
-		ex_3386 = (*days)
+		ex_3440 = (*days)
 	}
-	var ex_3387 any
+	var ex_3441 any
 	if times != nil {
-		ex_3387 = (*times)
+		ex_3441 = (*times)
 	}
-	ex_3388 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: false, Sql: "conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE 1 = 1", Params: []any{}}, F__PartItem{Skipped: (codes == nil), Sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))", Params: []any{ex_3385}}, F__PartItem{Skipped: (days == nil), Sql: "conf_lot_notes.due IN (SELECT +value FROM json_each(?))", Params: []any{ex_3386}}, F__PartItem{Skipped: (times == nil), Sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))", Params: []any{ex_3387}}, F__PartItem{Skipped: false, Sql: "1 = 1)", Params: []any{}}}, Tail: " ORDER BY id ASC", TailParams: []any{}, Needed: false}}
-	ex_3389 := F__ExecOptions{Db: nil, Parts: &ex_3388, Guard: nil, Cast: nil}
-	ex_3390, ex_3391 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3389, bcRead164Fields, bcRead164)
-	if ex_3391 != nil {
-		if original, ok := ex_3391.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3391)
-	}
-	return ex_3390, nil
-}
-
-func LotsJoinedByCodes(ctx context.Context, codes []string) ([]models.ConfLot, error) {
-	ex_3393 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (!(int64(len(codes)) == int64(0))), Sql: "1 = 0", Params: []any{}}, F__PartItem{Skipped: (int64(len(codes)) == int64(0)), Sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))", Params: []any{codes}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
-	ex_3394 := F__ExecOptions{Db: nil, Parts: &ex_3393, Guard: nil, Cast: nil}
-	ex_3395, ex_3396 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3394, bcRead164Fields, bcRead164)
-	if ex_3396 != nil {
-		if original, ok := ex_3396.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3396)
-	}
-	return ex_3395, nil
-}
-
-func LotsJoinedByTimes(ctx context.Context, at string, times []string) ([]models.ConfLot, error) {
-	_, ex_3397 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_lot_notes (at, code, due, flag, id, lot_id) VALUES (?, ?, ?, ?, ?, ?)", []any{at, "late", "2027-01-10", true, int64(3), int64(3)}, "ConfLotNote.create:id,lot_id,code,due,at,flag;at=0,code=1,due=2,flag=3,id=4,lot_id=5", "", int64(0), int64(0), nil)
-	if ex_3397 != nil {
-		return nil, bcOpFailed(ex_3397)
-	}
-	ex_3399 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (!(int64(len(times)) == int64(0))), Sql: "1 = 0", Params: []any{}}, F__PartItem{Skipped: (int64(len(times)) == int64(0)), Sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))", Params: []any{times}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
-	ex_3400 := F__ExecOptions{Db: nil, Parts: &ex_3399, Guard: nil, Cast: nil}
-	ex_3401, ex_3402 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3400, bcRead164Fields, bcRead164)
-	if ex_3402 != nil {
-		if original, ok := ex_3402.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3402)
-	}
-	return ex_3401, nil
-}
-
-func LotsJoinedNotByTimes(ctx context.Context, at string, times []string) ([]models.ConfLot, error) {
-	_, ex_3403 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_lot_notes (at, code, due, flag, id, lot_id) VALUES (?, ?, ?, ?, ?, ?)", []any{at, "late", "2027-01-10", true, int64(3), int64(3)}, "ConfLotNote.create:id,lot_id,code,due,at,flag;at=0,code=1,due=2,flag=3,id=4,lot_id=5", "", int64(0), int64(0), nil)
-	if ex_3403 != nil {
-		return nil, bcOpFailed(ex_3403)
-	}
-	ex_3405 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (!(int64(len(times)) == int64(0))), Sql: "conf_lot_notes.at NOT IN (NULL)", Params: []any{}}, F__PartItem{Skipped: (int64(len(times)) == int64(0)), Sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)", Params: []any{times, (int64(len(times)) > int64(0))}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
-	ex_3406 := F__ExecOptions{Db: nil, Parts: &ex_3405, Guard: nil, Cast: nil}
-	ex_3407, ex_3408 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3406, bcRead164Fields, bcRead164)
-	if ex_3408 != nil {
-		if original, ok := ex_3408.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3408)
-	}
-	return ex_3407, nil
-}
-
-func LotsJoinedButOf(ctx context.Context, codes *[]string, times *[]string) ([]models.ConfLot, error) {
-	var ex_3410 any
-	if codes != nil {
-		ex_3410 = (*codes)
-	}
-	var ex_3411 bool
-	if codes == nil {
-		ex_3411 = false
-	} else {
-		ex_3411 = (int64(len((*(codes)))) > int64(0))
-	}
-	var ex_3412 any
-	if times != nil {
-		ex_3412 = (*times)
-	}
-	var ex_3413 bool
-	if times == nil {
-		ex_3413 = false
-	} else {
-		ex_3413 = (int64(len((*(times)))) > int64(0))
-	}
-	ex_3414 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (codes == nil), Sql: "(conf_lot_notes.code NOT IN (SELECT +value FROM json_each(?)) AND ?)", Params: []any{ex_3410, ex_3411}}, F__PartItem{Skipped: (times == nil), Sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)", Params: []any{ex_3412, ex_3413}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
-	ex_3415 := F__ExecOptions{Db: nil, Parts: &ex_3414, Guard: nil, Cast: nil}
-	ex_3416, ex_3417 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3415, bcRead164Fields, bcRead164)
-	if ex_3417 != nil {
-		if original, ok := ex_3417.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3417)
-	}
-	return ex_3416, nil
-}
-
-func LotNotesEither(ctx context.Context, codes []string, times []string, id int64) ([]models.LotNotesEitherConfLotNote, error) {
-	ex_3419, ex_3420 := litedbmodel_runtime.Query[models.LotNotesEitherConfLotNote](ctx, "SELECT id FROM conf_lot_notes WHERE ((code IN (SELECT +value FROM json_each(?))) OR (at IN (SELECT +value FROM json_each(?))) OR (id = ?)) ORDER BY id ASC", []any{codes, times, id}, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", int64(138), int64(3), nil, bcRead165Fields, bcRead165)
-	if ex_3420 != nil {
-		if original, ok := ex_3420.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3420)
-	}
-	return ex_3419, nil
-}
-
-func LotNotesEitherNot(ctx context.Context, codes []string, id int64) ([]models.LotNotesEitherNotConfLotNote, error) {
-	ex_3422, ex_3423 := litedbmodel_runtime.Query[models.LotNotesEitherNotConfLotNote](ctx, "SELECT id FROM conf_lot_notes WHERE (((code NOT IN (SELECT +value FROM json_each(?)) AND ?)) OR (id = ?)) ORDER BY id ASC", []any{codes, (int64(len(codes)) > int64(0)), id}, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", int64(105), int64(3), nil, bcRead166Fields, bcRead166)
-	if ex_3423 != nil {
-		if original, ok := ex_3423.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3423)
-	}
-	return ex_3422, nil
-}
-
-func RemoveLotNotesEither(ctx context.Context, codes []string, id int64) (*struct{}, error) {
-	_, ex_3424 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_lot_notes WHERE ((code IN (SELECT +value FROM json_each(?))) OR (id = ?))", []any{codes, id}, "ConfLotNote.delete:id,lot_id,code,due,at,flag", " AND ", int64(90), int64(2), nil)
-	if ex_3424 != nil {
-		return nil, bcOpFailed(ex_3424)
-	}
-	return (*struct{})(nil), nil
-}
-
-func LotsKeyedByCode(ctx context.Context, first int64, second int64, code string) ([]models.ConfLot, error) {
-	// const keys → ex_3425
-	var ex_3425 []_bc_Pair_int_string = []_bc_Pair_int_string{_bc_Pair_int_string{A: first, B: code}, _bc_Pair_int_string{A: second, B: code}}
-	ex_3427, ex_3428 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3425)
-	if ex_3428 != nil {
-		return nil, bcOpFailed(ex_3428)
-	}
-	ex_3429, ex_3430 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lots.id, conf_lot_notes.code) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", []any{ex_3427}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(228), int64(1), nil, bcRead164Fields, bcRead164)
-	if ex_3430 != nil {
-		if original, ok := ex_3430.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3430)
-	}
-	return ex_3429, nil
-}
-
-func LotsKeyedByDay(ctx context.Context, first int64, second int64, day string) ([]models.ConfLot, error) {
-	// const keys → ex_3431
-	var ex_3431 []_bc_Pair_int_string = []_bc_Pair_int_string{_bc_Pair_int_string{A: first, B: day}, _bc_Pair_int_string{A: second, B: day}}
-	ex_3433, ex_3434 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3431)
-	if ex_3434 != nil {
-		return nil, bcOpFailed(ex_3434)
-	}
-	ex_3435, ex_3436 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lot_notes.lot_id, conf_lot_notes.due) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", []any{ex_3433}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(236), int64(1), nil, bcRead164Fields, bcRead164)
-	if ex_3436 != nil {
-		if original, ok := ex_3436.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3436)
-	}
-	return ex_3435, nil
-}
-
-func RecodeLots(ctx context.Context, codes []string, to int64) (*struct{}, error) {
-	_, ex_3437 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_lots SET code = ? WHERE conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.code IN (SELECT +value FROM json_each(?)))", []any{to, codes}, "ConfLot.update:id,code,due,at,flag;code=0", " AND ", int64(165), int64(2), nil)
-	if ex_3437 != nil {
-		return nil, bcOpFailed(ex_3437)
-	}
-	return (*struct{})(nil), nil
-}
-
-func RemoveLotsNotOfDays(ctx context.Context, days []string) (*struct{}, error) {
-	_, ex_3438 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_lots WHERE conf_lots.id NOT IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.due IN (SELECT +value FROM json_each(?)))", []any{days}, "ConfLot.delete:id,code,due,at,flag", " AND ", int64(160), int64(1), nil)
-	if ex_3438 != nil {
-		return nil, bcOpFailed(ex_3438)
-	}
-	return (*struct{})(nil), nil
-}
-
-func RemoveLotsOfTimes(ctx context.Context, times []string) (*struct{}, error) {
-	_, ex_3439 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_lots WHERE EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.at IN (SELECT +value FROM json_each(?)))", []any{times}, "ConfLot.delete:id,code,due,at,flag", " AND ", int64(167), int64(1), nil)
-	if ex_3439 != nil {
-		return nil, bcOpFailed(ex_3439)
-	}
-	return (*struct{})(nil), nil
-}
-
-func LabelsOfNumber(ctx context.Context, n int64) ([]models.ConfLabel, error) {
-	ex_3441, ex_3442 := litedbmodel_runtime.Query[models.ConfLabel](ctx, "SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", []any{n}, "ConfLabel.find:id,kind,label", " AND ", int64(41), int64(1), nil, bcRead167Fields, bcRead167)
-	if ex_3442 != nil {
-		if original, ok := ex_3442.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3442)
-	}
-	return ex_3441, nil
-}
-
-func LabelsOfNumbers(ctx context.Context, ns []int64) ([]models.ConfLabel, error) {
-	ex_3444, ex_3445 := litedbmodel_runtime.Query[models.ConfLabel](ctx, "SELECT * FROM conf_labels WHERE label IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{ns}, "ConfLabel.find:id,kind,label", " AND ", int64(74), int64(1), nil, bcRead167Fields, bcRead167)
+	ex_3442 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: false, Sql: "conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE 1 = 1", Params: []any{}}, F__PartItem{Skipped: (codes == nil), Sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))", Params: []any{ex_3439}}, F__PartItem{Skipped: (days == nil), Sql: "conf_lot_notes.due IN (SELECT +value FROM json_each(?))", Params: []any{ex_3440}}, F__PartItem{Skipped: (times == nil), Sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))", Params: []any{ex_3441}}, F__PartItem{Skipped: false, Sql: "1 = 1)", Params: []any{}}}, Tail: " ORDER BY id ASC", TailParams: []any{}, Needed: false}}
+	ex_3443 := F__ExecOptions{Db: nil, Parts: &ex_3442, Guard: nil, Cast: nil}
+	ex_3444, ex_3445 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT * FROM conf_lots", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3443, bcRead164Fields, bcRead164)
 	if ex_3445 != nil {
 		if original, ok := ex_3445.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -17814,127 +17687,124 @@ func LabelsOfNumbers(ctx context.Context, ns []int64) ([]models.ConfLabel, error
 	return ex_3444, nil
 }
 
-func LabelsOfFraction(ctx context.Context, n float64) ([]models.LabelsOfFractionConfLabel, error) {
-	ex_3447, ex_3448 := litedbmodel_runtime.Query[models.LabelsOfFractionConfLabel](ctx, "SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC", []any{n}, "ConfLabel.find:id,kind,label", " AND ", int64(44), int64(1), nil, bcRead168Fields, bcRead168)
-	if ex_3448 != nil {
-		if original, ok := ex_3448.(*bcReadFailure); ok {
+func LotsJoinedByCodes(ctx context.Context, codes []string) ([]models.ConfLot, error) {
+	ex_3447 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (!(int64(len(codes)) == int64(0))), Sql: "1 = 0", Params: []any{}}, F__PartItem{Skipped: (int64(len(codes)) == int64(0)), Sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))", Params: []any{codes}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
+	ex_3448 := F__ExecOptions{Db: nil, Parts: &ex_3447, Guard: nil, Cast: nil}
+	ex_3449, ex_3450 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3448, bcRead164Fields, bcRead164)
+	if ex_3450 != nil {
+		if original, ok := ex_3450.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3448)
+		return nil, bcOpFailed(ex_3450)
 	}
-	return ex_3447, nil
+	return ex_3449, nil
 }
 
-func LabelsKeyed(ctx context.Context, first int64, second int64, n int64) ([]models.ConfLabel, error) {
-	// const keys → ex_3449
-	var ex_3449 []_bc_Pair_int_int = []_bc_Pair_int_int{_bc_Pair_int_int{A: first, B: n}, _bc_Pair_int_int{A: second, B: n}}
-	ex_3451, ex_3452 := litedbmodel_runtime.Tuples[int64, int64](ctx, ex_3449)
-	if ex_3452 != nil {
-		return nil, bcOpFailed(ex_3452)
+func LotsJoinedByTimes(ctx context.Context, at string, times []string) ([]models.ConfLot, error) {
+	_, ex_3451 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_lot_notes (at, code, due, flag, id, lot_id) VALUES (?, ?, ?, ?, ?, ?)", []any{at, "late", "2027-01-10", true, int64(3), int64(3)}, "ConfLotNote.create:id,lot_id,code,due,at,flag;at=0,code=1,due=2,flag=3,id=4,lot_id=5", "", int64(0), int64(0), nil)
+	if ex_3451 != nil {
+		return nil, bcOpFailed(ex_3451)
 	}
-	ex_3453, ex_3454 := litedbmodel_runtime.Query[models.ConfLabel](ctx, "SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3451}, "ConfLabel.find:id,kind,label", " AND ", int64(154), int64(1), nil, bcRead167Fields, bcRead167)
-	if ex_3454 != nil {
-		if original, ok := ex_3454.(*bcReadFailure); ok {
+	ex_3453 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (!(int64(len(times)) == int64(0))), Sql: "1 = 0", Params: []any{}}, F__PartItem{Skipped: (int64(len(times)) == int64(0)), Sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))", Params: []any{times}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
+	ex_3454 := F__ExecOptions{Db: nil, Parts: &ex_3453, Guard: nil, Cast: nil}
+	ex_3455, ex_3456 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3454, bcRead164Fields, bcRead164)
+	if ex_3456 != nil {
+		if original, ok := ex_3456.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3454)
+		return nil, bcOpFailed(ex_3456)
 	}
-	return ex_3453, nil
+	return ex_3455, nil
 }
 
-func LabelsCast(ctx context.Context, n int64) ([]models.ConfLabel, error) {
-	ex_3456, ex_3457 := litedbmodel_runtime.Query[models.ConfLabel](ctx, "SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", []any{n}, "ConfLabel.find:id,kind,label", " AND ", int64(41), int64(1), nil, bcRead167Fields, bcRead167)
+func LotsJoinedNotByTimes(ctx context.Context, at string, times []string) ([]models.ConfLot, error) {
+	_, ex_3457 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO conf_lot_notes (at, code, due, flag, id, lot_id) VALUES (?, ?, ?, ?, ?, ?)", []any{at, "late", "2027-01-10", true, int64(3), int64(3)}, "ConfLotNote.create:id,lot_id,code,due,at,flag;at=0,code=1,due=2,flag=3,id=4,lot_id=5", "", int64(0), int64(0), nil)
 	if ex_3457 != nil {
-		if original, ok := ex_3457.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
 		return nil, bcOpFailed(ex_3457)
 	}
-	return ex_3456, nil
-}
-
-func LabelsOfFlag(ctx context.Context, flag bool) ([]models.LabelsOfFlagConfLabel, error) {
-	ex_3459, ex_3460 := litedbmodel_runtime.Query[models.LabelsOfFlagConfLabel](ctx, "SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC", []any{flag}, "ConfLabel.find:id,kind,label", " AND ", int64(44), int64(1), nil, bcRead169Fields, bcRead169)
-	if ex_3460 != nil {
-		if original, ok := ex_3460.(*bcReadFailure); ok {
+	ex_3459 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (!(int64(len(times)) == int64(0))), Sql: "conf_lot_notes.at NOT IN (NULL)", Params: []any{}}, F__PartItem{Skipped: (int64(len(times)) == int64(0)), Sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)", Params: []any{times, (int64(len(times)) > int64(0))}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
+	ex_3460 := F__ExecOptions{Db: nil, Parts: &ex_3459, Guard: nil, Cast: nil}
+	ex_3461, ex_3462 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3460, bcRead164Fields, bcRead164)
+	if ex_3462 != nil {
+		if original, ok := ex_3462.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3460)
+		return nil, bcOpFailed(ex_3462)
 	}
-	return ex_3459, nil
+	return ex_3461, nil
 }
 
-func F__confPostTags(ctx context.Context, keys []int64) ([]models.ConfTag, error) {
-	ex_3462, ex_3463 := litedbmodel_runtime.Query[models.ConfTag](ctx, "SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead30Fields, bcRead30)
-	if ex_3463 != nil {
-		if original, ok := ex_3463.(*bcReadFailure); ok {
+func LotsJoinedButOf(ctx context.Context, codes *[]string, times *[]string) ([]models.ConfLot, error) {
+	var ex_3464 any
+	if codes != nil {
+		ex_3464 = (*codes)
+	}
+	var ex_3465 bool
+	if codes == nil {
+		ex_3465 = false
+	} else {
+		ex_3465 = (int64(len((*(codes)))) > int64(0))
+	}
+	var ex_3466 any
+	if times != nil {
+		ex_3466 = (*times)
+	}
+	var ex_3467 bool
+	if times == nil {
+		ex_3467 = false
+	} else {
+		ex_3467 = (int64(len((*(times)))) > int64(0))
+	}
+	ex_3468 := []F__StatementPart{F__StatementPart{Lead: " WHERE ", Join: " AND ", Items: []F__PartItem{F__PartItem{Skipped: (codes == nil), Sql: "(conf_lot_notes.code NOT IN (SELECT +value FROM json_each(?)) AND ?)", Params: []any{ex_3464, ex_3465}}, F__PartItem{Skipped: (times == nil), Sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)", Params: []any{ex_3466, ex_3467}}}, Tail: " ORDER BY conf_lots.id", TailParams: []any{}, Needed: false}}
+	ex_3469 := F__ExecOptions{Db: nil, Parts: &ex_3468, Guard: nil, Cast: nil}
+	ex_3470, ex_3471 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", []any{}, "ConfLot.find:id,code,due,at,flag", "", int64(0), int64(0), &ex_3469, bcRead164Fields, bcRead164)
+	if ex_3471 != nil {
+		if original, ok := ex_3471.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3463)
+		return nil, bcOpFailed(ex_3471)
 	}
-	return ex_3462, nil
+	return ex_3470, nil
 }
 
-func F__confPostAuthor(ctx context.Context, keys []int64) ([]models.ConfUser, error) {
-	ex_3465, ex_3466 := litedbmodel_runtime.QueryRows[models.ConfUser](ctx, "SELECT * FROM conf_users WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead26Fields, bcRead26)
-	if ex_3466 != nil {
-		if original, ok := ex_3466.(*bcReadFailure); ok {
+func LotNotesEither(ctx context.Context, codes []string, times []string, id int64) ([]models.LotNotesEitherConfLotNote, error) {
+	ex_3473, ex_3474 := litedbmodel_runtime.Query[models.LotNotesEitherConfLotNote](ctx, "SELECT id FROM conf_lot_notes WHERE ((code IN (SELECT +value FROM json_each(?))) OR (at IN (SELECT +value FROM json_each(?))) OR (id = ?)) ORDER BY id ASC", []any{codes, times, id}, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", int64(138), int64(3), nil, bcRead165Fields, bcRead165)
+	if ex_3474 != nil {
+		if original, ok := ex_3474.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3466)
+		return nil, bcOpFailed(ex_3474)
 	}
-	return ex_3465, nil
+	return ex_3473, nil
 }
 
-func F__confUserPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3468, ex_3469 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_3469 != nil {
-		if original, ok := ex_3469.(*bcReadFailure); ok {
+func LotNotesEitherNot(ctx context.Context, codes []string, id int64) ([]models.LotNotesEitherNotConfLotNote, error) {
+	ex_3476, ex_3477 := litedbmodel_runtime.Query[models.LotNotesEitherNotConfLotNote](ctx, "SELECT id FROM conf_lot_notes WHERE (((code NOT IN (SELECT +value FROM json_each(?)) AND ?)) OR (id = ?)) ORDER BY id ASC", []any{codes, (int64(len(codes)) > int64(0)), id}, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", int64(105), int64(3), nil, bcRead166Fields, bcRead166)
+	if ex_3477 != nil {
+		if original, ok := ex_3477.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3469)
+		return nil, bcOpFailed(ex_3477)
 	}
-	return ex_3468, nil
+	return ex_3476, nil
 }
 
-func F__confUserCappedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3471 := "ConfUserModel"
-	ex_3472 := F__CapGuard{Limit: int64(2), Model: &ex_3471, Relation: "cappedPosts"}
-	ex_3473 := F__ExecOptions{Db: nil, Parts: nil, Guard: &ex_3472, Cast: nil}
-	ex_3474, ex_3475 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 3", []any{keys}, "", "", int64(0), int64(0), &ex_3473, bcRead0Fields, bcRead0)
-	if ex_3475 != nil {
-		if original, ok := ex_3475.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3475)
-	}
-	return ex_3474, nil
-}
-
-func F__confUserUncappedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3477, ex_3478 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
+func RemoveLotNotesEither(ctx context.Context, codes []string, id int64) (*struct{}, error) {
+	_, ex_3478 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_lot_notes WHERE ((code IN (SELECT +value FROM json_each(?))) OR (id = ?))", []any{codes, id}, "ConfLotNote.delete:id,lot_id,code,due,at,flag", " AND ", int64(90), int64(2), nil)
 	if ex_3478 != nil {
-		if original, ok := ex_3478.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
 		return nil, bcOpFailed(ex_3478)
 	}
-	return ex_3477, nil
+	return (*struct{})(nil), nil
 }
 
-func F__confUserTopPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3480, ex_3481 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_3481 != nil {
-		if original, ok := ex_3481.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3481)
+func LotsKeyedByCode(ctx context.Context, first int64, second int64, code string) ([]models.ConfLot, error) {
+	// const keys → ex_3479
+	var ex_3479 []_bc_Pair_int_string = []_bc_Pair_int_string{_bc_Pair_int_string{A: first, B: code}, _bc_Pair_int_string{A: second, B: code}}
+	ex_3481, ex_3482 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3479)
+	if ex_3482 != nil {
+		return nil, bcOpFailed(ex_3482)
 	}
-	return ex_3480, nil
-}
-
-func F__confUserLivePosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3483, ex_3484 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND status = ? ORDER BY id ASC", []any{keys, "live"}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
+	ex_3483, ex_3484 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lots.id, conf_lot_notes.code) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", []any{ex_3481}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(228), int64(1), nil, bcRead164Fields, bcRead164)
 	if ex_3484 != nil {
 		if original, ok := ex_3484.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -17944,19 +17814,14 @@ func F__confUserLivePosts(ctx context.Context, keys []int64) ([]models.ConfPost,
 	return ex_3483, nil
 }
 
-func F__confUserNotes(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
-	ex_3486, ex_3487 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-	if ex_3487 != nil {
-		if original, ok := ex_3487.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3487)
+func LotsKeyedByDay(ctx context.Context, first int64, second int64, day string) ([]models.ConfLot, error) {
+	// const keys → ex_3485
+	var ex_3485 []_bc_Pair_int_string = []_bc_Pair_int_string{_bc_Pair_int_string{A: first, B: day}, _bc_Pair_int_string{A: second, B: day}}
+	ex_3487, ex_3488 := litedbmodel_runtime.Tuples[int64, string](ctx, ex_3485)
+	if ex_3488 != nil {
+		return nil, bcOpFailed(ex_3488)
 	}
-	return ex_3486, nil
-}
-
-func F__confUserLatestNote(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
-	ex_3489, ex_3490 := litedbmodel_runtime.Query[models.ConfNote](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _lm_rn FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+	ex_3489, ex_3490 := litedbmodel_runtime.Query[models.ConfLot](ctx, "SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lot_notes.lot_id, conf_lot_notes.due) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", []any{ex_3487}, "ConfLot.find:id,code,due,at,flag", " AND ", int64(236), int64(1), nil, bcRead164Fields, bcRead164)
 	if ex_3490 != nil {
 		if original, ok := ex_3490.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -17966,11 +17831,32 @@ func F__confUserLatestNote(ctx context.Context, keys []int64) ([]models.ConfNote
 	return ex_3489, nil
 }
 
-func F__confUserLimitedPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
-	ex_3492 := "ConfUserModel"
-	ex_3493 := F__CapGuard{Limit: int64(1), Model: &ex_3492, Relation: "limitedPosts"}
-	ex_3494 := F__ExecOptions{Db: nil, Parts: nil, Guard: &ex_3493, Cast: nil}
-	ex_3495, ex_3496 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 2", []any{keys}, "", "", int64(0), int64(0), &ex_3494, bcRead121Fields, bcRead121)
+func RecodeLots(ctx context.Context, codes []string, to int64) (*struct{}, error) {
+	_, ex_3491 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE conf_lots SET code = ? WHERE conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.code IN (SELECT +value FROM json_each(?)))", []any{to, codes}, "ConfLot.update:id,code,due,at,flag;code=0", " AND ", int64(165), int64(2), nil)
+	if ex_3491 != nil {
+		return nil, bcOpFailed(ex_3491)
+	}
+	return (*struct{})(nil), nil
+}
+
+func RemoveLotsNotOfDays(ctx context.Context, days []string) (*struct{}, error) {
+	_, ex_3492 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_lots WHERE conf_lots.id NOT IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.due IN (SELECT +value FROM json_each(?)))", []any{days}, "ConfLot.delete:id,code,due,at,flag", " AND ", int64(160), int64(1), nil)
+	if ex_3492 != nil {
+		return nil, bcOpFailed(ex_3492)
+	}
+	return (*struct{})(nil), nil
+}
+
+func RemoveLotsOfTimes(ctx context.Context, times []string) (*struct{}, error) {
+	_, ex_3493 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM conf_lots WHERE EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.at IN (SELECT +value FROM json_each(?)))", []any{times}, "ConfLot.delete:id,code,due,at,flag", " AND ", int64(167), int64(1), nil)
+	if ex_3493 != nil {
+		return nil, bcOpFailed(ex_3493)
+	}
+	return (*struct{})(nil), nil
+}
+
+func LabelsCast(ctx context.Context, n int64) ([]models.ConfLabel, error) {
+	ex_3495, ex_3496 := litedbmodel_runtime.Query[models.ConfLabel](ctx, "SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", []any{n}, "ConfLabel.find:id,kind,label", " AND ", int64(41), int64(1), nil, bcRead167Fields, bcRead167)
 	if ex_3496 != nil {
 		if original, ok := ex_3496.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -17980,8 +17866,8 @@ func F__confUserLimitedPosts(ctx context.Context, keys []int64) ([]models.ConfCa
 	return ex_3495, nil
 }
 
-func F__confUserFreedPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
-	ex_3498, ex_3499 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead121Fields, bcRead121)
+func F__confPostTags(ctx context.Context, keys []int64) ([]models.ConfTag, error) {
+	ex_3498, ex_3499 := litedbmodel_runtime.Query[models.ConfTag](ctx, "SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead30Fields, bcRead30)
 	if ex_3499 != nil {
 		if original, ok := ex_3499.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -17991,11 +17877,19 @@ func F__confUserFreedPosts(ctx context.Context, keys []int64) ([]models.ConfCapp
 	return ex_3498, nil
 }
 
-func F__confUserFittingPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
-	ex_3501 := "ConfUserModel"
-	ex_3502 := F__CapGuard{Limit: int64(3), Model: &ex_3501, Relation: "fittingPosts"}
-	ex_3503 := F__ExecOptions{Db: nil, Parts: nil, Guard: &ex_3502, Cast: nil}
-	ex_3504, ex_3505 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 4", []any{keys}, "", "", int64(0), int64(0), &ex_3503, bcRead121Fields, bcRead121)
+func F__confPostAuthor(ctx context.Context, keys []int64) ([]models.ConfUser, error) {
+	ex_3501, ex_3502 := litedbmodel_runtime.QueryRows[models.ConfUser](ctx, "SELECT * FROM conf_users WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead26Fields, bcRead26)
+	if ex_3502 != nil {
+		if original, ok := ex_3502.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3502)
+	}
+	return ex_3501, nil
+}
+
+func F__confUserPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3504, ex_3505 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
 	if ex_3505 != nil {
 		if original, ok := ex_3505.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18005,19 +17899,11 @@ func F__confUserFittingPosts(ctx context.Context, keys []int64) ([]models.ConfCa
 	return ex_3504, nil
 }
 
-func F__confUserPerParentPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
-	ex_3507, ex_3508 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 2", []any{keys}, "", "", int64(0), int64(0), nil, bcRead121Fields, bcRead121)
-	if ex_3508 != nil {
-		if original, ok := ex_3508.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3508)
-	}
-	return ex_3507, nil
-}
-
-func F__confUserUnnarrowedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3510, ex_3511 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
+func F__confUserCappedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3507 := "ConfUserModel"
+	ex_3508 := F__CapGuard{Limit: int64(2), Model: &ex_3507, Relation: "cappedPosts"}
+	ex_3509 := F__ExecOptions{Db: nil, Parts: nil, Guard: &ex_3508, Cast: nil}
+	ex_3510, ex_3511 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 3", []any{keys}, "", "", int64(0), int64(0), &ex_3509, bcRead0Fields, bcRead0)
 	if ex_3511 != nil {
 		if original, ok := ex_3511.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18027,8 +17913,8 @@ func F__confUserUnnarrowedPosts(ctx context.Context, keys []int64) ([]models.Con
 	return ex_3510, nil
 }
 
-func F__confUserNamedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
-	ex_3513, ex_3514 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND ((title = ?) OR (title = ?)) ORDER BY id ASC", []any{keys, "a1", "b1"}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
+func F__confUserUncappedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3513, ex_3514 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
 	if ex_3514 != nil {
 		if original, ok := ex_3514.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18038,8 +17924,8 @@ func F__confUserNamedPosts(ctx context.Context, keys []int64) ([]models.ConfPost
 	return ex_3513, nil
 }
 
-func F__confUserPostCount(ctx context.Context, keys []int64) ([]models.ConfPostCount, error) {
-	ex_3516, ex_3517 := litedbmodel_runtime.Query[models.ConfPostCount](ctx, "SELECT * FROM conf_post_counts WHERE author_id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead102Fields, bcRead102)
+func F__confUserTopPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3516, ex_3517 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
 	if ex_3517 != nil {
 		if original, ok := ex_3517.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18049,8 +17935,8 @@ func F__confUserPostCount(ctx context.Context, keys []int64) ([]models.ConfPostC
 	return ex_3516, nil
 }
 
-func F__confUserTableTitlePosts(ctx context.Context, keys []int64) ([]models.ConfTableTitle, error) {
-	ex_3519, ex_3520 := litedbmodel_runtime.Query[models.ConfTableTitle](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead139Fields, bcRead139)
+func F__confUserLivePosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3519, ex_3520 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND status = ? ORDER BY id ASC", []any{keys, "live"}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
 	if ex_3520 != nil {
 		if original, ok := ex_3520.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18060,8 +17946,8 @@ func F__confUserTableTitlePosts(ctx context.Context, keys []int64) ([]models.Con
 	return ex_3519, nil
 }
 
-func F__confUserModelSubtitlePosts(ctx context.Context, keys []int64) ([]models.ConfModelSubtitle, error) {
-	ex_3522, ex_3523 := litedbmodel_runtime.Query[models.ConfModelSubtitle](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead140Fields, bcRead140)
+func F__confUserNotes(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
+	ex_3522, ex_3523 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
 	if ex_3523 != nil {
 		if original, ok := ex_3523.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18071,64 +17957,58 @@ func F__confUserModelSubtitlePosts(ctx context.Context, keys []int64) ([]models.
 	return ex_3522, nil
 }
 
-func F__confMemberItems(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfItem, error) {
-	ex_3525, ex_3526 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+func F__confUserLatestNote(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
+	ex_3525, ex_3526 := litedbmodel_runtime.Query[models.ConfNote](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _lm_rn FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
 	if ex_3526 != nil {
+		if original, ok := ex_3526.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
 		return nil, bcOpFailed(ex_3526)
 	}
-	ex_3527, ex_3528 := litedbmodel_runtime.QueryRows[models.ConfItem](ctx, "SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3525}, "", "", int64(0), int64(0), nil, bcRead53Fields, bcRead53)
-	if ex_3528 != nil {
-		if original, ok := ex_3528.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3528)
-	}
-	return ex_3527, nil
+	return ex_3525, nil
 }
 
-func F__confItemMember(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfMember, error) {
-	ex_3530, ex_3531 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
-	if ex_3531 != nil {
-		return nil, bcOpFailed(ex_3531)
-	}
-	ex_3532, ex_3533 := litedbmodel_runtime.QueryRows[models.ConfMember](ctx, "SELECT * FROM conf_members WHERE (group_id, id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3530}, "", "", int64(0), int64(0), nil, bcRead31Fields, bcRead31)
-	if ex_3533 != nil {
-		if original, ok := ex_3533.(*bcReadFailure); ok {
+func F__confUserLimitedPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
+	ex_3528 := "ConfUserModel"
+	ex_3529 := F__CapGuard{Limit: int64(1), Model: &ex_3528, Relation: "limitedPosts"}
+	ex_3530 := F__ExecOptions{Db: nil, Parts: nil, Guard: &ex_3529, Cast: nil}
+	ex_3531, ex_3532 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 2", []any{keys}, "", "", int64(0), int64(0), &ex_3530, bcRead121Fields, bcRead121)
+	if ex_3532 != nil {
+		if original, ok := ex_3532.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3533)
+		return nil, bcOpFailed(ex_3532)
 	}
-	return ex_3532, nil
+	return ex_3531, nil
 }
 
-func F__confMemberProfile(ctx context.Context, keys []int64) ([]models.ConfProfile, error) {
-	ex_3535, ex_3536 := litedbmodel_runtime.QueryRows[models.ConfProfile](ctx, "SELECT * FROM conf_profiles WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead54Fields, bcRead54)
-	if ex_3536 != nil {
-		if original, ok := ex_3536.(*bcReadFailure); ok {
+func F__confUserFreedPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
+	ex_3534, ex_3535 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead121Fields, bcRead121)
+	if ex_3535 != nil {
+		if original, ok := ex_3535.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3536)
+		return nil, bcOpFailed(ex_3535)
 	}
-	return ex_3535, nil
+	return ex_3534, nil
 }
 
-func F__confProfileMentor(ctx context.Context, keys []int64) ([]models.ConfMember, error) {
-	ex_3538, ex_3539 := litedbmodel_runtime.QueryRows[models.ConfMember](ctx, "SELECT * FROM conf_members WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead31Fields, bcRead31)
-	if ex_3539 != nil {
-		if original, ok := ex_3539.(*bcReadFailure); ok {
+func F__confUserFittingPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
+	ex_3537 := "ConfUserModel"
+	ex_3538 := F__CapGuard{Limit: int64(3), Model: &ex_3537, Relation: "fittingPosts"}
+	ex_3539 := F__ExecOptions{Db: nil, Parts: nil, Guard: &ex_3538, Cast: nil}
+	ex_3540, ex_3541 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 4", []any{keys}, "", "", int64(0), int64(0), &ex_3539, bcRead121Fields, bcRead121)
+	if ex_3541 != nil {
+		if original, ok := ex_3541.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3539)
+		return nil, bcOpFailed(ex_3541)
 	}
-	return ex_3538, nil
+	return ex_3540, nil
 }
 
-func F__confMemberItem(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfItem, error) {
-	ex_3541, ex_3542 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
-	if ex_3542 != nil {
-		return nil, bcOpFailed(ex_3542)
-	}
-	ex_3543, ex_3544 := litedbmodel_runtime.QueryRows[models.ConfItem](ctx, "SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3541}, "", "", int64(0), int64(0), nil, bcRead53Fields, bcRead53)
+func F__confUserPerParentPosts(ctx context.Context, keys []int64) ([]models.ConfCappedPost, error) {
+	ex_3543, ex_3544 := litedbmodel_runtime.Query[models.ConfCappedPost](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 2", []any{keys}, "", "", int64(0), int64(0), nil, bcRead121Fields, bcRead121)
 	if ex_3544 != nil {
 		if original, ok := ex_3544.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18138,230 +18018,248 @@ func F__confMemberItem(ctx context.Context, keys []litedbmodel_runtime.F__Pair[i
 	return ex_3543, nil
 }
 
-func F__confMemberLastItems(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfItem, error) {
-	ex_3546, ex_3547 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+func F__confUserUnnarrowedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3546, ex_3547 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
 	if ex_3547 != nil {
+		if original, ok := ex_3547.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
 		return nil, bcOpFailed(ex_3547)
 	}
-	ex_3548, ex_3549 := litedbmodel_runtime.QueryRows[models.ConfItem](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY group_id, member_id ORDER BY id DESC) AS _lm_rn FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3546}, "", "", int64(0), int64(0), nil, bcRead53Fields, bcRead53)
-	if ex_3549 != nil {
-		if original, ok := ex_3549.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3549)
-	}
-	return ex_3548, nil
+	return ex_3546, nil
 }
 
-func F__confMemberBadges(ctx context.Context, keys []int64) ([]models.ConfBadge, error) {
-	ex_3551, ex_3552 := litedbmodel_runtime.Query[models.ConfBadge](ctx, "SELECT * FROM scp_other.conf_badges WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead170Fields, bcRead170)
-	if ex_3552 != nil {
-		if original, ok := ex_3552.(*bcReadFailure); ok {
+func F__confUserNamedPosts(ctx context.Context, keys []int64) ([]models.ConfPost, error) {
+	ex_3549, ex_3550 := litedbmodel_runtime.QueryRows[models.ConfPost](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND ((title = ?) OR (title = ?)) ORDER BY id ASC", []any{keys, "a1", "b1"}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
+	if ex_3550 != nil {
+		if original, ok := ex_3550.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3552)
+		return nil, bcOpFailed(ex_3550)
 	}
-	return ex_3551, nil
+	return ex_3549, nil
 }
 
-func F__confMemberOtherItems(ctx context.Context, keys []int64) ([]models.ConfOtherItem, error) {
-	ex_3554 := "other"
-	ex_3555 := F__ExecOptions{Db: &ex_3554, Parts: nil, Guard: nil, Cast: nil}
-	ex_3556, ex_3557 := litedbmodel_runtime.Query[models.ConfOtherItem](ctx, "SELECT * FROM conf_items WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3555, bcRead171Fields, bcRead171)
-	if ex_3557 != nil {
-		if original, ok := ex_3557.(*bcReadFailure); ok {
+func F__confUserPostCount(ctx context.Context, keys []int64) ([]models.ConfPostCount, error) {
+	ex_3552, ex_3553 := litedbmodel_runtime.Query[models.ConfPostCount](ctx, "SELECT * FROM conf_post_counts WHERE author_id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead102Fields, bcRead102)
+	if ex_3553 != nil {
+		if original, ok := ex_3553.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3557)
+		return nil, bcOpFailed(ex_3553)
 	}
-	return ex_3556, nil
+	return ex_3552, nil
 }
 
-func F__confSlotBookings(ctx context.Context, keys []string) ([]models.ConfBooking, error) {
-	ex_3559, ex_3560 := litedbmodel_runtime.Query[models.ConfBooking](ctx, "SELECT * FROM conf_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead63Fields, bcRead63)
-	if ex_3560 != nil {
-		if original, ok := ex_3560.(*bcReadFailure); ok {
+func F__confUserTableTitlePosts(ctx context.Context, keys []int64) ([]models.ConfTableTitle, error) {
+	ex_3555, ex_3556 := litedbmodel_runtime.Query[models.ConfTableTitle](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead139Fields, bcRead139)
+	if ex_3556 != nil {
+		if original, ok := ex_3556.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3560)
+		return nil, bcOpFailed(ex_3556)
 	}
-	return ex_3559, nil
+	return ex_3555, nil
 }
 
-func F__confSlotRoomBookings(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfBooking, error) {
-	ex_3562, ex_3563 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3563 != nil {
-		return nil, bcOpFailed(ex_3563)
-	}
-	ex_3564, ex_3565 := litedbmodel_runtime.Query[models.ConfBooking](ctx, "SELECT * FROM conf_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3562}, "", "", int64(0), int64(0), nil, bcRead63Fields, bcRead63)
-	if ex_3565 != nil {
-		if original, ok := ex_3565.(*bcReadFailure); ok {
+func F__confUserModelSubtitlePosts(ctx context.Context, keys []int64) ([]models.ConfModelSubtitle, error) {
+	ex_3558, ex_3559 := litedbmodel_runtime.Query[models.ConfModelSubtitle](ctx, "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead140Fields, bcRead140)
+	if ex_3559 != nil {
+		if original, ok := ex_3559.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3565)
+		return nil, bcOpFailed(ex_3559)
 	}
-	return ex_3564, nil
+	return ex_3558, nil
 }
 
-func F__confSlotRoomBookingsEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_3566, ex_3567 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+func F__confMemberItems(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfItem, error) {
+	ex_3561, ex_3562 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+	if ex_3562 != nil {
+		return nil, bcOpFailed(ex_3562)
+	}
+	ex_3563, ex_3564 := litedbmodel_runtime.QueryRows[models.ConfItem](ctx, "SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3561}, "", "", int64(0), int64(0), nil, bcRead53Fields, bcRead53)
+	if ex_3564 != nil {
+		if original, ok := ex_3564.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3564)
+	}
+	return ex_3563, nil
+}
+
+func F__confItemMember(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfMember, error) {
+	ex_3566, ex_3567 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
 	if ex_3567 != nil {
 		return nil, bcOpFailed(ex_3567)
 	}
-	ex_3568, ex_3569 := litedbmodel_runtime.Query[ConfBookingKeyAtRoom](ctx, "SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", []any{ex_3566}, "", "", int64(0), int64(0), nil, bcRead64Fields, bcRead64)
+	ex_3568, ex_3569 := litedbmodel_runtime.QueryRows[models.ConfMember](ctx, "SELECT * FROM conf_members WHERE (group_id, id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3566}, "", "", int64(0), int64(0), nil, bcRead31Fields, bcRead31)
 	if ex_3569 != nil {
 		if original, ok := ex_3569.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
 		return nil, bcOpFailed(ex_3569)
 	}
-	ex_3571 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3568))
-	for ex_3572, ex_3570 := range ex_3568 {
-		ex_3571[ex_3572] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3570.F__lm_n, B: _bc_Pair_string_string{A: ex_3570.At, B: ex_3570.Room}}
+	return ex_3568, nil
+}
+
+func F__confMemberProfile(ctx context.Context, keys []int64) ([]models.ConfProfile, error) {
+	ex_3571, ex_3572 := litedbmodel_runtime.QueryRows[models.ConfProfile](ctx, "SELECT * FROM conf_profiles WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead54Fields, bcRead54)
+	if ex_3572 != nil {
+		if original, ok := ex_3572.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3572)
 	}
 	return ex_3571, nil
 }
 
-func F__confSlotKeptBookings(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfKeptBooking, error) {
-	ex_3574, ex_3575 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+func F__confProfileMentor(ctx context.Context, keys []int64) ([]models.ConfMember, error) {
+	ex_3574, ex_3575 := litedbmodel_runtime.QueryRows[models.ConfMember](ctx, "SELECT * FROM conf_members WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead31Fields, bcRead31)
 	if ex_3575 != nil {
+		if original, ok := ex_3575.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
 		return nil, bcOpFailed(ex_3575)
 	}
-	ex_3576, ex_3577 := litedbmodel_runtime.Query[models.ConfKeptBooking](ctx, "SELECT * FROM conf_bookings WHERE id < ? AND (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) AND (id > ?) ORDER BY id ASC", []any{int64(13), ex_3574, int64(11)}, "", "", int64(0), int64(0), nil, bcRead172Fields, bcRead172)
-	if ex_3577 != nil {
-		if original, ok := ex_3577.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3577)
-	}
-	return ex_3576, nil
+	return ex_3574, nil
 }
 
-func F__confSlotKeptBookingsEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_3578, ex_3579 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3579 != nil {
-		return nil, bcOpFailed(ex_3579)
+func F__confMemberItem(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfItem, error) {
+	ex_3577, ex_3578 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+	if ex_3578 != nil {
+		return nil, bcOpFailed(ex_3578)
 	}
-	ex_3580, ex_3581 := litedbmodel_runtime.Query[ConfKeptBookingKeyAtRoom](ctx, "SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", []any{ex_3578}, "", "", int64(0), int64(0), nil, bcRead173Fields, bcRead173)
-	if ex_3581 != nil {
-		if original, ok := ex_3581.(*bcReadFailure); ok {
+	ex_3579, ex_3580 := litedbmodel_runtime.QueryRows[models.ConfItem](ctx, "SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3577}, "", "", int64(0), int64(0), nil, bcRead53Fields, bcRead53)
+	if ex_3580 != nil {
+		if original, ok := ex_3580.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3581)
+		return nil, bcOpFailed(ex_3580)
 	}
-	ex_3583 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3580))
-	for ex_3584, ex_3582 := range ex_3580 {
-		ex_3583[ex_3584] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3582.F__lm_n, B: _bc_Pair_string_string{A: ex_3582.At, B: ex_3582.Room}}
-	}
-	return ex_3583, nil
+	return ex_3579, nil
 }
 
-func F__confSlotQueriedById(ctx context.Context, keys []int64) ([]models.ConfQueriedBooking, error) {
-	ex_3586, ex_3587 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE slot_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{int64(100), keys}, "", "", int64(0), int64(0), nil, bcRead174Fields, bcRead174)
-	if ex_3587 != nil {
-		if original, ok := ex_3587.(*bcReadFailure); ok {
+func F__confMemberLastItems(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfItem, error) {
+	ex_3582, ex_3583 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+	if ex_3583 != nil {
+		return nil, bcOpFailed(ex_3583)
+	}
+	ex_3584, ex_3585 := litedbmodel_runtime.QueryRows[models.ConfItem](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY group_id, member_id ORDER BY id DESC) AS _lm_rn FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3582}, "", "", int64(0), int64(0), nil, bcRead53Fields, bcRead53)
+	if ex_3585 != nil {
+		if original, ok := ex_3585.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3587)
+		return nil, bcOpFailed(ex_3585)
 	}
-	return ex_3586, nil
+	return ex_3584, nil
 }
 
-func F__confSlotQueriedByAt(ctx context.Context, keys []string) ([]models.ConfQueriedBooking, error) {
-	ex_3589, ex_3590 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{int64(100), keys}, "", "", int64(0), int64(0), nil, bcRead174Fields, bcRead174)
-	if ex_3590 != nil {
-		if original, ok := ex_3590.(*bcReadFailure); ok {
+func F__confMemberBadges(ctx context.Context, keys []int64) ([]models.ConfBadge, error) {
+	ex_3587, ex_3588 := litedbmodel_runtime.Query[models.ConfBadge](ctx, "SELECT * FROM scp_other.conf_badges WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead168Fields, bcRead168)
+	if ex_3588 != nil {
+		if original, ok := ex_3588.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3590)
+		return nil, bcOpFailed(ex_3588)
 	}
-	return ex_3589, nil
+	return ex_3587, nil
 }
 
-func F__confSlotQueriedByRoom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfQueriedBooking, error) {
-	ex_3592, ex_3593 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+func F__confMemberOtherItems(ctx context.Context, keys []int64) ([]models.ConfOtherItem, error) {
+	ex_3590 := "other"
+	ex_3591 := F__ExecOptions{Db: &ex_3590, Parts: nil, Guard: nil, Cast: nil}
+	ex_3592, ex_3593 := litedbmodel_runtime.Query[models.ConfOtherItem](ctx, "SELECT * FROM conf_items WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3591, bcRead169Fields, bcRead169)
 	if ex_3593 != nil {
+		if original, ok := ex_3593.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
 		return nil, bcOpFailed(ex_3593)
 	}
-	ex_3594, ex_3595 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{int64(100), ex_3592}, "", "", int64(0), int64(0), nil, bcRead174Fields, bcRead174)
-	if ex_3595 != nil {
-		if original, ok := ex_3595.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3595)
-	}
-	return ex_3594, nil
+	return ex_3592, nil
 }
 
-func F__confSlotQueriedByRoomEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_3596, ex_3597 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3597 != nil {
-		return nil, bcOpFailed(ex_3597)
-	}
-	ex_3598, ex_3599 := litedbmodel_runtime.Query[ConfQueriedBookingKeyAtRoom](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", []any{int64(100), ex_3596}, "", "", int64(0), int64(0), nil, bcRead175Fields, bcRead175)
-	if ex_3599 != nil {
-		if original, ok := ex_3599.(*bcReadFailure); ok {
+func F__confSlotBookings(ctx context.Context, keys []string) ([]models.ConfBooking, error) {
+	ex_3595, ex_3596 := litedbmodel_runtime.Query[models.ConfBooking](ctx, "SELECT * FROM conf_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead63Fields, bcRead63)
+	if ex_3596 != nil {
+		if original, ok := ex_3596.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
+		return nil, bcOpFailed(ex_3596)
+	}
+	return ex_3595, nil
+}
+
+func F__confSlotRoomBookings(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfBooking, error) {
+	ex_3598, ex_3599 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3599 != nil {
 		return nil, bcOpFailed(ex_3599)
 	}
-	ex_3601 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3598))
-	for ex_3602, ex_3600 := range ex_3598 {
-		ex_3601[ex_3602] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3600.F__lm_n, B: _bc_Pair_string_string{A: ex_3600.At, B: ex_3600.Room}}
+	ex_3600, ex_3601 := litedbmodel_runtime.Query[models.ConfBooking](ctx, "SELECT * FROM conf_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3598}, "", "", int64(0), int64(0), nil, bcRead63Fields, bcRead63)
+	if ex_3601 != nil {
+		if original, ok := ex_3601.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3601)
 	}
-	return ex_3601, nil
+	return ex_3600, nil
 }
 
-func F__confSlotLastQueriedByAt(ctx context.Context, keys []string) ([]models.ConfQueriedBooking, error) {
-	ex_3604, ex_3605 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{int64(100), keys}, "", "", int64(0), int64(0), nil, bcRead174Fields, bcRead174)
+func F__confSlotRoomBookingsEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
+	ex_3602, ex_3603 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3603 != nil {
+		return nil, bcOpFailed(ex_3603)
+	}
+	ex_3604, ex_3605 := litedbmodel_runtime.Query[ConfBookingKeyAtRoom](ctx, "SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", []any{ex_3602}, "", "", int64(0), int64(0), nil, bcRead64Fields, bcRead64)
 	if ex_3605 != nil {
 		if original, ok := ex_3605.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
 		return nil, bcOpFailed(ex_3605)
 	}
-	return ex_3604, nil
+	ex_3607 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3604))
+	for ex_3608, ex_3606 := range ex_3604 {
+		ex_3607[ex_3608] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3606.F__lm_n, B: _bc_Pair_string_string{A: ex_3606.At, B: ex_3606.Room}}
+	}
+	return ex_3607, nil
 }
 
-func F__confSlotLastQueriedByRoom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfQueriedBooking, error) {
-	ex_3607, ex_3608 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3608 != nil {
-		return nil, bcOpFailed(ex_3608)
+func F__confSlotKeptBookings(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfKeptBooking, error) {
+	ex_3610, ex_3611 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3611 != nil {
+		return nil, bcOpFailed(ex_3611)
 	}
-	ex_3609, ex_3610 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at, room ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{int64(100), ex_3607}, "", "", int64(0), int64(0), nil, bcRead174Fields, bcRead174)
-	if ex_3610 != nil {
-		if original, ok := ex_3610.(*bcReadFailure); ok {
+	ex_3612, ex_3613 := litedbmodel_runtime.Query[models.ConfKeptBooking](ctx, "SELECT * FROM conf_bookings WHERE id < ? AND (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) AND (id > ?) ORDER BY id ASC", []any{int64(13), ex_3610, int64(11)}, "", "", int64(0), int64(0), nil, bcRead170Fields, bcRead170)
+	if ex_3613 != nil {
+		if original, ok := ex_3613.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3610)
+		return nil, bcOpFailed(ex_3613)
 	}
-	return ex_3609, nil
+	return ex_3612, nil
 }
 
-func F__confSlotLastQueriedByRoomEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_3611, ex_3612 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3612 != nil {
-		return nil, bcOpFailed(ex_3612)
+func F__confSlotKeptBookingsEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
+	ex_3614, ex_3615 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3615 != nil {
+		return nil, bcOpFailed(ex_3615)
 	}
-	ex_3613, ex_3614 := litedbmodel_runtime.Query[ConfQueriedBookingKeyAtRoom](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", []any{int64(100), ex_3611}, "", "", int64(0), int64(0), nil, bcRead175Fields, bcRead175)
-	if ex_3614 != nil {
-		if original, ok := ex_3614.(*bcReadFailure); ok {
+	ex_3616, ex_3617 := litedbmodel_runtime.Query[ConfKeptBookingKeyAtRoom](ctx, "SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", []any{ex_3614}, "", "", int64(0), int64(0), nil, bcRead171Fields, bcRead171)
+	if ex_3617 != nil {
+		if original, ok := ex_3617.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3614)
+		return nil, bcOpFailed(ex_3617)
 	}
-	ex_3616 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3613))
-	for ex_3617, ex_3615 := range ex_3613 {
-		ex_3616[ex_3617] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3615.F__lm_n, B: _bc_Pair_string_string{A: ex_3615.At, B: ex_3615.Room}}
+	ex_3619 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3616))
+	for ex_3620, ex_3618 := range ex_3616 {
+		ex_3619[ex_3620] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3618.F__lm_n, B: _bc_Pair_string_string{A: ex_3618.At, B: ex_3618.Room}}
 	}
-	return ex_3616, nil
+	return ex_3619, nil
 }
 
-func F__confSwitchLampsByLit(ctx context.Context, keys []bool) ([]models.ConfLamp, error) {
-	ex_3619 := []string{"lit"}
-	ex_3620 := F__CastColumns{Bool: &ex_3619, Text: nil, Passthrough: nil}
-	ex_3621 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3620}
-	ex_3622, ex_3623 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "SELECT * FROM conf_lamps WHERE lit IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3621, bcRead52Fields, bcRead52)
+func F__confSlotQueriedById(ctx context.Context, keys []int64) ([]models.ConfQueriedBooking, error) {
+	ex_3622, ex_3623 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE slot_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{int64(100), keys}, "", "", int64(0), int64(0), nil, bcRead172Fields, bcRead172)
 	if ex_3623 != nil {
 		if original, ok := ex_3623.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18371,181 +18269,173 @@ func F__confSwitchLampsByLit(ctx context.Context, keys []bool) ([]models.ConfLam
 	return ex_3622, nil
 }
 
-func F__confSwitchLampsByLevel(ctx context.Context, keys []float64) ([]models.ConfLamp, error) {
-	ex_3625 := []string{"lit"}
-	ex_3626 := F__CastColumns{Bool: &ex_3625, Text: nil, Passthrough: nil}
-	ex_3627 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3626}
-	ex_3628, ex_3629 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "SELECT * FROM conf_lamps WHERE level IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3627, bcRead52Fields, bcRead52)
-	if ex_3629 != nil {
-		if original, ok := ex_3629.(*bcReadFailure); ok {
+func F__confSlotQueriedByAt(ctx context.Context, keys []string) ([]models.ConfQueriedBooking, error) {
+	ex_3625, ex_3626 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{int64(100), keys}, "", "", int64(0), int64(0), nil, bcRead172Fields, bcRead172)
+	if ex_3626 != nil {
+		if original, ok := ex_3626.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
+		return nil, bcOpFailed(ex_3626)
+	}
+	return ex_3625, nil
+}
+
+func F__confSlotQueriedByRoom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfQueriedBooking, error) {
+	ex_3628, ex_3629 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3629 != nil {
 		return nil, bcOpFailed(ex_3629)
 	}
-	return ex_3628, nil
+	ex_3630, ex_3631 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{int64(100), ex_3628}, "", "", int64(0), int64(0), nil, bcRead172Fields, bcRead172)
+	if ex_3631 != nil {
+		if original, ok := ex_3631.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3631)
+	}
+	return ex_3630, nil
+}
+
+func F__confSlotQueriedByRoomEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
+	ex_3632, ex_3633 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3633 != nil {
+		return nil, bcOpFailed(ex_3633)
+	}
+	ex_3634, ex_3635 := litedbmodel_runtime.Query[ConfQueriedBookingKeyAtRoom](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", []any{int64(100), ex_3632}, "", "", int64(0), int64(0), nil, bcRead173Fields, bcRead173)
+	if ex_3635 != nil {
+		if original, ok := ex_3635.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3635)
+	}
+	ex_3637 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3634))
+	for ex_3638, ex_3636 := range ex_3634 {
+		ex_3637[ex_3638] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3636.F__lm_n, B: _bc_Pair_string_string{A: ex_3636.At, B: ex_3636.Room}}
+	}
+	return ex_3637, nil
+}
+
+func F__confSlotLastQueriedByAt(ctx context.Context, keys []string) ([]models.ConfQueriedBooking, error) {
+	ex_3640, ex_3641 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{int64(100), keys}, "", "", int64(0), int64(0), nil, bcRead172Fields, bcRead172)
+	if ex_3641 != nil {
+		if original, ok := ex_3641.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3641)
+	}
+	return ex_3640, nil
+}
+
+func F__confSlotLastQueriedByRoom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfQueriedBooking, error) {
+	ex_3643, ex_3644 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3644 != nil {
+		return nil, bcOpFailed(ex_3644)
+	}
+	ex_3645, ex_3646 := litedbmodel_runtime.Query[models.ConfQueriedBooking](ctx, "WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at, room ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{int64(100), ex_3643}, "", "", int64(0), int64(0), nil, bcRead172Fields, bcRead172)
+	if ex_3646 != nil {
+		if original, ok := ex_3646.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3646)
+	}
+	return ex_3645, nil
+}
+
+func F__confSlotLastQueriedByRoomEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
+	ex_3647, ex_3648 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3648 != nil {
+		return nil, bcOpFailed(ex_3648)
+	}
+	ex_3649, ex_3650 := litedbmodel_runtime.Query[ConfQueriedBookingKeyAtRoom](ctx, "WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", []any{int64(100), ex_3647}, "", "", int64(0), int64(0), nil, bcRead173Fields, bcRead173)
+	if ex_3650 != nil {
+		if original, ok := ex_3650.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3650)
+	}
+	ex_3652 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3649))
+	for ex_3653, ex_3651 := range ex_3649 {
+		ex_3652[ex_3653] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3651.F__lm_n, B: _bc_Pair_string_string{A: ex_3651.At, B: ex_3651.Room}}
+	}
+	return ex_3652, nil
+}
+
+func F__confSwitchLampsByLit(ctx context.Context, keys []bool) ([]models.ConfLamp, error) {
+	ex_3655 := []string{"lit"}
+	ex_3656 := F__CastColumns{Bool: &ex_3655, Text: nil, Passthrough: nil}
+	ex_3657 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3656}
+	ex_3658, ex_3659 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "SELECT * FROM conf_lamps WHERE lit IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3657, bcRead52Fields, bcRead52)
+	if ex_3659 != nil {
+		if original, ok := ex_3659.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3659)
+	}
+	return ex_3658, nil
+}
+
+func F__confSwitchLampsByLevel(ctx context.Context, keys []float64) ([]models.ConfLamp, error) {
+	ex_3661 := []string{"lit"}
+	ex_3662 := F__CastColumns{Bool: &ex_3661, Text: nil, Passthrough: nil}
+	ex_3663 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3662}
+	ex_3664, ex_3665 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "SELECT * FROM conf_lamps WHERE level IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3663, bcRead52Fields, bcRead52)
+	if ex_3665 != nil {
+		if original, ok := ex_3665.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3665)
+	}
+	return ex_3664, nil
 }
 
 func F__confSwitchLampsByBoth(ctx context.Context, keys []litedbmodel_runtime.F__Pair[bool, float64]) ([]models.ConfLamp, error) {
-	ex_3631, ex_3632 := litedbmodel_runtime.Tuples[bool, float64](ctx, keys)
-	if ex_3632 != nil {
-		return nil, bcOpFailed(ex_3632)
+	ex_3667, ex_3668 := litedbmodel_runtime.Tuples[bool, float64](ctx, keys)
+	if ex_3668 != nil {
+		return nil, bcOpFailed(ex_3668)
 	}
-	ex_3633 := []string{"lit"}
-	ex_3634 := F__CastColumns{Bool: &ex_3633, Text: nil, Passthrough: nil}
-	ex_3635 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3634}
-	ex_3636, ex_3637 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "SELECT * FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3631}, "", "", int64(0), int64(0), &ex_3635, bcRead52Fields, bcRead52)
-	if ex_3637 != nil {
-		if original, ok := ex_3637.(*bcReadFailure); ok {
+	ex_3669 := []string{"lit"}
+	ex_3670 := F__CastColumns{Bool: &ex_3669, Text: nil, Passthrough: nil}
+	ex_3671 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3670}
+	ex_3672, ex_3673 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "SELECT * FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3667}, "", "", int64(0), int64(0), &ex_3671, bcRead52Fields, bcRead52)
+	if ex_3673 != nil {
+		if original, ok := ex_3673.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3637)
+		return nil, bcOpFailed(ex_3673)
 	}
-	return ex_3636, nil
+	return ex_3672, nil
 }
 
 func F__confSwitchLastLampByBoth(ctx context.Context, keys []litedbmodel_runtime.F__Pair[bool, float64]) ([]models.ConfLamp, error) {
-	ex_3639, ex_3640 := litedbmodel_runtime.Tuples[bool, float64](ctx, keys)
-	if ex_3640 != nil {
-		return nil, bcOpFailed(ex_3640)
+	ex_3675, ex_3676 := litedbmodel_runtime.Tuples[bool, float64](ctx, keys)
+	if ex_3676 != nil {
+		return nil, bcOpFailed(ex_3676)
 	}
-	ex_3641 := []string{"lit"}
-	ex_3642 := F__CastColumns{Bool: &ex_3641, Text: nil, Passthrough: nil}
-	ex_3643 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3642}
-	ex_3644, ex_3645 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY lit, level ORDER BY id DESC) AS _lm_rn FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3639}, "", "", int64(0), int64(0), &ex_3643, bcRead52Fields, bcRead52)
-	if ex_3645 != nil {
-		if original, ok := ex_3645.(*bcReadFailure); ok {
+	ex_3677 := []string{"lit"}
+	ex_3678 := F__CastColumns{Bool: &ex_3677, Text: nil, Passthrough: nil}
+	ex_3679 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3678}
+	ex_3680, ex_3681 := litedbmodel_runtime.Query[models.ConfLamp](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY lit, level ORDER BY id DESC) AS _lm_rn FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3675}, "", "", int64(0), int64(0), &ex_3679, bcRead52Fields, bcRead52)
+	if ex_3681 != nil {
+		if original, ok := ex_3681.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3645)
+		return nil, bcOpFailed(ex_3681)
 	}
-	return ex_3644, nil
+	return ex_3680, nil
 }
 
 func F__optionReturn(ctx context.Context, keys []int64) ([]models.Result, error) {
-	ex_3647, ex_3648 := litedbmodel_runtime.QueryRows[models.Result](ctx, "SELECT * FROM impl WHERE fn IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead36Fields, bcRead36)
-	if ex_3648 != nil {
-		if original, ok := ex_3648.(*bcReadFailure); ok {
+	ex_3683, ex_3684 := litedbmodel_runtime.QueryRows[models.Result](ctx, "SELECT * FROM impl WHERE fn IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead36Fields, bcRead36)
+	if ex_3684 != nil {
+		if original, ok := ex_3684.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3648)
+		return nil, bcOpFailed(ex_3684)
 	}
-	return ex_3647, nil
+	return ex_3683, nil
 }
 
 func F__resultYield(ctx context.Context, keys []int64) ([]models.Option, error) {
-	ex_3650, ex_3651 := litedbmodel_runtime.QueryRows[models.Option](ctx, "SELECT * FROM func WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead35Fields, bcRead35)
-	if ex_3651 != nil {
-		if original, ok := ex_3651.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3651)
-	}
-	return ex_3650, nil
-}
-
-func F__optionMatch(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]models.Result, error) {
-	ex_3653, ex_3654 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
-	if ex_3654 != nil {
-		return nil, bcOpFailed(ex_3654)
-	}
-	ex_3655, ex_3656 := litedbmodel_runtime.QueryRows[models.Result](ctx, "SELECT * FROM impl WHERE (fn, nil) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3653}, "", "", int64(0), int64(0), nil, bcRead36Fields, bcRead36)
-	if ex_3656 != nil {
-		if original, ok := ex_3656.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3656)
-	}
-	return ex_3655, nil
-}
-
-func F__optionMatchEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[int64, string]], error) {
-	ex_3657, ex_3658 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
-	if ex_3658 != nil {
-		return nil, bcOpFailed(ex_3658)
-	}
-	ex_3659, ex_3660 := litedbmodel_runtime.Query[ResultKeyFnNil](ctx, "SELECT _keys.key + 1 AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN json_each(?) _keys ON impl.fn = json_extract(_keys.value, '$[0]') AND impl.nil = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, impl.fn, impl.nil COLLATE BINARY", []any{ex_3657}, "", "", int64(0), int64(0), nil, bcRead176Fields, bcRead176)
-	if ex_3660 != nil {
-		if original, ok := ex_3660.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3660)
-	}
-	ex_3662 := make([]_bc_Pair_int_N19__bc_Pair_int_string, len(ex_3659))
-	for ex_3663, ex_3661 := range ex_3659 {
-		ex_3662[ex_3663] = _bc_Pair_int_N19__bc_Pair_int_string{A: ex_3661.F__lm_n, B: _bc_Pair_int_string{A: ex_3661.Fn, B: ex_3661.Nil}}
-	}
-	return ex_3662, nil
-}
-
-func F__optionAsync(ctx context.Context, keys []int64) ([]models.Result, error) {
-	ex_3665, ex_3666 := litedbmodel_runtime.QueryRows[models.Result](ctx, "SELECT * FROM impl WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead36Fields, bcRead36)
-	if ex_3666 != nil {
-		if original, ok := ex_3666.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3666)
-	}
-	return ex_3665, nil
-}
-
-func F__vecImport(ctx context.Context, keys []string) ([]models.List, error) {
-	ex_3668, ex_3669 := litedbmodel_runtime.QueryRows[models.List](ctx, "SELECT * FROM pass WHERE class IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead39Fields, bcRead39)
-	if ex_3669 != nil {
-		if original, ok := ex_3669.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3669)
-	}
-	return ex_3668, nil
-}
-
-func F__vecImportEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3670, ex_3671 := litedbmodel_runtime.Query[ListKeyClass](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class FROM pass JOIN json_each(?) _keys ON pass.class = +_keys.value GROUP BY _keys.key + 1, pass.class COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead177Fields, bcRead177)
-	if ex_3671 != nil {
-		if original, ok := ex_3671.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3671)
-	}
-	ex_3673 := make([]_bc_Pair_int_string, len(ex_3670))
-	for ex_3674, ex_3672 := range ex_3670 {
-		ex_3673[ex_3674] = _bc_Pair_int_string{A: ex_3672.F__lm_n, B: ex_3672.Class}
-	}
-	return ex_3673, nil
-}
-
-func F__listIs(ctx context.Context, keys []string) ([]models.Vec, error) {
-	ex_3676, ex_3677 := litedbmodel_runtime.QueryRows[models.Vec](ctx, "SELECT * FROM trait WHERE class IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead37Fields, bcRead37)
-	if ex_3677 != nil {
-		if original, ok := ex_3677.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3677)
-	}
-	return ex_3676, nil
-}
-
-func F__listIsEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3678, ex_3679 := litedbmodel_runtime.Query[VecKeyClass](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(trait.class) AS class FROM trait JOIN json_each(?) _keys ON trait.class = +_keys.value GROUP BY _keys.key + 1, trait.class COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead178Fields, bcRead178)
-	if ex_3679 != nil {
-		if original, ok := ex_3679.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3679)
-	}
-	ex_3681 := make([]_bc_Pair_int_string, len(ex_3678))
-	for ex_3682, ex_3680 := range ex_3678 {
-		ex_3681[ex_3682] = _bc_Pair_int_string{A: ex_3680.F__lm_n, B: ex_3680.Class}
-	}
-	return ex_3681, nil
-}
-
-func F__vecFrom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.List, error) {
-	ex_3684, ex_3685 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3685 != nil {
-		return nil, bcOpFailed(ex_3685)
-	}
-	ex_3686, ex_3687 := litedbmodel_runtime.QueryRows[models.List](ctx, "SELECT * FROM pass WHERE (class, this) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3684}, "", "", int64(0), int64(0), nil, bcRead39Fields, bcRead39)
+	ex_3686, ex_3687 := litedbmodel_runtime.QueryRows[models.Option](ctx, "SELECT * FROM func WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead35Fields, bcRead35)
 	if ex_3687 != nil {
 		if original, ok := ex_3687.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18555,181 +18445,216 @@ func F__vecFrom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, 
 	return ex_3686, nil
 }
 
-func F__vecFromEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_3688, ex_3689 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3689 != nil {
-		return nil, bcOpFailed(ex_3689)
+func F__optionMatch(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]models.Result, error) {
+	ex_3689, ex_3690 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
+	if ex_3690 != nil {
+		return nil, bcOpFailed(ex_3690)
 	}
-	ex_3690, ex_3691 := litedbmodel_runtime.Query[ListKeyClassThis](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN json_each(?) _keys ON pass.class = json_extract(_keys.value, '$[0]') AND pass.this = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, pass.class COLLATE BINARY, pass.this COLLATE BINARY", []any{ex_3688}, "", "", int64(0), int64(0), nil, bcRead179Fields, bcRead179)
-	if ex_3691 != nil {
-		if original, ok := ex_3691.(*bcReadFailure); ok {
+	ex_3691, ex_3692 := litedbmodel_runtime.QueryRows[models.Result](ctx, "SELECT * FROM impl WHERE (fn, nil) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3689}, "", "", int64(0), int64(0), nil, bcRead36Fields, bcRead36)
+	if ex_3692 != nil {
+		if original, ok := ex_3692.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3691)
+		return nil, bcOpFailed(ex_3692)
 	}
-	ex_3693 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3690))
-	for ex_3694, ex_3692 := range ex_3690 {
-		ex_3693[ex_3694] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3692.F__lm_n, B: _bc_Pair_string_string{A: ex_3692.Class, B: ex_3692.This}}
-	}
-	return ex_3693, nil
+	return ex_3691, nil
 }
 
-func F__confWriterNewPosts(ctx context.Context, keys []int64) ([]models.ConfWriterNewPostsConfNewPost, error) {
-	ex_3696, ex_3697 := litedbmodel_runtime.Query[models.ConfWriterNewPostsConfNewPost](ctx, "SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead46Fields, bcRead46)
-	if ex_3697 != nil {
-		if original, ok := ex_3697.(*bcReadFailure); ok {
+func F__optionMatchEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[int64, string]], error) {
+	ex_3693, ex_3694 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
+	if ex_3694 != nil {
+		return nil, bcOpFailed(ex_3694)
+	}
+	ex_3695, ex_3696 := litedbmodel_runtime.Query[ResultKeyFnNil](ctx, "SELECT _keys.key + 1 AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN json_each(?) _keys ON impl.fn = json_extract(_keys.value, '$[0]') AND impl.nil = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, impl.fn, impl.nil COLLATE BINARY", []any{ex_3693}, "", "", int64(0), int64(0), nil, bcRead174Fields, bcRead174)
+	if ex_3696 != nil {
+		if original, ok := ex_3696.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3697)
+		return nil, bcOpFailed(ex_3696)
 	}
-	return ex_3696, nil
+	ex_3698 := make([]_bc_Pair_int_N19__bc_Pair_int_string, len(ex_3695))
+	for ex_3699, ex_3697 := range ex_3695 {
+		ex_3698[ex_3699] = _bc_Pair_int_N19__bc_Pair_int_string{A: ex_3697.F__lm_n, B: _bc_Pair_int_string{A: ex_3697.Fn, B: ex_3697.Nil}}
+	}
+	return ex_3698, nil
 }
 
-func F__confWriterOldPosts(ctx context.Context, keys []int64) ([]models.ConfWriterOldPostsConfNewPost, error) {
-	ex_3699, ex_3700 := litedbmodel_runtime.Query[models.ConfWriterOldPostsConfNewPost](ctx, "SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead180Fields, bcRead180)
-	if ex_3700 != nil {
-		if original, ok := ex_3700.(*bcReadFailure); ok {
+func F__optionAsync(ctx context.Context, keys []int64) ([]models.Result, error) {
+	ex_3701, ex_3702 := litedbmodel_runtime.QueryRows[models.Result](ctx, "SELECT * FROM impl WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead36Fields, bcRead36)
+	if ex_3702 != nil {
+		if original, ok := ex_3702.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3700)
+		return nil, bcOpFailed(ex_3702)
 	}
-	return ex_3699, nil
+	return ex_3701, nil
 }
 
-func F__confWriterFirstPost(ctx context.Context, keys []int64) ([]models.ConfWriterFirstPostConfNewPost, error) {
-	ex_3702, ex_3703 := litedbmodel_runtime.Query[models.ConfWriterFirstPostConfNewPost](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT id, author_id FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), nil, bcRead181Fields, bcRead181)
-	if ex_3703 != nil {
-		if original, ok := ex_3703.(*bcReadFailure); ok {
+func F__vecImport(ctx context.Context, keys []string) ([]models.List, error) {
+	ex_3704, ex_3705 := litedbmodel_runtime.QueryRows[models.List](ctx, "SELECT * FROM pass WHERE class IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead39Fields, bcRead39)
+	if ex_3705 != nil {
+		if original, ok := ex_3705.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3703)
+		return nil, bcOpFailed(ex_3705)
 	}
-	return ex_3702, nil
+	return ex_3704, nil
 }
 
-func F__confWriterNewPost(ctx context.Context, keys []int64) ([]models.ConfWriterNewPostConfNewPost, error) {
-	ex_3705, ex_3706 := litedbmodel_runtime.Query[models.ConfWriterNewPostConfNewPost](ctx, "SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead182Fields, bcRead182)
-	if ex_3706 != nil {
-		if original, ok := ex_3706.(*bcReadFailure); ok {
+func F__vecImportEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3706, ex_3707 := litedbmodel_runtime.Query[ListKeyClass](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class FROM pass JOIN json_each(?) _keys ON pass.class = +_keys.value GROUP BY _keys.key + 1, pass.class COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead175Fields, bcRead175)
+	if ex_3707 != nil {
+		if original, ok := ex_3707.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3706)
+		return nil, bcOpFailed(ex_3707)
 	}
-	return ex_3705, nil
+	ex_3709 := make([]_bc_Pair_int_string, len(ex_3706))
+	for ex_3710, ex_3708 := range ex_3706 {
+		ex_3709[ex_3710] = _bc_Pair_int_string{A: ex_3708.F__lm_n, B: ex_3708.Class}
+	}
+	return ex_3709, nil
 }
 
-func F__confWriterAsAuthor(ctx context.Context, keys []int64) ([]models.ConfPostAuthor, error) {
-	ex_3708, ex_3709 := litedbmodel_runtime.Query[models.ConfPostAuthor](ctx, "SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead47Fields, bcRead47)
-	if ex_3709 != nil {
-		if original, ok := ex_3709.(*bcReadFailure); ok {
+func F__listIs(ctx context.Context, keys []string) ([]models.Vec, error) {
+	ex_3712, ex_3713 := litedbmodel_runtime.QueryRows[models.Vec](ctx, "SELECT * FROM trait WHERE class IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead37Fields, bcRead37)
+	if ex_3713 != nil {
+		if original, ok := ex_3713.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3709)
+		return nil, bcOpFailed(ex_3713)
 	}
-	return ex_3708, nil
+	return ex_3712, nil
 }
 
-func F__confWriterAsLastAuthor(ctx context.Context, keys []int64) ([]models.ConfPostAuthor, error) {
-	ex_3711, ex_3712 := litedbmodel_runtime.Query[models.ConfPostAuthor](ctx, "SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id DESC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead47Fields, bcRead47)
-	if ex_3712 != nil {
-		if original, ok := ex_3712.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3712)
-	}
-	return ex_3711, nil
-}
-
-func F__confShelfLabels(ctx context.Context, keys []int64) ([]models.ConfTag, error) {
-	ex_3714, ex_3715 := litedbmodel_runtime.Query[models.ConfTag](ctx, "SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead30Fields, bcRead30)
+func F__listIsEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3714, ex_3715 := litedbmodel_runtime.Query[VecKeyClass](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(trait.class) AS class FROM trait JOIN json_each(?) _keys ON trait.class = +_keys.value GROUP BY _keys.key + 1, trait.class COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead176Fields, bcRead176)
 	if ex_3715 != nil {
 		if original, ok := ex_3715.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
 		return nil, bcOpFailed(ex_3715)
 	}
-	return ex_3714, nil
-}
-
-func F__confMatePals(ctx context.Context, keys []int64) ([]models.ConfMate, error) {
-	ex_3717, ex_3718 := litedbmodel_runtime.QueryRows[models.ConfMate](ctx, "SELECT * FROM conf_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead42Fields, bcRead42)
-	if ex_3718 != nil {
-		if original, ok := ex_3718.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3718)
+	ex_3717 := make([]_bc_Pair_int_string, len(ex_3714))
+	for ex_3718, ex_3716 := range ex_3714 {
+		ex_3717[ex_3718] = _bc_Pair_int_string{A: ex_3716.F__lm_n, B: ex_3716.Class}
 	}
 	return ex_3717, nil
 }
 
-func F__confOldMatePals(ctx context.Context, keys []int64) ([]models.ConfOldMate, error) {
-	ex_3720, ex_3721 := litedbmodel_runtime.QueryRows[models.ConfOldMate](ctx, "SELECT * FROM conf_old_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead43Fields, bcRead43)
+func F__vecFrom(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.List, error) {
+	ex_3720, ex_3721 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
 	if ex_3721 != nil {
-		if original, ok := ex_3721.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
 		return nil, bcOpFailed(ex_3721)
 	}
-	return ex_3720, nil
-}
-
-func F__confTokenTokenUses(ctx context.Context, keys []string) ([]models.ConfTokenUse, error) {
-	ex_3724 := make([]any, len(keys))
-	for ex_3727, ex_3723 := range keys {
-		ex_3725, ex_3726 := litedbmodel_runtime.HexText(ctx, ex_3723)
-		if ex_3726 != nil {
-			return nil, bcOpFailed(ex_3726)
-		}
-		ex_3724[ex_3727] = ex_3725
-	}
-	ex_3728 := []string{"token"}
-	ex_3729 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3728}
-	ex_3730 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3729}
-	ex_3731, ex_3732 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "SELECT * FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?)) ORDER BY id ASC", []any{ex_3724}, "", "", int64(0), int64(0), &ex_3730, bcRead45Fields, bcRead45)
-	if ex_3732 != nil {
-		if original, ok := ex_3732.(*bcReadFailure); ok {
+	ex_3722, ex_3723 := litedbmodel_runtime.QueryRows[models.List](ctx, "SELECT * FROM pass WHERE (class, this) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3720}, "", "", int64(0), int64(0), nil, bcRead39Fields, bcRead39)
+	if ex_3723 != nil {
+		if original, ok := ex_3723.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3732)
+		return nil, bcOpFailed(ex_3723)
 	}
-	return ex_3731, nil
+	return ex_3722, nil
 }
 
-func F__confTokenUseTokenOf(ctx context.Context, keys []string) ([]models.ConfToken, error) {
-	ex_3735 := make([]any, len(keys))
-	for ex_3738, ex_3734 := range keys {
-		ex_3736, ex_3737 := litedbmodel_runtime.HexText(ctx, ex_3734)
-		if ex_3737 != nil {
-			return nil, bcOpFailed(ex_3737)
-		}
-		ex_3735[ex_3738] = ex_3736
+func F__vecFromEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
+	ex_3724, ex_3725 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3725 != nil {
+		return nil, bcOpFailed(ex_3725)
 	}
-	ex_3739 := []string{"token"}
-	ex_3740 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3739}
-	ex_3741 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3740}
-	ex_3742, ex_3743 := litedbmodel_runtime.QueryRows[models.ConfToken](ctx, "SELECT * FROM conf_tokens WHERE token IN (SELECT unhex(value) FROM json_each(?))", []any{ex_3735}, "", "", int64(0), int64(0), &ex_3741, bcRead44Fields, bcRead44)
-	if ex_3743 != nil {
-		if original, ok := ex_3743.(*bcReadFailure); ok {
+	ex_3726, ex_3727 := litedbmodel_runtime.Query[ListKeyClassThis](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN json_each(?) _keys ON pass.class = json_extract(_keys.value, '$[0]') AND pass.this = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, pass.class COLLATE BINARY, pass.this COLLATE BINARY", []any{ex_3724}, "", "", int64(0), int64(0), nil, bcRead177Fields, bcRead177)
+	if ex_3727 != nil {
+		if original, ok := ex_3727.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3743)
+		return nil, bcOpFailed(ex_3727)
 	}
-	return ex_3742, nil
+	ex_3729 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_3726))
+	for ex_3730, ex_3728 := range ex_3726 {
+		ex_3729[ex_3730] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_3728.F__lm_n, B: _bc_Pair_string_string{A: ex_3728.Class, B: ex_3728.This}}
+	}
+	return ex_3729, nil
 }
 
-func F__confTokenLastTokenUse(ctx context.Context, keys []string) ([]models.ConfTokenUse, error) {
-	ex_3746 := make([]any, len(keys))
-	for ex_3749, ex_3745 := range keys {
-		ex_3747, ex_3748 := litedbmodel_runtime.HexText(ctx, ex_3745)
-		if ex_3748 != nil {
-			return nil, bcOpFailed(ex_3748)
+func F__confWriterNewPosts(ctx context.Context, keys []int64) ([]models.ConfWriterNewPostsConfNewPost, error) {
+	ex_3732, ex_3733 := litedbmodel_runtime.Query[models.ConfWriterNewPostsConfNewPost](ctx, "SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead46Fields, bcRead46)
+	if ex_3733 != nil {
+		if original, ok := ex_3733.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
 		}
-		ex_3746[ex_3749] = ex_3747
+		return nil, bcOpFailed(ex_3733)
 	}
-	ex_3750 := []string{"token"}
-	ex_3751 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3750}
-	ex_3752 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3751}
-	ex_3753, ex_3754 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3746}, "", "", int64(0), int64(0), &ex_3752, bcRead45Fields, bcRead45)
+	return ex_3732, nil
+}
+
+func F__confWriterOldPosts(ctx context.Context, keys []int64) ([]models.ConfWriterOldPostsConfNewPost, error) {
+	ex_3735, ex_3736 := litedbmodel_runtime.Query[models.ConfWriterOldPostsConfNewPost](ctx, "SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead178Fields, bcRead178)
+	if ex_3736 != nil {
+		if original, ok := ex_3736.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3736)
+	}
+	return ex_3735, nil
+}
+
+func F__confWriterFirstPost(ctx context.Context, keys []int64) ([]models.ConfWriterFirstPostConfNewPost, error) {
+	ex_3738, ex_3739 := litedbmodel_runtime.Query[models.ConfWriterFirstPostConfNewPost](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT id, author_id FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), nil, bcRead179Fields, bcRead179)
+	if ex_3739 != nil {
+		if original, ok := ex_3739.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3739)
+	}
+	return ex_3738, nil
+}
+
+func F__confWriterNewPost(ctx context.Context, keys []int64) ([]models.ConfWriterNewPostConfNewPost, error) {
+	ex_3741, ex_3742 := litedbmodel_runtime.Query[models.ConfWriterNewPostConfNewPost](ctx, "SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead180Fields, bcRead180)
+	if ex_3742 != nil {
+		if original, ok := ex_3742.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3742)
+	}
+	return ex_3741, nil
+}
+
+func F__confWriterAsAuthor(ctx context.Context, keys []int64) ([]models.ConfPostAuthor, error) {
+	ex_3744, ex_3745 := litedbmodel_runtime.Query[models.ConfPostAuthor](ctx, "SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead47Fields, bcRead47)
+	if ex_3745 != nil {
+		if original, ok := ex_3745.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3745)
+	}
+	return ex_3744, nil
+}
+
+func F__confWriterAsLastAuthor(ctx context.Context, keys []int64) ([]models.ConfPostAuthor, error) {
+	ex_3747, ex_3748 := litedbmodel_runtime.Query[models.ConfPostAuthor](ctx, "SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id DESC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead47Fields, bcRead47)
+	if ex_3748 != nil {
+		if original, ok := ex_3748.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3748)
+	}
+	return ex_3747, nil
+}
+
+func F__confShelfLabels(ctx context.Context, keys []int64) ([]models.ConfTag, error) {
+	ex_3750, ex_3751 := litedbmodel_runtime.Query[models.ConfTag](ctx, "SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead30Fields, bcRead30)
+	if ex_3751 != nil {
+		if original, ok := ex_3751.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3751)
+	}
+	return ex_3750, nil
+}
+
+func F__confMatePals(ctx context.Context, keys []int64) ([]models.ConfMate, error) {
+	ex_3753, ex_3754 := litedbmodel_runtime.QueryRows[models.ConfMate](ctx, "SELECT * FROM conf_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead42Fields, bcRead42)
 	if ex_3754 != nil {
 		if original, ok := ex_3754.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -18739,504 +18664,467 @@ func F__confTokenLastTokenUse(ctx context.Context, keys []string) ([]models.Conf
 	return ex_3753, nil
 }
 
-func F__confTokenPartUses(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, int64]) ([]models.ConfTokenUse, error) {
-	ex_3757 := make([]_bc_Pair_string_int, len(keys))
-	for ex_3760, ex_3756 := range keys {
-		ex_3758, ex_3759 := litedbmodel_runtime.HexText(ctx, ex_3756.A)
-		if ex_3759 != nil {
-			return nil, bcOpFailed(ex_3759)
-		}
-		ex_3757[ex_3760] = _bc_Pair_string_int{A: ex_3758, B: ex_3756.B}
-	}
-	ex_3761, ex_3762 := litedbmodel_runtime.Tuples[string, int64](ctx, ex_3757)
-	if ex_3762 != nil {
-		return nil, bcOpFailed(ex_3762)
-	}
-	ex_3763 := []string{"token"}
-	ex_3764 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3763}
-	ex_3765 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3764}
-	ex_3766, ex_3767 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "SELECT * FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3761}, "", "", int64(0), int64(0), &ex_3765, bcRead45Fields, bcRead45)
-	if ex_3767 != nil {
-		if original, ok := ex_3767.(*bcReadFailure); ok {
+func F__confOldMatePals(ctx context.Context, keys []int64) ([]models.ConfOldMate, error) {
+	ex_3756, ex_3757 := litedbmodel_runtime.QueryRows[models.ConfOldMate](ctx, "SELECT * FROM conf_old_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead43Fields, bcRead43)
+	if ex_3757 != nil {
+		if original, ok := ex_3757.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3767)
+		return nil, bcOpFailed(ex_3757)
 	}
-	return ex_3766, nil
+	return ex_3756, nil
+}
+
+func F__confTokenTokenUses(ctx context.Context, keys []string) ([]models.ConfTokenUse, error) {
+	ex_3760 := make([]any, len(keys))
+	for ex_3763, ex_3759 := range keys {
+		ex_3761, ex_3762 := litedbmodel_runtime.HexText(ctx, ex_3759)
+		if ex_3762 != nil {
+			return nil, bcOpFailed(ex_3762)
+		}
+		ex_3760[ex_3763] = ex_3761
+	}
+	ex_3764 := []string{"token"}
+	ex_3765 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3764}
+	ex_3766 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3765}
+	ex_3767, ex_3768 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "SELECT * FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?)) ORDER BY id ASC", []any{ex_3760}, "", "", int64(0), int64(0), &ex_3766, bcRead45Fields, bcRead45)
+	if ex_3768 != nil {
+		if original, ok := ex_3768.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3768)
+	}
+	return ex_3767, nil
+}
+
+func F__confTokenUseTokenOf(ctx context.Context, keys []string) ([]models.ConfToken, error) {
+	ex_3771 := make([]any, len(keys))
+	for ex_3774, ex_3770 := range keys {
+		ex_3772, ex_3773 := litedbmodel_runtime.HexText(ctx, ex_3770)
+		if ex_3773 != nil {
+			return nil, bcOpFailed(ex_3773)
+		}
+		ex_3771[ex_3774] = ex_3772
+	}
+	ex_3775 := []string{"token"}
+	ex_3776 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3775}
+	ex_3777 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3776}
+	ex_3778, ex_3779 := litedbmodel_runtime.QueryRows[models.ConfToken](ctx, "SELECT * FROM conf_tokens WHERE token IN (SELECT unhex(value) FROM json_each(?))", []any{ex_3771}, "", "", int64(0), int64(0), &ex_3777, bcRead44Fields, bcRead44)
+	if ex_3779 != nil {
+		if original, ok := ex_3779.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3779)
+	}
+	return ex_3778, nil
+}
+
+func F__confTokenLastTokenUse(ctx context.Context, keys []string) ([]models.ConfTokenUse, error) {
+	ex_3782 := make([]any, len(keys))
+	for ex_3785, ex_3781 := range keys {
+		ex_3783, ex_3784 := litedbmodel_runtime.HexText(ctx, ex_3781)
+		if ex_3784 != nil {
+			return nil, bcOpFailed(ex_3784)
+		}
+		ex_3782[ex_3785] = ex_3783
+	}
+	ex_3786 := []string{"token"}
+	ex_3787 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3786}
+	ex_3788 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3787}
+	ex_3789, ex_3790 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3782}, "", "", int64(0), int64(0), &ex_3788, bcRead45Fields, bcRead45)
+	if ex_3790 != nil {
+		if original, ok := ex_3790.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3790)
+	}
+	return ex_3789, nil
+}
+
+func F__confTokenPartUses(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, int64]) ([]models.ConfTokenUse, error) {
+	ex_3793 := make([]_bc_Pair_string_int, len(keys))
+	for ex_3796, ex_3792 := range keys {
+		ex_3794, ex_3795 := litedbmodel_runtime.HexText(ctx, ex_3792.A)
+		if ex_3795 != nil {
+			return nil, bcOpFailed(ex_3795)
+		}
+		ex_3793[ex_3796] = _bc_Pair_string_int{A: ex_3794, B: ex_3792.B}
+	}
+	ex_3797, ex_3798 := litedbmodel_runtime.Tuples[string, int64](ctx, ex_3793)
+	if ex_3798 != nil {
+		return nil, bcOpFailed(ex_3798)
+	}
+	ex_3799 := []string{"token"}
+	ex_3800 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3799}
+	ex_3801 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3800}
+	ex_3802, ex_3803 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "SELECT * FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3797}, "", "", int64(0), int64(0), &ex_3801, bcRead45Fields, bcRead45)
+	if ex_3803 != nil {
+		if original, ok := ex_3803.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3803)
+	}
+	return ex_3802, nil
 }
 
 func F__confTokenLastPartUse(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, int64]) ([]models.ConfTokenUse, error) {
-	ex_3770 := make([]_bc_Pair_string_int, len(keys))
-	for ex_3773, ex_3769 := range keys {
-		ex_3771, ex_3772 := litedbmodel_runtime.HexText(ctx, ex_3769.A)
-		if ex_3772 != nil {
-			return nil, bcOpFailed(ex_3772)
+	ex_3806 := make([]_bc_Pair_string_int, len(keys))
+	for ex_3809, ex_3805 := range keys {
+		ex_3807, ex_3808 := litedbmodel_runtime.HexText(ctx, ex_3805.A)
+		if ex_3808 != nil {
+			return nil, bcOpFailed(ex_3808)
 		}
-		ex_3770[ex_3773] = _bc_Pair_string_int{A: ex_3771, B: ex_3769.B}
+		ex_3806[ex_3809] = _bc_Pair_string_int{A: ex_3807, B: ex_3805.B}
 	}
-	ex_3774, ex_3775 := litedbmodel_runtime.Tuples[string, int64](ctx, ex_3770)
-	if ex_3775 != nil {
-		return nil, bcOpFailed(ex_3775)
+	ex_3810, ex_3811 := litedbmodel_runtime.Tuples[string, int64](ctx, ex_3806)
+	if ex_3811 != nil {
+		return nil, bcOpFailed(ex_3811)
 	}
-	ex_3776 := []string{"token"}
-	ex_3777 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3776}
-	ex_3778 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3777}
-	ex_3779, ex_3780 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token, part ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3774}, "", "", int64(0), int64(0), &ex_3778, bcRead45Fields, bcRead45)
-	if ex_3780 != nil {
-		if original, ok := ex_3780.(*bcReadFailure); ok {
+	ex_3812 := []string{"token"}
+	ex_3813 := F__CastColumns{Bool: nil, Text: nil, Passthrough: &ex_3812}
+	ex_3814 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3813}
+	ex_3815, ex_3816 := litedbmodel_runtime.QueryRows[models.ConfTokenUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token, part ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{ex_3810}, "", "", int64(0), int64(0), &ex_3814, bcRead45Fields, bcRead45)
+	if ex_3816 != nil {
+		if original, ok := ex_3816.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3780)
+		return nil, bcOpFailed(ex_3816)
 	}
-	return ex_3779, nil
+	return ex_3815, nil
 }
 
 func F__confPayerPaidByAmount(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3782 := []string{"amount"}
-	ex_3783 := F__CastColumns{Bool: nil, Text: &ex_3782, Passthrough: nil}
-	ex_3784 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3783}
-	ex_3785, ex_3786 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE amount IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3784, bcRead49Fields, bcRead49)
-	if ex_3786 != nil {
-		if original, ok := ex_3786.(*bcReadFailure); ok {
+	ex_3818 := []string{"amount"}
+	ex_3819 := F__CastColumns{Bool: nil, Text: &ex_3818, Passthrough: nil}
+	ex_3820 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3819}
+	ex_3821, ex_3822 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE amount IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3820, bcRead49Fields, bcRead49)
+	if ex_3822 != nil {
+		if original, ok := ex_3822.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3786)
+		return nil, bcOpFailed(ex_3822)
 	}
-	return ex_3785, nil
+	return ex_3821, nil
 }
 
 func F__confPaymentPayerByWord(ctx context.Context, keys []string) ([]models.ConfPayer, error) {
-	ex_3788 := []string{"amount"}
-	ex_3789 := F__CastColumns{Bool: nil, Text: &ex_3788, Passthrough: nil}
-	ex_3790 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3789}
-	ex_3791, ex_3792 := litedbmodel_runtime.QueryRows[models.ConfPayer](ctx, "SELECT * FROM conf_payers WHERE word IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), &ex_3790, bcRead48Fields, bcRead48)
-	if ex_3792 != nil {
-		if original, ok := ex_3792.(*bcReadFailure); ok {
+	ex_3824 := []string{"amount"}
+	ex_3825 := F__CastColumns{Bool: nil, Text: &ex_3824, Passthrough: nil}
+	ex_3826 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3825}
+	ex_3827, ex_3828 := litedbmodel_runtime.QueryRows[models.ConfPayer](ctx, "SELECT * FROM conf_payers WHERE word IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), &ex_3826, bcRead48Fields, bcRead48)
+	if ex_3828 != nil {
+		if original, ok := ex_3828.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3792)
+		return nil, bcOpFailed(ex_3828)
 	}
-	return ex_3791, nil
+	return ex_3827, nil
 }
 
 func F__confPaymentPayerByWordEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3793 := []string{"amount"}
-	ex_3794 := F__CastColumns{Bool: nil, Text: &ex_3793, Passthrough: nil}
-	ex_3795 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3794}
-	ex_3796, ex_3797 := litedbmodel_runtime.Query[ConfPayerKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payers.word) AS word FROM conf_payers JOIN json_each(?) _keys ON conf_payers.word = +_keys.value GROUP BY _keys.key + 1, conf_payers.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3795, bcRead51Fields, bcRead51)
-	if ex_3797 != nil {
-		if original, ok := ex_3797.(*bcReadFailure); ok {
+	ex_3829 := []string{"amount"}
+	ex_3830 := F__CastColumns{Bool: nil, Text: &ex_3829, Passthrough: nil}
+	ex_3831 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3830}
+	ex_3832, ex_3833 := litedbmodel_runtime.Query[ConfPayerKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payers.word) AS word FROM conf_payers JOIN json_each(?) _keys ON conf_payers.word = +_keys.value GROUP BY _keys.key + 1, conf_payers.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3831, bcRead51Fields, bcRead51)
+	if ex_3833 != nil {
+		if original, ok := ex_3833.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3797)
+		return nil, bcOpFailed(ex_3833)
 	}
-	ex_3799 := make([]_bc_Pair_int_string, len(ex_3796))
-	for ex_3800, ex_3798 := range ex_3796 {
-		ex_3799[ex_3800] = _bc_Pair_int_string{A: ex_3798.F__lm_n, B: ex_3798.Word}
+	ex_3835 := make([]_bc_Pair_int_string, len(ex_3832))
+	for ex_3836, ex_3834 := range ex_3832 {
+		ex_3835[ex_3836] = _bc_Pair_int_string{A: ex_3834.F__lm_n, B: ex_3834.Word}
 	}
-	return ex_3799, nil
+	return ex_3835, nil
 }
 
 func F__confPayerPaidByAt(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3802 := []string{"amount"}
-	ex_3803 := F__CastColumns{Bool: nil, Text: &ex_3802, Passthrough: nil}
-	ex_3804 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3803}
-	ex_3805, ex_3806 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3804, bcRead49Fields, bcRead49)
-	if ex_3806 != nil {
-		if original, ok := ex_3806.(*bcReadFailure); ok {
+	ex_3838 := []string{"amount"}
+	ex_3839 := F__CastColumns{Bool: nil, Text: &ex_3838, Passthrough: nil}
+	ex_3840 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3839}
+	ex_3841, ex_3842 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3840, bcRead49Fields, bcRead49)
+	if ex_3842 != nil {
+		if original, ok := ex_3842.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3806)
+		return nil, bcOpFailed(ex_3842)
 	}
-	return ex_3805, nil
+	return ex_3841, nil
 }
 
 func F__confPayerPaidByCode(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3808 := []string{"amount"}
-	ex_3809 := F__CastColumns{Bool: nil, Text: &ex_3808, Passthrough: nil}
-	ex_3810 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3809}
-	ex_3811, ex_3812 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE code IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3810, bcRead49Fields, bcRead49)
-	if ex_3812 != nil {
-		if original, ok := ex_3812.(*bcReadFailure); ok {
+	ex_3844 := []string{"amount"}
+	ex_3845 := F__CastColumns{Bool: nil, Text: &ex_3844, Passthrough: nil}
+	ex_3846 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3845}
+	ex_3847, ex_3848 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE code IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3846, bcRead49Fields, bcRead49)
+	if ex_3848 != nil {
+		if original, ok := ex_3848.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3812)
-	}
-	return ex_3811, nil
-}
-
-func F__confPayerPaidByCodeEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3813 := []string{"amount"}
-	ex_3814 := F__CastColumns{Bool: nil, Text: &ex_3813, Passthrough: nil}
-	ex_3815 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3814}
-	ex_3816, ex_3817 := litedbmodel_runtime.Query[ConfPaymentKeyCode](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN json_each(?) _keys ON conf_payments.code = +_keys.value GROUP BY _keys.key + 1, conf_payments.code COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3815, bcRead183Fields, bcRead183)
-	if ex_3817 != nil {
-		if original, ok := ex_3817.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3817)
-	}
-	ex_3819 := make([]_bc_Pair_int_string, len(ex_3816))
-	for ex_3820, ex_3818 := range ex_3816 {
-		ex_3819[ex_3820] = _bc_Pair_int_string{A: ex_3818.F__lm_n, B: ex_3818.Code}
-	}
-	return ex_3819, nil
-}
-
-func F__confPayerPaidByUid(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3822 := []string{"amount"}
-	ex_3823 := F__CastColumns{Bool: nil, Text: &ex_3822, Passthrough: nil}
-	ex_3824 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3823}
-	ex_3825, ex_3826 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE uid IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3824, bcRead49Fields, bcRead49)
-	if ex_3826 != nil {
-		if original, ok := ex_3826.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3826)
-	}
-	return ex_3825, nil
-}
-
-func F__confPayerPaidByUidEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3827 := []string{"amount"}
-	ex_3828 := F__CastColumns{Bool: nil, Text: &ex_3827, Passthrough: nil}
-	ex_3829 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3828}
-	ex_3830, ex_3831 := litedbmodel_runtime.Query[ConfPaymentKeyUid](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.uid) AS uid FROM conf_payments JOIN json_each(?) _keys ON conf_payments.uid = +_keys.value GROUP BY _keys.key + 1, conf_payments.uid COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3829, bcRead184Fields, bcRead184)
-	if ex_3831 != nil {
-		if original, ok := ex_3831.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3831)
-	}
-	ex_3833 := make([]_bc_Pair_int_string, len(ex_3830))
-	for ex_3834, ex_3832 := range ex_3830 {
-		ex_3833[ex_3834] = _bc_Pair_int_string{A: ex_3832.F__lm_n, B: ex_3832.Uid}
-	}
-	return ex_3833, nil
-}
-
-func F__confPayerPaidByWord(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3836 := []string{"amount"}
-	ex_3837 := F__CastColumns{Bool: nil, Text: &ex_3836, Passthrough: nil}
-	ex_3838 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3837}
-	ex_3839, ex_3840 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3838, bcRead49Fields, bcRead49)
-	if ex_3840 != nil {
-		if original, ok := ex_3840.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3840)
-	}
-	return ex_3839, nil
-}
-
-func F__confPayerPaidByWordEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3841 := []string{"amount"}
-	ex_3842 := F__CastColumns{Bool: nil, Text: &ex_3841, Passthrough: nil}
-	ex_3843 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3842}
-	ex_3844, ex_3845 := litedbmodel_runtime.Query[ConfPaymentKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3843, bcRead50Fields, bcRead50)
-	if ex_3845 != nil {
-		if original, ok := ex_3845.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3845)
-	}
-	ex_3847 := make([]_bc_Pair_int_string, len(ex_3844))
-	for ex_3848, ex_3846 := range ex_3844 {
-		ex_3847[ex_3848] = _bc_Pair_int_string{A: ex_3846.F__lm_n, B: ex_3846.Word}
+		return nil, bcOpFailed(ex_3848)
 	}
 	return ex_3847, nil
 }
 
-func F__confPayerPaidByExact(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3850 := []string{"amount"}
-	ex_3851 := F__CastColumns{Bool: nil, Text: &ex_3850, Passthrough: nil}
-	ex_3852 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3851}
-	ex_3853, ex_3854 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE exact IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3852, bcRead49Fields, bcRead49)
-	if ex_3854 != nil {
-		if original, ok := ex_3854.(*bcReadFailure); ok {
+func F__confPayerPaidByCodeEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3849 := []string{"amount"}
+	ex_3850 := F__CastColumns{Bool: nil, Text: &ex_3849, Passthrough: nil}
+	ex_3851 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3850}
+	ex_3852, ex_3853 := litedbmodel_runtime.Query[ConfPaymentKeyCode](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN json_each(?) _keys ON conf_payments.code = +_keys.value GROUP BY _keys.key + 1, conf_payments.code COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3851, bcRead181Fields, bcRead181)
+	if ex_3853 != nil {
+		if original, ok := ex_3853.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3854)
+		return nil, bcOpFailed(ex_3853)
 	}
-	return ex_3853, nil
+	ex_3855 := make([]_bc_Pair_int_string, len(ex_3852))
+	for ex_3856, ex_3854 := range ex_3852 {
+		ex_3855[ex_3856] = _bc_Pair_int_string{A: ex_3854.F__lm_n, B: ex_3854.Code}
+	}
+	return ex_3855, nil
 }
 
-func F__confPayerPaidByExactEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3855 := []string{"amount"}
-	ex_3856 := F__CastColumns{Bool: nil, Text: &ex_3855, Passthrough: nil}
-	ex_3857 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3856}
-	ex_3858, ex_3859 := litedbmodel_runtime.Query[ConfPaymentKeyExact](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN json_each(?) _keys ON conf_payments.exact = +_keys.value GROUP BY _keys.key + 1, conf_payments.exact COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3857, bcRead185Fields, bcRead185)
-	if ex_3859 != nil {
-		if original, ok := ex_3859.(*bcReadFailure); ok {
+func F__confPayerPaidByUid(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
+	ex_3858 := []string{"amount"}
+	ex_3859 := F__CastColumns{Bool: nil, Text: &ex_3858, Passthrough: nil}
+	ex_3860 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3859}
+	ex_3861, ex_3862 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE uid IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3860, bcRead49Fields, bcRead49)
+	if ex_3862 != nil {
+		if original, ok := ex_3862.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3859)
-	}
-	ex_3861 := make([]_bc_Pair_int_string, len(ex_3858))
-	for ex_3862, ex_3860 := range ex_3858 {
-		ex_3861[ex_3862] = _bc_Pair_int_string{A: ex_3860.F__lm_n, B: ex_3860.Exact}
+		return nil, bcOpFailed(ex_3862)
 	}
 	return ex_3861, nil
 }
 
-func F__confPayerPaidByAmountAndAt(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfPayment, error) {
-	ex_3864, ex_3865 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
-	if ex_3865 != nil {
-		return nil, bcOpFailed(ex_3865)
-	}
-	ex_3866 := []string{"amount"}
-	ex_3867 := F__CastColumns{Bool: nil, Text: &ex_3866, Passthrough: nil}
-	ex_3868 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3867}
-	ex_3869, ex_3870 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE (amount, at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3864}, "", "", int64(0), int64(0), &ex_3868, bcRead49Fields, bcRead49)
-	if ex_3870 != nil {
-		if original, ok := ex_3870.(*bcReadFailure); ok {
+func F__confPayerPaidByUidEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3863 := []string{"amount"}
+	ex_3864 := F__CastColumns{Bool: nil, Text: &ex_3863, Passthrough: nil}
+	ex_3865 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3864}
+	ex_3866, ex_3867 := litedbmodel_runtime.Query[ConfPaymentKeyUid](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.uid) AS uid FROM conf_payments JOIN json_each(?) _keys ON conf_payments.uid = +_keys.value GROUP BY _keys.key + 1, conf_payments.uid COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3865, bcRead182Fields, bcRead182)
+	if ex_3867 != nil {
+		if original, ok := ex_3867.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3870)
+		return nil, bcOpFailed(ex_3867)
+	}
+	ex_3869 := make([]_bc_Pair_int_string, len(ex_3866))
+	for ex_3870, ex_3868 := range ex_3866 {
+		ex_3869[ex_3870] = _bc_Pair_int_string{A: ex_3868.F__lm_n, B: ex_3868.Uid}
 	}
 	return ex_3869, nil
 }
 
-func F__confPayerPaidByPartAndWord(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]models.ConfPayment, error) {
-	ex_3872, ex_3873 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
-	if ex_3873 != nil {
-		return nil, bcOpFailed(ex_3873)
-	}
-	ex_3874 := []string{"amount"}
-	ex_3875 := F__CastColumns{Bool: nil, Text: &ex_3874, Passthrough: nil}
-	ex_3876 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3875}
-	ex_3877, ex_3878 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE (part, word) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3872}, "", "", int64(0), int64(0), &ex_3876, bcRead49Fields, bcRead49)
-	if ex_3878 != nil {
-		if original, ok := ex_3878.(*bcReadFailure); ok {
+func F__confPayerPaidByWord(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
+	ex_3872 := []string{"amount"}
+	ex_3873 := F__CastColumns{Bool: nil, Text: &ex_3872, Passthrough: nil}
+	ex_3874 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3873}
+	ex_3875, ex_3876 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3874, bcRead49Fields, bcRead49)
+	if ex_3876 != nil {
+		if original, ok := ex_3876.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3878)
+		return nil, bcOpFailed(ex_3876)
 	}
-	return ex_3877, nil
+	return ex_3875, nil
+}
+
+func F__confPayerPaidByWordEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3877 := []string{"amount"}
+	ex_3878 := F__CastColumns{Bool: nil, Text: &ex_3877, Passthrough: nil}
+	ex_3879 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3878}
+	ex_3880, ex_3881 := litedbmodel_runtime.Query[ConfPaymentKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3879, bcRead50Fields, bcRead50)
+	if ex_3881 != nil {
+		if original, ok := ex_3881.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3881)
+	}
+	ex_3883 := make([]_bc_Pair_int_string, len(ex_3880))
+	for ex_3884, ex_3882 := range ex_3880 {
+		ex_3883[ex_3884] = _bc_Pair_int_string{A: ex_3882.F__lm_n, B: ex_3882.Word}
+	}
+	return ex_3883, nil
+}
+
+func F__confPayerPaidByExact(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
+	ex_3886 := []string{"amount"}
+	ex_3887 := F__CastColumns{Bool: nil, Text: &ex_3886, Passthrough: nil}
+	ex_3888 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3887}
+	ex_3889, ex_3890 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE exact IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3888, bcRead49Fields, bcRead49)
+	if ex_3890 != nil {
+		if original, ok := ex_3890.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3890)
+	}
+	return ex_3889, nil
+}
+
+func F__confPayerPaidByExactEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3891 := []string{"amount"}
+	ex_3892 := F__CastColumns{Bool: nil, Text: &ex_3891, Passthrough: nil}
+	ex_3893 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3892}
+	ex_3894, ex_3895 := litedbmodel_runtime.Query[ConfPaymentKeyExact](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN json_each(?) _keys ON conf_payments.exact = +_keys.value GROUP BY _keys.key + 1, conf_payments.exact COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3893, bcRead183Fields, bcRead183)
+	if ex_3895 != nil {
+		if original, ok := ex_3895.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3895)
+	}
+	ex_3897 := make([]_bc_Pair_int_string, len(ex_3894))
+	for ex_3898, ex_3896 := range ex_3894 {
+		ex_3897[ex_3898] = _bc_Pair_int_string{A: ex_3896.F__lm_n, B: ex_3896.Exact}
+	}
+	return ex_3897, nil
+}
+
+func F__confPayerPaidByAmountAndAt(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.ConfPayment, error) {
+	ex_3900, ex_3901 := litedbmodel_runtime.Tuples[string, string](ctx, keys)
+	if ex_3901 != nil {
+		return nil, bcOpFailed(ex_3901)
+	}
+	ex_3902 := []string{"amount"}
+	ex_3903 := F__CastColumns{Bool: nil, Text: &ex_3902, Passthrough: nil}
+	ex_3904 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3903}
+	ex_3905, ex_3906 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE (amount, at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3900}, "", "", int64(0), int64(0), &ex_3904, bcRead49Fields, bcRead49)
+	if ex_3906 != nil {
+		if original, ok := ex_3906.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3906)
+	}
+	return ex_3905, nil
+}
+
+func F__confPayerPaidByPartAndWord(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]models.ConfPayment, error) {
+	ex_3908, ex_3909 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
+	if ex_3909 != nil {
+		return nil, bcOpFailed(ex_3909)
+	}
+	ex_3910 := []string{"amount"}
+	ex_3911 := F__CastColumns{Bool: nil, Text: &ex_3910, Passthrough: nil}
+	ex_3912 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3911}
+	ex_3913, ex_3914 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "SELECT * FROM conf_payments WHERE (part, word) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3908}, "", "", int64(0), int64(0), &ex_3912, bcRead49Fields, bcRead49)
+	if ex_3914 != nil {
+		if original, ok := ex_3914.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3914)
+	}
+	return ex_3913, nil
 }
 
 func F__confPayerPaidByPartAndWordEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[int64, string]], error) {
-	ex_3879, ex_3880 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
-	if ex_3880 != nil {
-		return nil, bcOpFailed(ex_3880)
-	}
-	ex_3881 := []string{"amount"}
-	ex_3882 := F__CastColumns{Bool: nil, Text: &ex_3881, Passthrough: nil}
-	ex_3883 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3882}
-	ex_3884, ex_3885 := litedbmodel_runtime.Query[ConfPaymentKeyPartWord](ctx, "SELECT _keys.key + 1 AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.part = json_extract(_keys.value, '$[0]') AND conf_payments.word = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_payments.part, conf_payments.word COLLATE BINARY", []any{ex_3879}, "", "", int64(0), int64(0), &ex_3883, bcRead186Fields, bcRead186)
-	if ex_3885 != nil {
-		if original, ok := ex_3885.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3885)
-	}
-	ex_3887 := make([]_bc_Pair_int_N19__bc_Pair_int_string, len(ex_3884))
-	for ex_3888, ex_3886 := range ex_3884 {
-		ex_3887[ex_3888] = _bc_Pair_int_N19__bc_Pair_int_string{A: ex_3886.F__lm_n, B: _bc_Pair_int_string{A: ex_3886.Part, B: ex_3886.Word}}
-	}
-	return ex_3887, nil
-}
-
-func F__confPayerLastPaidByWord(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
-	ex_3890 := []string{"amount"}
-	ex_3891 := F__CastColumns{Bool: nil, Text: &ex_3890, Passthrough: nil}
-	ex_3892 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3891}
-	ex_3893, ex_3894 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY word ORDER BY id DESC) AS _lm_rn FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), &ex_3892, bcRead49Fields, bcRead49)
-	if ex_3894 != nil {
-		if original, ok := ex_3894.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3894)
-	}
-	return ex_3893, nil
-}
-
-func F__confPayerLastPaidByWordEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3895 := []string{"amount"}
-	ex_3896 := F__CastColumns{Bool: nil, Text: &ex_3895, Passthrough: nil}
-	ex_3897 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3896}
-	ex_3898, ex_3899 := litedbmodel_runtime.Query[ConfPaymentKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3897, bcRead50Fields, bcRead50)
-	if ex_3899 != nil {
-		if original, ok := ex_3899.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3899)
-	}
-	ex_3901 := make([]_bc_Pair_int_string, len(ex_3898))
-	for ex_3902, ex_3900 := range ex_3898 {
-		ex_3901[ex_3902] = _bc_Pair_int_string{A: ex_3900.F__lm_n, B: ex_3900.Word}
-	}
-	return ex_3901, nil
-}
-
-func F__confBoxOwner(ctx context.Context, keys []int64) ([]models.ConfOwner, error) {
-	ex_3904, ex_3905 := litedbmodel_runtime.Query[models.ConfOwner](ctx, "SELECT * FROM conf_owners WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead128Fields, bcRead128)
-	if ex_3905 != nil {
-		if original, ok := ex_3905.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3905)
-	}
-	return ex_3904, nil
-}
-
-func F__confBoxPlace(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfPlace, error) {
-	ex_3907, ex_3908 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
-	if ex_3908 != nil {
-		return nil, bcOpFailed(ex_3908)
-	}
-	ex_3909, ex_3910 := litedbmodel_runtime.Query[models.ConfPlace](ctx, "SELECT * FROM conf_places WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3907}, "", "", int64(0), int64(0), nil, bcRead129Fields, bcRead129)
-	if ex_3910 != nil {
-		if original, ok := ex_3910.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3910)
-	}
-	return ex_3909, nil
-}
-
-func F__confBoxOwnerSeal(ctx context.Context, keys []int64) ([]models.ConfSeal, error) {
-	ex_3912, ex_3913 := litedbmodel_runtime.Query[models.ConfSeal](ctx, "SELECT * FROM conf_seals WHERE owner_id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead130Fields, bcRead130)
-	if ex_3913 != nil {
-		if original, ok := ex_3913.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3913)
-	}
-	return ex_3912, nil
-}
-
-func F__confBoxPlaceSeal(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfSeal, error) {
-	ex_3915, ex_3916 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+	ex_3915, ex_3916 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
 	if ex_3916 != nil {
 		return nil, bcOpFailed(ex_3916)
 	}
-	ex_3917, ex_3918 := litedbmodel_runtime.Query[models.ConfSeal](ctx, "SELECT * FROM conf_seals WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3915}, "", "", int64(0), int64(0), nil, bcRead130Fields, bcRead130)
-	if ex_3918 != nil {
-		if original, ok := ex_3918.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3918)
-	}
-	return ex_3917, nil
-}
-
-func F__confBoxOwnerNotes(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
-	ex_3920, ex_3921 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+	ex_3917 := []string{"amount"}
+	ex_3918 := F__CastColumns{Bool: nil, Text: &ex_3917, Passthrough: nil}
+	ex_3919 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3918}
+	ex_3920, ex_3921 := litedbmodel_runtime.Query[ConfPaymentKeyPartWord](ctx, "SELECT _keys.key + 1 AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.part = json_extract(_keys.value, '$[0]') AND conf_payments.word = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_payments.part, conf_payments.word COLLATE BINARY", []any{ex_3915}, "", "", int64(0), int64(0), &ex_3919, bcRead184Fields, bcRead184)
 	if ex_3921 != nil {
 		if original, ok := ex_3921.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
 		return nil, bcOpFailed(ex_3921)
 	}
-	return ex_3920, nil
+	ex_3923 := make([]_bc_Pair_int_N19__bc_Pair_int_string, len(ex_3920))
+	for ex_3924, ex_3922 := range ex_3920 {
+		ex_3923[ex_3924] = _bc_Pair_int_N19__bc_Pair_int_string{A: ex_3922.F__lm_n, B: _bc_Pair_int_string{A: ex_3922.Part, B: ex_3922.Word}}
+	}
+	return ex_3923, nil
 }
 
-func F__confBoxPlaceLines(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfLine, error) {
-	ex_3923, ex_3924 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
-	if ex_3924 != nil {
-		return nil, bcOpFailed(ex_3924)
-	}
-	ex_3925, ex_3926 := litedbmodel_runtime.Query[models.ConfLine](ctx, "SELECT * FROM conf_lines WHERE (order_id, line_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY line_no ASC", []any{ex_3923}, "", "", int64(0), int64(0), nil, bcRead116Fields, bcRead116)
-	if ex_3926 != nil {
-		if original, ok := ex_3926.(*bcReadFailure); ok {
+func F__confPayerLastPaidByWord(ctx context.Context, keys []string) ([]models.ConfPayment, error) {
+	ex_3926 := []string{"amount"}
+	ex_3927 := F__CastColumns{Bool: nil, Text: &ex_3926, Passthrough: nil}
+	ex_3928 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3927}
+	ex_3929, ex_3930 := litedbmodel_runtime.QueryRows[models.ConfPayment](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY word ORDER BY id DESC) AS _lm_rn FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), &ex_3928, bcRead49Fields, bcRead49)
+	if ex_3930 != nil {
+		if original, ok := ex_3930.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3926)
+		return nil, bcOpFailed(ex_3930)
 	}
-	return ex_3925, nil
+	return ex_3929, nil
 }
 
-func F__confWordUses(ctx context.Context, keys []string) ([]models.ConfWordUse, error) {
-	ex_3928, ex_3929 := litedbmodel_runtime.Query[models.ConfWordUse](ctx, "SELECT * FROM conf_word_uses WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead133Fields, bcRead133)
-	if ex_3929 != nil {
-		if original, ok := ex_3929.(*bcReadFailure); ok {
+func F__confPayerLastPaidByWordEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3931 := []string{"amount"}
+	ex_3932 := F__CastColumns{Bool: nil, Text: &ex_3931, Passthrough: nil}
+	ex_3933 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3932}
+	ex_3934, ex_3935 := litedbmodel_runtime.Query[ConfPaymentKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), &ex_3933, bcRead50Fields, bcRead50)
+	if ex_3935 != nil {
+		if original, ok := ex_3935.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3929)
+		return nil, bcOpFailed(ex_3935)
 	}
-	return ex_3928, nil
+	ex_3937 := make([]_bc_Pair_int_string, len(ex_3934))
+	for ex_3938, ex_3936 := range ex_3934 {
+		ex_3937[ex_3938] = _bc_Pair_int_string{A: ex_3936.F__lm_n, B: ex_3936.Word}
+	}
+	return ex_3937, nil
 }
 
-func F__confWordUsesEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3930, ex_3931 := litedbmodel_runtime.Query[ConfWordUseKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_word_uses.word) AS word FROM conf_word_uses JOIN json_each(?) _keys ON conf_word_uses.word = +_keys.value GROUP BY _keys.key + 1, conf_word_uses.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead134Fields, bcRead134)
-	if ex_3931 != nil {
-		if original, ok := ex_3931.(*bcReadFailure); ok {
+func F__confBoxOwner(ctx context.Context, keys []int64) ([]models.ConfOwner, error) {
+	ex_3940, ex_3941 := litedbmodel_runtime.Query[models.ConfOwner](ctx, "SELECT * FROM conf_owners WHERE id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead128Fields, bcRead128)
+	if ex_3941 != nil {
+		if original, ok := ex_3941.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3931)
+		return nil, bcOpFailed(ex_3941)
 	}
-	ex_3933 := make([]_bc_Pair_int_string, len(ex_3930))
-	for ex_3934, ex_3932 := range ex_3930 {
-		ex_3933[ex_3934] = _bc_Pair_int_string{A: ex_3932.F__lm_n, B: ex_3932.Word}
-	}
-	return ex_3933, nil
+	return ex_3940, nil
 }
 
-func F__confLinkUser(ctx context.Context, keys []string) ([]models.ConfUser, error) {
-	ex_3936, ex_3937 := litedbmodel_runtime.QueryRows[models.ConfUser](ctx, "SELECT * FROM conf_users WHERE name IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead26Fields, bcRead26)
-	if ex_3937 != nil {
-		if original, ok := ex_3937.(*bcReadFailure); ok {
+func F__confBoxPlace(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfPlace, error) {
+	ex_3943, ex_3944 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+	if ex_3944 != nil {
+		return nil, bcOpFailed(ex_3944)
+	}
+	ex_3945, ex_3946 := litedbmodel_runtime.Query[models.ConfPlace](ctx, "SELECT * FROM conf_places WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3943}, "", "", int64(0), int64(0), nil, bcRead129Fields, bcRead129)
+	if ex_3946 != nil {
+		if original, ok := ex_3946.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3937)
+		return nil, bcOpFailed(ex_3946)
 	}
-	return ex_3936, nil
+	return ex_3945, nil
 }
 
-func F__confLinkUserEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_3938, ex_3939 := litedbmodel_runtime.Query[ConfUserKeyName](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_users.name) AS name FROM conf_users JOIN json_each(?) _keys ON conf_users.name = +_keys.value GROUP BY _keys.key + 1, conf_users.name COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead138Fields, bcRead138)
-	if ex_3939 != nil {
-		if original, ok := ex_3939.(*bcReadFailure); ok {
+func F__confBoxOwnerSeal(ctx context.Context, keys []int64) ([]models.ConfSeal, error) {
+	ex_3948, ex_3949 := litedbmodel_runtime.Query[models.ConfSeal](ctx, "SELECT * FROM conf_seals WHERE owner_id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead130Fields, bcRead130)
+	if ex_3949 != nil {
+		if original, ok := ex_3949.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3939)
+		return nil, bcOpFailed(ex_3949)
 	}
-	ex_3941 := make([]_bc_Pair_int_string, len(ex_3938))
-	for ex_3942, ex_3940 := range ex_3938 {
-		ex_3941[ex_3942] = _bc_Pair_int_string{A: ex_3940.F__lm_n, B: ex_3940.Name}
-	}
-	return ex_3941, nil
+	return ex_3948, nil
 }
 
-func F__confReaderSameNote(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
-	ex_3944, ex_3945 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-	if ex_3945 != nil {
-		if original, ok := ex_3945.(*bcReadFailure); ok {
+func F__confBoxPlaceSeal(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfSeal, error) {
+	ex_3951, ex_3952 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
+	if ex_3952 != nil {
+		return nil, bcOpFailed(ex_3952)
+	}
+	ex_3953, ex_3954 := litedbmodel_runtime.Query[models.ConfSeal](ctx, "SELECT * FROM conf_seals WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", []any{ex_3951}, "", "", int64(0), int64(0), nil, bcRead130Fields, bcRead130)
+	if ex_3954 != nil {
+		if original, ok := ex_3954.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3945)
+		return nil, bcOpFailed(ex_3954)
 	}
-	return ex_3944, nil
+	return ex_3953, nil
 }
 
-func F__confReaderOwnNote(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
-	ex_3947, ex_3948 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-	if ex_3948 != nil {
-		if original, ok := ex_3948.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3948)
-	}
-	return ex_3947, nil
-}
-
-func F__confReaderOwnNotes(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
-	ex_3950, ex_3951 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
-	if ex_3951 != nil {
-		if original, ok := ex_3951.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_3951)
-	}
-	return ex_3950, nil
-}
-
-func F__confRateUses(ctx context.Context, keys []string) ([]models.ConfRateUse, error) {
-	ex_3953 := []string{"rate_k"}
-	ex_3954 := F__CastColumns{Bool: nil, Text: &ex_3953, Passthrough: nil}
-	ex_3955 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3954}
-	ex_3956, ex_3957 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3955, bcRead159Fields, bcRead159)
+func F__confBoxOwnerNotes(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
+	ex_3956, ex_3957 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
 	if ex_3957 != nil {
 		if original, ok := ex_3957.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -19246,15 +19134,23 @@ func F__confRateUses(ctx context.Context, keys []string) ([]models.ConfRateUse, 
 	return ex_3956, nil
 }
 
-func F__confRateGroupUses(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]models.ConfRateUse, error) {
-	ex_3959, ex_3960 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
+func F__confBoxPlaceLines(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.ConfLine, error) {
+	ex_3959, ex_3960 := litedbmodel_runtime.Tuples[int64, int64](ctx, keys)
 	if ex_3960 != nil {
 		return nil, bcOpFailed(ex_3960)
 	}
-	ex_3961 := []string{"rate_k"}
-	ex_3962 := F__CastColumns{Bool: nil, Text: &ex_3961, Passthrough: nil}
-	ex_3963 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3962}
-	ex_3964, ex_3965 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3959}, "", "", int64(0), int64(0), &ex_3963, bcRead159Fields, bcRead159)
+	ex_3961, ex_3962 := litedbmodel_runtime.Query[models.ConfLine](ctx, "SELECT * FROM conf_lines WHERE (order_id, line_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY line_no ASC", []any{ex_3959}, "", "", int64(0), int64(0), nil, bcRead116Fields, bcRead116)
+	if ex_3962 != nil {
+		if original, ok := ex_3962.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3962)
+	}
+	return ex_3961, nil
+}
+
+func F__confWordUses(ctx context.Context, keys []string) ([]models.ConfWordUse, error) {
+	ex_3964, ex_3965 := litedbmodel_runtime.Query[models.ConfWordUse](ctx, "SELECT * FROM conf_word_uses WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead133Fields, bcRead133)
 	if ex_3965 != nil {
 		if original, ok := ex_3965.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
@@ -19264,18 +19160,124 @@ func F__confRateGroupUses(ctx context.Context, keys []litedbmodel_runtime.F__Pai
 	return ex_3964, nil
 }
 
-func F__confRateLastUse(ctx context.Context, keys []string) ([]models.ConfRateUse, error) {
-	ex_3967 := []string{"rate_k"}
-	ex_3968 := F__CastColumns{Bool: nil, Text: &ex_3967, Passthrough: nil}
-	ex_3969 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3968}
-	ex_3970, ex_3971 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), &ex_3969, bcRead159Fields, bcRead159)
-	if ex_3971 != nil {
-		if original, ok := ex_3971.(*bcReadFailure); ok {
+func F__confWordUsesEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3966, ex_3967 := litedbmodel_runtime.Query[ConfWordUseKeyWord](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_word_uses.word) AS word FROM conf_word_uses JOIN json_each(?) _keys ON conf_word_uses.word = +_keys.value GROUP BY _keys.key + 1, conf_word_uses.word COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead134Fields, bcRead134)
+	if ex_3967 != nil {
+		if original, ok := ex_3967.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_3971)
+		return nil, bcOpFailed(ex_3967)
 	}
-	return ex_3970, nil
+	ex_3969 := make([]_bc_Pair_int_string, len(ex_3966))
+	for ex_3970, ex_3968 := range ex_3966 {
+		ex_3969[ex_3970] = _bc_Pair_int_string{A: ex_3968.F__lm_n, B: ex_3968.Word}
+	}
+	return ex_3969, nil
 }
 
-var ComponentNamesNativeRaw = []string{"posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "renameUnpublished", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsOfNumber", "labelsOfNumbers", "labelsOfFraction", "labelsKeyed", "labelsCast", "labelsOfFlag", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByUidEqual", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse"}
+func F__confLinkUser(ctx context.Context, keys []string) ([]models.ConfUser, error) {
+	ex_3972, ex_3973 := litedbmodel_runtime.QueryRows[models.ConfUser](ctx, "SELECT * FROM conf_users WHERE name IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead26Fields, bcRead26)
+	if ex_3973 != nil {
+		if original, ok := ex_3973.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3973)
+	}
+	return ex_3972, nil
+}
+
+func F__confLinkUserEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
+	ex_3974, ex_3975 := litedbmodel_runtime.Query[ConfUserKeyName](ctx, "SELECT _keys.key + 1 AS _lm_n, MIN(conf_users.name) AS name FROM conf_users JOIN json_each(?) _keys ON conf_users.name = +_keys.value GROUP BY _keys.key + 1, conf_users.name COLLATE BINARY", []any{keys}, "", "", int64(0), int64(0), nil, bcRead138Fields, bcRead138)
+	if ex_3975 != nil {
+		if original, ok := ex_3975.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3975)
+	}
+	ex_3977 := make([]_bc_Pair_int_string, len(ex_3974))
+	for ex_3978, ex_3976 := range ex_3974 {
+		ex_3977[ex_3978] = _bc_Pair_int_string{A: ex_3976.F__lm_n, B: ex_3976.Name}
+	}
+	return ex_3977, nil
+}
+
+func F__confReaderSameNote(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
+	ex_3980, ex_3981 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+	if ex_3981 != nil {
+		if original, ok := ex_3981.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3981)
+	}
+	return ex_3980, nil
+}
+
+func F__confReaderOwnNote(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
+	ex_3983, ex_3984 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+	if ex_3984 != nil {
+		if original, ok := ex_3984.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3984)
+	}
+	return ex_3983, nil
+}
+
+func F__confReaderOwnNotes(ctx context.Context, keys []int64) ([]models.ConfNote, error) {
+	ex_3986, ex_3987 := litedbmodel_runtime.Query[models.ConfNote](ctx, "SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", []any{keys, int64(0)}, "", "", int64(0), int64(0), nil, bcRead12Fields, bcRead12)
+	if ex_3987 != nil {
+		if original, ok := ex_3987.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3987)
+	}
+	return ex_3986, nil
+}
+
+func F__confRateUses(ctx context.Context, keys []string) ([]models.ConfRateUse, error) {
+	ex_3989 := []string{"rate_k"}
+	ex_3990 := F__CastColumns{Bool: nil, Text: &ex_3989, Passthrough: nil}
+	ex_3991 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3990}
+	ex_3992, ex_3993 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), &ex_3991, bcRead159Fields, bcRead159)
+	if ex_3993 != nil {
+		if original, ok := ex_3993.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_3993)
+	}
+	return ex_3992, nil
+}
+
+func F__confRateGroupUses(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, string]) ([]models.ConfRateUse, error) {
+	ex_3995, ex_3996 := litedbmodel_runtime.Tuples[int64, string](ctx, keys)
+	if ex_3996 != nil {
+		return nil, bcOpFailed(ex_3996)
+	}
+	ex_3997 := []string{"rate_k"}
+	ex_3998 := F__CastColumns{Bool: nil, Text: &ex_3997, Passthrough: nil}
+	ex_3999 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_3998}
+	ex_4000, ex_4001 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", []any{ex_3995}, "", "", int64(0), int64(0), &ex_3999, bcRead159Fields, bcRead159)
+	if ex_4001 != nil {
+		if original, ok := ex_4001.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_4001)
+	}
+	return ex_4000, nil
+}
+
+func F__confRateLastUse(ctx context.Context, keys []string) ([]models.ConfRateUse, error) {
+	ex_4003 := []string{"rate_k"}
+	ex_4004 := F__CastColumns{Bool: nil, Text: &ex_4003, Passthrough: nil}
+	ex_4005 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_4004}
+	ex_4006, ex_4007 := litedbmodel_runtime.Query[models.ConfRateUse](ctx, "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", []any{keys}, "", "", int64(0), int64(0), &ex_4005, bcRead159Fields, bcRead159)
+	if ex_4007 != nil {
+		if original, ok := ex_4007.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_4007)
+	}
+	return ex_4006, nil
+}
+
+var ComponentNamesNativeRaw = []string{"posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "renameUnpublished", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsCast", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByUidEqual", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse"}

@@ -150,7 +150,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       const lists: unknown[] = [[5, 7], [], dbIn([5]), dbCastIn([5], 'bigint'), dbCast([5], 'bigint')];
       for (const list of lists) {
         for (const conditions of [
-          [[Nest.num, ['x', list]]],
+          [[Nest.num, [5n, list]]],
           [sql`${Nest.num} IN (${[list] as never})`],
           [[sql`${Nest.num} BETWEEN ? AND ?`, [5n, list]]],
           [[sql`${Nest.num} < ?`, [list]]],
@@ -166,7 +166,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(await ids([['num', dbIn([7])]])).toEqual([2n]);
       // The list of an `IN (?)` among other placeholders is its values, which mysql2 writes.
       if (dialect === 'mysql') expect(await ids([[`${Nest.id} IN (?) AND ${Nest.num} = ?`, [[1, 2], 5n]]])).toEqual([1n]);
-      await expect(ids([Nest.exists([[Nest.num, ['x', ['y']]]] as never)])).rejects.toThrow('a list is no value of a column');
+      await expect((async () => ids([Nest.exists([[Nest.num, [5n, ['y']]]] as never)]))()).rejects.toThrow('a list is no value of a column');
       // Two columns are named, and neither holds lists.
       await expect(DBModel.transaction(() => Nest.delete([sql`${Nest.id} > ${0n} AND ${Nest.title} NOT IN (${['q', ['r']] as never})`] as never))).rejects.toThrow('a list is no value of a column');
       // SQL of `sql`, `sql.raw` and `sql.ref` is no value, whatever the column; inside `sql` it is written.
@@ -177,7 +177,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
         }
       }
       expect(await ids([sql`${Nest.num} < ${sql.raw('6')}`])).toEqual([1n]);
-      if (dialect !== 'mysql') {
+      if (dialect === 'postgres') {
         await DBModel.transaction(() => Nest.update([[Nest.id, 1n]], [[Nest.tags, ['a', 'b']]]));
         expect(await ids([[sql`${Nest.tags} = ?`, [['a', 'b']]]])).toEqual([1n]);
       }

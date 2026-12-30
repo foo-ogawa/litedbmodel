@@ -6,7 +6,7 @@
  *   tsx report.ts --save        # and the numbers of PostgreSQL into ../../results/benchmark-results.csv, of which the documents are made
  */
 
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { median } from '../../stats.mjs';
@@ -38,7 +38,9 @@ for (const file of files) {
 // @implements BENCH-3
 if (save) {
   const { times } = read(join(RESULTS, 'libs.postgres.csv'));
-  const rows = ['Operation,ORM,Median,IQR,StdDev,Min,Max,Iterations'];
+  // The version that was measured, beside its numbers: the documents show this one, whatever package.json says later.
+  const { version } = JSON.parse(readFileSync(join(RESULTS, '..', '..', '..', 'package.json'), 'utf8')) as { version: string };
+  const rows = ['Operation,ORM,Median,IQR,StdDev,Min,Max,Iterations,Version'];
   for (const { id, label } of ORM_OPS) {
     for (const [name, series] of Object.entries(PUBLISHED)) {
       const ms = [...(times.get(id)?.get(name)?.values() ?? [])].flat().map((us) => us / 1000).sort((a, b) => a - b);
@@ -46,7 +48,7 @@ if (save) {
       const mean = ms.reduce((a, b) => a + b, 0) / ms.length;
       const deviation = Math.sqrt(ms.reduce((a, b) => a + (b - mean) ** 2, 0) / ms.length);
       const quartile = (q: number): number => ms[Math.floor((ms.length - 1) * q)];
-      rows.push(`"${label}","${series}",${[median(ms), quartile(0.75) - quartile(0.25), deviation, ms[0], ms[ms.length - 1]].map((n) => n.toFixed(4)).join(',')},${ms.length}`);
+      rows.push(`"${label}","${series}",${[median(ms), quartile(0.75) - quartile(0.25), deviation, ms[0], ms[ms.length - 1]].map((n) => n.toFixed(4)).join(',')},${ms.length},${version}`);
     }
   }
   writeFileSync(join(RESULTS, '..', '..', 'results', 'benchmark-results.csv'), rows.join('\n'));

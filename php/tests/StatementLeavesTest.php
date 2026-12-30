@@ -194,4 +194,21 @@ final class StatementLeavesTest extends TestCase
         self::assertSame('{"place":null}', Leaves::jsonText((object) ['place' => null], ''));
         self::assertSame('"a \\"b\\""', Leaves::jsonText('a "b"', ''));
     }
+
+    /** A text for a DECIMAL column that writes no number fails, and one that does stays as it is. */
+    // @verifies COL-4-02
+    public function testNumeralTakesATextThatWritesANumber(): void
+    {
+        foreach (['0', '-1', '+1.50', '1.', '.5', '1e3', '-1.5E-7', '123456789012345678901234567890.5'] as $text) {
+            $this->assertSame($text, Leaves::numeral($text));
+        }
+        $taken = [];
+        foreach (['', ' 1', '1 ', "1\n", 'a', '.', '-', 'e3', '1e', '1e+', '1.2.3', '1,5', '+-1', '0x10', 'NaN', 'Infinity', "\u{0661}"] as $text) {
+            try {
+                $taken[] = Leaves::numeral($text);
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        $this->assertSame([], $taken);
+    }
 }

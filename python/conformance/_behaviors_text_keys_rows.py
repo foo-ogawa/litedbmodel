@@ -75,15 +75,6 @@ class Tagged:
     tags: str | None = None
 
 
-@dataclass(slots=True, kw_only=True)
-class Number:
-    id: int
-    kind: str | None = None
-    code: str | None = None
-    name: str | None = None
-    note: str | None = None
-
-
 class _Reads:
     """What the relations are read with: the module of TextKeys sets it."""
 

@@ -177,7 +177,7 @@ describe('SQLite Driver', () => {
 
       // SQLite stores boolean as 1/0, so query with 1
       // @ts-expect-error the type of a boolean column takes no number; the database still answers it
-      const activeUsers = await UserModel.find([[UserModel.is_active, 1]]);
+      const activeUsers = await UserModel.find([[UserModel.is_active, true]]);
       expect(activeUsers.length).toBe(1);
       expect(activeUsers[0].name).toBe('David');
     });
@@ -393,7 +393,7 @@ describe('SQLite Driver', () => {
 
       // SQLite stores boolean as 1/0
       // @ts-expect-error the type of a boolean column takes no number; the database still answers it
-      const activeCount = await UserModel.count([[UserModel.is_active, 1]]);
+      const activeCount = await UserModel.count([[UserModel.is_active, true]]);
       expect(activeCount).toBe(1);
     });
   });

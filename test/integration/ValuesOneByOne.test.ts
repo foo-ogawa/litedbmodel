@@ -10,43 +10,31 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, hasMany, Middleware, model } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
 
-type Family = 'bigint' | 'date' | 'datetime' | 'decimal' | 'float' | 'passthrough' | 'text';
+type Family = 'bigint' | 'datetime' | 'decimal' | 'float' | 'text';
 /** What a call takes: values of the column, or of it and of `n`, which is 1 in every row, or the ends of a range. */
-type Way = 'between' | 'keys' | 'list' | 'other' | 'stored' | 'tuples';
+type Way = 'between' | 'keys' | 'list' | 'other' | 'tuples';
 
 const NEAR = ['1.5', '1.50000000000000001', '7', '7.00000000000000001'];
 const TEXTS = ['1.5', '7', '07', '70', '10'];
 const LONG = ['7', '9007199254740992', '9007199254740993'];
-const NOON = new Date(2026, 0, 2, 12, 4, 5);
 const CASES: [dialect: 'mysql' | 'postgres', type: string, family: Family, rows: string[], way: Way, values: unknown[], expected: string][] = [
-  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'keys', ['7', 1.5], '1,3'],
-  ['mysql', 'DECIMAL(40,20)', 'text', NEAR, 'keys', [1.5], '1'],
-  ['mysql', 'BIGINT', 'bigint', LONG, 'keys', [7n, 9007199254740993n, '9007199254740993'], '1,3'],
-  ['mysql', 'BIGINT', 'passthrough', LONG, 'keys', [7n, 9007199254740993n], '1,3'],
+  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'keys', ['7', '1.5'], '1,3'],
+  ['mysql', 'BIGINT', 'bigint', LONG, 'keys', [7n, 9007199254740993n], '1,3'],
   ['mysql', 'VARCHAR(40)', 'text', ['abc', '1.5', "it's", 'x'], 'tuples', ['abc', '1.5', "it's"], '1,2,3'],
   ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'tuples', ['1.5'], '1'],
   ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'tuples', ['1.5', 7n], '1,3'],
-  ['mysql', 'DECIMAL(40,20)', 'text', NEAR, 'list', [1.5, null], '1'],
   ['mysql', 'DECIMAL(40,20)', 'text', NEAR, 'other', ['1.5', '7'], '1,3'],
-  ['mysql', 'DECIMAL(40,20)', 'float', NEAR, 'other', ['1.5', '7'], '1,3'],
   ['mysql', 'DATETIME', 'text', ['2026-01-02 03:04:05', '2026-01-02 12:04:05'], 'other', ['2026-01-02T12:04:05+09:00', '2020-01-01 00:00:00'], '1'],
   ['mysql', 'DATETIME', 'datetime', ['2026-01-02 03:04:05', '2026-01-02 12:04:05'], 'keys', ['2026-01-02T12:04:05+09:00'], '1'],
   ['mysql', 'TIMESTAMP', 'datetime', ['2026-01-02 03:04:05', '2026-01-02 12:04:05', '2026-01-03 00:00:00'], 'keys', ['2026-01-02T12:04:05+09:00', '2026-01-03 00:00:00'], '1,3'],
-  ['mysql', 'DATE', 'date', ['2026-01-02', '2026-01-03'], 'other', [NOON, NOON], '1'],
-  ['mysql', 'BIGINT UNSIGNED', 'bigint', ['7', '18446744073709551614', '18446744073709551615'], 'list', ['18446744073709551614', null], '2'],
-  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['7', 7], '2,3'],
-  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', [1, '7'], '1,2,3'],
-  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['0', 7], '1,2,3'],
-  ['mysql', 'VARCHAR(40)', 'passthrough', TEXTS, 'between', ['1.5', 7], '1,2,3'],
-  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'between', ['1.5', 7], '1,2,3'],
-  ['mysql', 'BIGINT', 'bigint', LONG, 'between', ['1.5', 9007199254740992n], '1,2'],
-  ['mysql', 'BIGINT', 'bigint', LONG, 'between', [9007199254740993n, 1e30], '3'],
-  ['mysql', 'BIT(8)', 'passthrough', ['5', '7'], 'list', [5n], '1'],
-  ['mysql', 'VARCHAR(40)', 'passthrough', ['7', '07', '8'], 'list', [7], '1,2'],
-  ['mysql', "ENUM('a','b','1')", 'text', [], 'stored', ['1', 1, 'a'], '1,1,a'],
+  ['mysql', 'BIGINT UNSIGNED', 'bigint', ['7', '18446744073709551614', '18446744073709551615'], 'list', [18446744073709551614n, null], '2'],
+  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['7', 7n], '2,3'],
+  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', [1n, '7'], '1,2,3'],
+  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['0', 7n], '1,2,3'],
+  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'between', ['1.5', 7n], '1,2,3'],
+  ['mysql', 'BIGINT', 'bigint', LONG, 'between', [7n, 9007199254740992n], '1,2'],
+  ['mysql', 'BIGINT', 'bigint', LONG, 'between', [9007199254740993n, 10n ** 30n], '3'],
   ['postgres', 'REAL', 'float', ['1.5', '0.1', '2'], 'tuples', [1.5, 0.1], '1,2'],
-  ['postgres', 'TIMESTAMP(6)', 'passthrough', ['2026-01-02 03:04:05', '2026-01-02 12:04:05'], 'other', [NOON, NOON], '2'],
-  ['postgres', 'TIMESTAMP(6)', 'text', ['2026-01-02 03:04:05', '2026-01-02 12:04:05'], 'other', [NOON, NOON], '2'],
 ];
 
 // @verifies SQL-2, COND-13, COND-14, CRUD-5, CRUD-6
@@ -85,11 +73,6 @@ describe.skipIf(skipIntegrationTests).each([['mysql', mysqlConfig], ['postgres',
         for (const [at, value] of rows.entries()) await Base.execute(`INSERT INTO ${table(i)} VALUES (${at + 1}, ${type.startsWith('BIT') ? value : `'${value.replaceAll("'", "''")}'`}, 1)`);
       });
       await seed();
-      if (way === 'stored') {
-        await Base.transaction(() => Row.createMany(values.map((v, at) => [[Row.id, BigInt(at)], [Row.v, v]]) as never));
-        expect((await Base.execute(`SELECT v FROM ${table(i)} ORDER BY id`)).rows.map((r) => r.v).join()).toBe(expected);
-        return;
-      }
       if (way === 'keys') {
         await Base.transaction(() => Keyed.updateMany(values.map((v) => [[Keyed.v, v], [Keyed.n, 9n]]) as never, { keyColumns: Keyed.v } as never));
         expect(await ids('n = 9')).toBe(expected);

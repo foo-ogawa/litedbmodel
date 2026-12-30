@@ -6,11 +6,13 @@
  * which can be used as computed property keys in object literals.
  */
 
-import { DBNoValue, DBArrayValue, DBListOfTable, DBTupleIn, DBCast, DBCastArray, DBToken, nestedLists, comparedWith, conditionNames, ownColumn, type DBDynamicValue, type DBImmediateValue, type OtherTable } from './DBValues';
+import { DBNoValue, DBArrayValue, DBBoolValue, DBListOfTable, DBParentRef, DBTupleIn, DBCast, DBCastArray, DBToken, nestedLists, comparedWith, conditionNames, ownColumn, type DBDynamicValue, type DBImmediateValue, type OtherTable } from './DBValues';
 import { assertOneValue, assertValue, isListOrObject } from './one-value';
+import { checkArgument, checkKeys, checkUse, checkValue, TAKEN_AS_THEY_ARE, type Family, type Use } from './value-types';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, columnNamed, columnsOf, typedFragment } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
 import { castsConditionValue } from './drivers/pg-array-param';
+import { formatLocalDate } from './TypeCast';
 import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 import { dialectFor, type DialectName } from './scp/dialect';
 
@@ -131,8 +133,8 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
   readonly modelClass?: object;
   /** The declared type says that a value is no list and no object. @internal */
   readonly oneValue?: boolean;
-  /** The declared type says that the column holds a text: a UUID is one. @internal */
-  readonly text?: boolean;
+  /** The `@column` family it is declared with, which says the values it takes. @internal */
+  readonly family?: Family;
 
   /** Brand for type discrimination - enables static analysis to distinguish from regular variables */
   readonly _brand: 'Column';
@@ -657,12 +659,10 @@ type TypeOfColumn<V> = [V][V extends unknown ? 0 : never];
 /**
  * What a column ACCEPTS on write, given the type it READS BACK.
  *
- * A `@column.datetime()` / `.date()` / `.decimal()` column reads a string, the column's own textual form, but the write
- * path still takes the JS value that string stands for: a `Date` goes through the driver's dialect-specific datetime
- * serializer (MySQL wants a local `YYYY-MM-DD HH:mm:ss`, PostgreSQL an ISO instant, and getting that right is the
- * library's job, not the caller's), and a `bigint` is written as its exact digits. TypeScript cannot tell those columns
- * from a plain text one, so the widening applies to every string column.
- * An integer column reads a `bigint`, and takes a `number` too. Every column takes `dbNow()`, `dbRaw()` and `dbDynamic()`.
+ * A `@column.datetime()` column reads its own textual form and takes a `Date` too, which the driver's own serializer writes;
+ * a `@column.decimal()` one takes a `bigint`. The type of a property does not say which family declares it, so to TypeScript
+ * every column read as a string takes both: one of another family fails when it is given, before a statement is sent
+ * ({@link checkValue}). An integer column takes a `number` that is an integer. Every column takes `dbNow()`, `dbRaw()` and `dbDynamic()`.
  *
  * @category Column
  */
@@ -859,34 +859,47 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  * @internal
  */
 // @implements COND-12
-export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
-  // A text, a number and the like is no list, no object, no SQL and no SKIP: it is only written as the column stores it
-  if (value === null || value === undefined || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'symbol')) {
-    return value === undefined ? value : asText(col, col.serialize === undefined ? value : col.serialize(value, typeCast), typeCast);
-  }
+export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast, use: Use = 'equal'): unknown {
+  if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
   // An element of a list is checked where it is converted here, or else where it is written (`refuseList`).
   if (!Array.isArray(value)) assertValue(value, col.columnName);
-  if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
-  const serialize = col.serialize;
-  if (serialize === undefined) return asText(col, value, typeCast);
+  // `[column, a list]` is membership in the list (COND-1)
+  checkCompared(col, value, use === 'equal' && Array.isArray(value) ? 'list' : use, typeCast);
+  const { serialize } = col;
+  if (serialize === undefined || value === undefined) return value;
   // SQL (`dbRaw`, `dbNow`) is no value of the column: it is written into the statement.
-  const one = (v: unknown): unknown => {
-    if (v instanceof DBToken) return v;
-    assertValue(v, col.columnName);
-    return serialize(v, typeCast);
-  };
-  return asText(col, Array.isArray(value) ? value.map(one) : one(value), typeCast);
+  const one = (v: unknown): unknown => (v instanceof DBToken ? v : serialize(v, typeCast));
+  return Array.isArray(value) ? value.map(one) : one(value);
 }
 
 /**
- * `value` of a condition on `col`. MySQL compares a text with a number as numbers, where `'abc'` is 0: a number or a boolean
- * for a column of texts is sent as the text it is stored as there, so that it is compared as one. PostgreSQL compares no text
- * with a number: pg and PDO send every value as a text, and an argument of the generated code is made one for the others.
+ * Fails a value a condition compares `col` with, unless the column takes it and can be compared so ({@link checkValue}). A list
+ * is checked by each of its values, and so is one that `dbIn()` or a method of the column made. SQL, and a value the caller
+ * casts (`dbCast()`), are the caller's.
  */
-// @implements COND-12
-function asText(col: Column<any, any>, value: unknown, typeCast: DriverTypeCast | undefined): unknown {
-  const written = col.text === true ? WRITTEN[typeCast?.driverName as string] : undefined;
-  return written === undefined ? value : textOf(value, written);
+// @implements COL-4, COND-12
+function checkCompared(col: Column<any, any>, value: unknown, use: Use, typeCast: DriverTypeCast | undefined): void {
+  const { family, columnName } = col;
+  // A SKIP in the place of a value is named where the statement is made
+  if (family === undefined || value === null || value === undefined || value === SKIP) return;
+  const driver = typeCast?.driverName;
+  if (value instanceof DBToken) {
+    const argument = value.argument?.();
+    if (argument !== undefined) return checkArgument(family, columnName, argument, use, driver);
+    if (value instanceof DBParentRef) return checkKeys(value, col);
+    if (value instanceof DBBoolValue) return checkCompared(col, true, use, typeCast);
+    if (value instanceof DBArrayValue) return checkCompared(col, value.value, 'list', typeCast);
+    if ((value instanceof DBCast || value instanceof DBCastArray) && methodColumns.get(value) === col) return checkCompared(col, value.value, use, typeCast);
+    return;
+  }
+  checkUse(family, columnName, use, driver);
+  if (use !== 'list' || !Array.isArray(value)) return checkValue(family, columnName, value, driver);
+  const taken = TAKEN_AS_THEY_ARE[family];
+  for (const v of value) {
+    if (typeof v === taken) continue;
+    if (v instanceof DBToken) checkCompared(col, v, use, typeCast);
+    else if (v !== SKIP) checkValue(family, columnName, v, driver);
+  }
 }
 
 /** A type of texts of a cast: MySQL is sent the value of a cast without the cast. */
@@ -909,9 +922,9 @@ function textOf(value: unknown, written: Written): unknown {
   return value;
 }
 
-/** `value` as MySQL writes it in a column of texts: an exponent has no `+`, and one of -15 or more is written out. @internal */
+/** `value` as MySQL writes it in a column of texts: an exponent has no `+`, and one of -15 or more is written out. */
 // @implements COND-12, CRUD-5-1
-export function storedText(value: number | bigint | boolean): string {
+function storedText(value: number | bigint | boolean): string {
   if (typeof value === 'boolean') return value ? '1' : '0';
   const text = String(value);
   const [, sign, digits, fraction = '', plus, exponent] = /^(-?)(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(text) ?? [];
@@ -927,46 +940,46 @@ type Written = (value: number | bigint | boolean) => unknown;
 // @implements COND-12, GEN-4
 const WRITTEN: Readonly<Record<string, Written>> = { mysql: storedText, postgres: (value) => value };
 
-/** Is `value` an argument of the generated code or one with one in it? `own`: or a number or a boolean itself. */
-// @implements COND-12, GEN-4
-function holdsNumber(value: unknown, own: boolean): boolean {
-  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'boolean') return own;
-  if (value instanceof DBToken && value.asText !== undefined) return true;
-  if (value instanceof DBCast) return holdsNumber(value.value, own);
-  return (value instanceof DBArrayValue || value instanceof DBCastArray) && (value.value as unknown[]).some((v) => holdsNumber(v, own));
-}
-
-/** The columns of a model that hold a text, by name. */
-// @implements COND-12
-const TEXT_COLUMNS = new WeakMap<object, ReadonlySet<string>>();
-
-/** {@link asText} of the values of the condition `text`: each `?` takes the one of the column it is compared with. `built` is what `sql` made of it. */
-// @implements COND-2, COND-12
-function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefined, model: ColumnsHolder | undefined, built?: unknown): unknown {
+/** `value`, that the caller casts to a type of texts, as a text: MySQL is sent the value of a cast without the cast. */
+// @implements COND-8, COND-12
+function castToText(value: unknown, typeCast: DriverTypeCast | undefined): unknown {
   const written = WRITTEN[typeCast?.driverName as string];
   if (written === undefined) return value;
-  const isNumber = (v: unknown): boolean => holdsNumber(v, written === storedText);
-  if (!(Array.isArray(value) ? value.some(isNumber) : isNumber(value))) return value;
-  // A key without a `?` is the column itself
-  const { count, runs } = text.includes('?') ? comparedWith(text) : { count: 1, runs: [{ name: text.slice(text.lastIndexOf('.') + 1), end: 1 }] };
-  let own = model === undefined ? undefined : TEXT_COLUMNS.get(model);
+  return Array.isArray(value) ? (value.some((v) => v instanceof DBCast) ? value.map((v) => castToText(v, typeCast)) : value) : value instanceof DBCast || value instanceof DBCastArray ? textOf(value, written) : value;
+}
+
+/** The columns of a model, by name. */
+// @implements COND-12
+const COLUMNS = new WeakMap<object, ReadonlyMap<string, Column<any, any>>>();
+
+/** {@link checkCompared} of the values of the condition `text`: each `?` with the column it is compared with, where the text says one. `built` is what `sql` made of it. */
+// @implements COL-4, COND-2, COND-12
+function checkTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefined, model: ColumnsHolder | undefined, built?: unknown): void {
+  let own = model === undefined ? undefined : COLUMNS.get(model);
   if (model !== undefined && own === undefined) {
     const columns = [...(model._columnMeta?.keys() ?? [])].map((property) => (model as unknown as Record<string, Column<any, any>>)[property]);
-    TEXT_COLUMNS.set(model, (own = new Set(columns.filter((col) => col.text === true).map((col) => col.columnName))));
+    COLUMNS.set(model, (own = new Map(columns.map((col) => [col.columnName, col]))));
   }
-  const isText = (name: string | undefined): boolean => name !== undefined && (columnNamed(built, name)?.text ?? own?.has(name)) === true;
-  if (!Array.isArray(value) || count === 1) return isText(runs[0]?.name) ? textOf(value, written) : value;
-  let sent = value;
+  const check = (name: string | undefined, of: string, v: unknown, use: Use): void => {
+    if (name === undefined) return;
+    const col = columnNamed(built, name) ?? own?.get(name);
+    // The same name of another table is a column that only the text knows.
+    if (col !== undefined && ownColumn(of + name, col.tableName) === name) checkCompared(col, v, use, typeCast);
+  };
+  // A key without a `?` is the column itself
+  const dot = text.lastIndexOf('.') + 1;
+  if (!text.includes('?')) return check(text.slice(dot), text.slice(0, dot), value, Array.isArray(value) ? 'list' : 'equal');
+  const { count, runs } = comparedWith(text);
+  // The value of the one `?`, or a list: of the values for it, or, for `IN (?)`, the list itself
+  if (!Array.isArray(value) || count === 1) {
+    const [{ name, of, use }] = runs;
+    return !Array.isArray(value) || use === 'list' ? check(name, of, value, use) : value.forEach((v) => check(name, of, v, use));
+  }
   let start = 0;
-  for (const { name, end } of runs) {
-    for (let i = start; i < end; i++) if (isNumber(value[i])) {
-      if (!isText(name)) break;
-      if (sent === value) sent = [...value];
-      sent[i] = textOf(value[i], written);
-    }
+  for (const { name, of, use, end } of runs) {
+    for (let i = start; i < end; i++) check(name, of, value[i], use);
     start = end;
   }
-  return sent;
 }
 
 // @implements COND-10
@@ -1005,37 +1018,33 @@ function listOfColumn(text: string, col: Column<any, any> | undefined, value: un
 }
 
 /**
- * A `Date` compared with `col`, as the column stores it, also one that `dbIn()` or a method of the column (`User.at.eq()`)
- * holds; with no one column, the instant. Every other value is bound as it is, and so is one of a cast to another type.
+ * A `Date` compared with `col` as the instant it is, in the form of the driver, also one that `dbIn()` or a method of the column
+ * (`User.at.eq()`) holds. One the caller casts to the type of the column is, for a column of days, its day in the time zone the
+ * program runs in. Every other value is bound as it is, and so is one of a cast to another type.
  */
 // @implements COND-14, COND-12
-export function comparedTime(col: Column<any, any> | undefined, value: unknown, typeCast?: DriverTypeCast): unknown {
+export function comparedTime(col: Column<any, any> | undefined, value: unknown, typeCast?: DriverTypeCast, inDays = false): unknown {
   if (Array.isArray(value)) {
-    const compared = value.map((v) => comparedTime(col, v, typeCast));
+    const compared = value.map((v) => comparedTime(col, v, typeCast, inDays));
     if (nestedLists.has(value)) nestedLists.add(compared);
     return compared;
   }
-  if (value instanceof DBArrayValue || ((value instanceof DBCast || value instanceof DBCastArray) && value.sqlType === col?.sqlCast)) {
+  const cast = (value instanceof DBCast || value instanceof DBCastArray) && value.sqlType === col?.sqlCast;
+  if (value instanceof DBArrayValue || cast) {
     const held = value.value;
     if (!(held instanceof Date || (Array.isArray(held) && held.some((v) => v instanceof Date)))) return value;
-    return Object.assign(Object.create(Object.getPrototypeOf(value) as object) as DBToken, value, { value: comparedTime(col, held, typeCast) });
+    return Object.assign(Object.create(Object.getPrototypeOf(value) as object) as DBToken, value, { value: comparedTime(col, held, typeCast, cast && col?.sqlCast === 'date') });
   }
   if (!(value instanceof Date)) return value;
-  return col === undefined ? (typeCast?.serializeDatetime(value) ?? value) : serializeCondValue(col, value, typeCast);
+  return inDays ? formatLocalDate(value) : (typeCast?.serializeDatetime(value) ?? value);
 }
 
-/** {@link comparedTime} of the values of the condition `text`: of several, one compared with a column declared one of days is its day, and with one that is not declared one of times it is bound as it is, for the driver to write. */
-// @implements COND-14
-function comparedTimes(text: string, value: unknown, typeCast: DriverTypeCast | undefined, model: ColumnsHolder | undefined): unknown {
-  const only = columnIn(model, text);
-  if (only !== undefined || !Array.isArray(value) || !value.some((v) => v instanceof Date)) return comparedTime(only, value, typeCast);
-  const { count, runs } = comparedWith(text);
-  if (count !== value.length) return comparedTime(undefined, value, typeCast);
-  return value.map((v, i) => {
-    const col = v instanceof Date ? columnIn(model, runs.find(({ end }) => i < end)?.name ?? '') : undefined;
-    if (col?.sqlCast === 'date') return comparedTime(col, v, typeCast);
-    return col !== undefined && !/^(?:timestamp|date)/.test(col.sqlCast ?? '') ? v : comparedTime(undefined, v, typeCast);
-  });
+/** `value` as a condition compares `col` with it: what the column takes, as the column stores it. @internal */
+// @implements COL-4, COND-12, COND-14
+export function comparedValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
+  if (!(value instanceof DBToken)) return serializeCondValue(col, value, typeCast);
+  checkCompared(col, value, value.argument?.()?.list === true ? 'list' : 'equal', typeCast);
+  return castToText(comparedTime(col, value, typeCast), typeCast);
 }
 
 /**
@@ -1095,7 +1104,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   if (Array.isArray(keyOrCol)) {
     const columns = keyOrCol as Column<any, any>[];
     if (holdsSkip(value)) throw skipAsValue(`the list of keys (${columns.map(nameOf).join(', ')})`);
-    const tuples = (value as unknown[][]).map(t => t.map((v, i) => serializeCondValue(columns[i], v, typeCast)));
+    const tuples = (value as unknown[][]).map(t => t.map((v, i) => serializeCondValue(columns[i], v, typeCast, 'tuple')));
     const columnNames = columns.map(nameOf);
     columns.forEach((col, i) => col.modelClass !== model && refuseJoined(tuples.map((t) => t[i]), col.columnName, () => [col], model, typeCast));
     return ['__tuple__', new DBTupleIn(columnNames, tuples, columns.map((col) => otherTable(col, model)))];
@@ -1104,11 +1113,13 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   // Handle SqlTypedFragment tuple: [sql`${Col} > ?`, value]
   if (isSqlTypedFragment(keyOrCol)) {
     refuseJoined(value, keyOrCol.sql, () => columnsOf(keyOrCol), model, typeCast);
-    return [keyOrCol.sql, listOfColumn(keyOrCol.sql, keyOrCol.column, asTexts(comparedTime(keyOrCol.column, value, typeCast), keyOrCol.sql, typeCast, model, keyOrCol), model)];
+    checkTexts(value, keyOrCol.sql, typeCast, model, keyOrCol);
+    return [keyOrCol.sql, listOfColumn(keyOrCol.sql, keyOrCol.column, castToText(comparedTime(keyOrCol.column, value, typeCast), typeCast), model)];
   }
   
   if (typeof keyOrCol === 'string') {
-    return [keyOrCol, asTexts(comparedTimes(keyOrCol, value, typeCast, model), keyOrCol, typeCast, model)];
+    checkTexts(value, keyOrCol, typeCast, model);
+    return [keyOrCol, castToText(comparedTime(columnIn(model, keyOrCol), value, typeCast), typeCast)];
   }
   
   // Column object - check if it has sqlCast
@@ -1118,9 +1129,9 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   
   // Don't wrap if value is already a DBToken (e.g., dbIn, dbNull, DBCast, etc.)
   if (value instanceof DBToken) {
-    return [nameOf(col), listOfColumn(nameOf(col), col, asText(col, comparedTime(col, value, typeCast), typeCast), model)];
+    return [nameOf(col), listOfColumn(nameOf(col), col, comparedValue(col, value, typeCast), model)];
   }
-  const bound = serializeCondValue(col, value, typeCast);
+  const bound = comparedValue(col, value, typeCast);
   
   if (castsConditionValue(sqlCast) && bound !== null) {
     // Wrap value with DBCast/DBCastArray for type casting
@@ -1150,17 +1161,19 @@ function sqlFragmentToKeyValue(
 ): [string, unknown] | null {
   if ('list' in frag && frag.list !== undefined) {
     refuseJoined(frag.list.values, frag.sql, () => columnsOf(frag), model, typeCast);
-    return [frag.list.sql, listOfColumn(frag.list.sql, frag.column, asTexts(comparedTime(frag.column, [...frag.list.values], typeCast), frag.list.sql, typeCast, model, frag), model)];
+    checkTexts(frag.list.values, frag.list.sql, typeCast, model, frag);
+    return [frag.list.sql, listOfColumn(frag.list.sql, frag.column, castToText(comparedTime(frag.column, [...frag.list.values], typeCast), typeCast), model)];
   }
   if (frag.params.length === 0) {
     // Value-free condition (e.g., IS NULL)
     return withoutValue(frag.sql);
   }
+  checkTexts(frag.params.length === 1 && !Array.isArray(frag.params[0]) ? frag.params[0] : frag.params, frag.sql, typeCast, model, frag);
   const params = comparedTime('column' in frag ? frag.column : undefined, [...frag.params], typeCast) as unknown[];
   // Several values (BETWEEN ? AND ?) are the list of them, and so is one that is a list itself: it is one value
   const value = params.length === 1 && !Array.isArray(params[0]) ? params[0] : params;
   refuseJoined(value, frag.sql, () => columnsOf(frag), model, typeCast);
-  return [frag.sql, asTexts(value, frag.sql, typeCast, model, frag)];
+  return [frag.sql, castToText(value, typeCast)];
 }
 
 // @implements COND-1, COND-3, COND-6, COND-7

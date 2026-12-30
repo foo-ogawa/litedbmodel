@@ -138,12 +138,12 @@ describe('a value that a text column refuses', () => {
   const { id, t, u } = Texts as unknown as ColumnsOf<Texts>;
   const at = new Date('2024-06-15T10:30:00.000Z');
 
-  // COL-10: the failure names the family to declare instead. The table is not made, so a statement that is sent fails otherwise
+  // COL-10: the failure names the family of the column and what it takes. The table is not made, so a statement that is sent fails otherwise
   it.each([
-    ['a Date', 'text', t, at, '@column.datetime()'],
-    ['an object', 'text', t, { a: 1 }, '@column.json'],
-    ['a Date', 'uuid', u, at, '@column.datetime()'],
-    ['an object', 'uuid', u, { a: 1 }, '@column.json'],
+    ['a Date', 'text', t, at, '@column.text(), which takes a text'],
+    ['an object', 'text', t, { a: 1 }, '@column.text(), which takes a text'],
+    ['a Date', 'uuid', u, at, '@column.uuid(), which takes a text'],
+    ['an object', 'uuid', u, { a: 1 }, '@column.uuid(), which takes a text'],
   ])('%s in a %s column fails before the statement is sent, whichever way it is written', async (_kind, _family, col, value, instead) => {
     const row = [[id, 1], [col, value]];
     const writes: (() => Promise<unknown>)[] = [

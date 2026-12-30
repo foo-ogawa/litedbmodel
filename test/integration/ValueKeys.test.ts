@@ -93,8 +93,8 @@ describe.skipIf(skipIntegrationTests)('values as keys and as batch rows', () => 
   }));
 
   for (const [dialect, config, day] of [['postgres', pgConfig, 'DATE'], ['sqlite', SQLITE, 'TEXT']] as const) {
-    it(`${dialect}: findById() takes a Date of a date key`, () => run(config, [...table('day', `v ${day} PRIMARY KEY, n INT`), `INSERT INTO ${T}_day VALUES ('2026-02-28', 1)`], async () => {
-      expect((await Day.findById({ values: [[new Date(2026, 1, 28)]] })).map((r) => r.n)).toEqual([1n]);
+    it(`${dialect}: findById() takes the day of a date key`, () => run(config, [...table('day', `v ${day} PRIMARY KEY, n INT`), `INSERT INTO ${T}_day VALUES ('2026-02-28', 1)`], async () => {
+      expect((await Day.findById({ values: [['2026-02-28']] })).map((r) => r.n)).toEqual([1n]);
     }));
   }
 
@@ -119,9 +119,9 @@ describe.skipIf(skipIntegrationTests)('values as keys and as batch rows', () => 
     expect((await parent.kids).map((k) => k.id)).toEqual([1n]);
   }));
 
-  it('postgres: updateMany() by a JSONB key', () => run(pgConfig, [...table('doc', 'doc JSONB, n INT'), `INSERT INTO ${T}_doc VALUES ('{"a": 1}', 0), ('{"a": 2}', 0)`], async () => {
-    await DBModel.transaction(() => Doc.updateMany([[[Doc.doc, { a: 1 }], [Doc.n, 7n]], [[Doc.doc, { a: 2 }], [Doc.n, 8n]]], { keyColumns: Doc.doc }));
-    expect((await Doc.find([], { order: Doc.n.asc() })).map((r) => r.n)).toEqual([7n, 8n]);
+  it('postgres: updateMany() takes no JSON column as a key', () => run(pgConfig, [...table('doc', 'doc JSONB, n INT'), `INSERT INTO ${T}_doc VALUES ('{"a": 1}', 0), ('{"a": 2}', 0)`], async () => {
+    await expect(DBModel.transaction(() => Doc.updateMany([[[Doc.doc, { a: 1 }], [Doc.n, 7n]]], { keyColumns: Doc.doc }))).rejects.toThrow("a column declared @column.json() cannot be used as a key (in 'doc')");
+    expect((await Doc.find([])).map((r) => r.n)).toEqual([0n, 0n]);
   }));
 
   it('mysql: a list of texts of a TIMESTAMP with offsets finds its rows', () => run(mysqlConfig, [

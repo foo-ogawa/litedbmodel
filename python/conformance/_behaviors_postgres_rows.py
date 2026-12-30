@@ -3435,16 +3435,6 @@ class ConfLabel:
     label: str | None = None
 
 
-@dataclass(slots=True, kw_only=True)
-class LabelsOfFractionConfLabel:
-    kind: str | None = None
-
-
-@dataclass(slots=True, kw_only=True)
-class LabelsOfFlagConfLabel:
-    kind: str | None = None
-
-
 class _Reads:
     """What the relations are read with: the module of Conformance sets it."""
 

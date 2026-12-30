@@ -4,15 +4,14 @@
 
 import { append } from './append';
 import { AsyncSlot } from './AsyncSlot';
-import { assertTime, encodeJsonParam } from './scp/makesql/json-array';
-import { assertValue } from './one-value';
-import { DBBoolValue, DBNullValue, DBNotNullValue, DBToken, DBSubquery, DBExists, dbDynamic, dbNow, type SubqueryCondition, type SqlCastFormatter, makeLikeString, typeHoldsList } from './DBValues';
+import { checkKeys, checkUse } from './value-types';
+import { DBBoolValue, DBNullValue, DBNotNullValue, DBToken, DBSubquery, DBExists, dbNow, type SubqueryCondition, type SqlCastFormatter, makeLikeString } from './DBValues';
 import { type DriverType } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
 import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError, TransactionClosedError } from './types';
-import { type Column, type OrderSpec, type CVs, type CondObject, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, type WriteValue, type Widened, createColumn, columnsToNames, pairsToRecord, condsToRecord, comparedTime, serializeCondValue, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
+import { type Column, type OrderSpec, type CVs, type CondObject, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, type WriteValue, type Widened, createColumn, columnsToNames, pairsToRecord, condsToRecord, comparedValue, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, registeredHere, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { bitsAs, serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
@@ -57,7 +56,7 @@ import { withWriter as scpWithWriter } from './scp/connection-routing';
 import { connectionOf, deriveModelColumns, tableNameOf, uncastColumns, type ModelClassLike } from './scp/decorator-adapter';
 import type { STATICS } from './scp/said';
 import { compileInsertMany, compileUpdateMany } from './scp/makesql/compile-crud';
-import { assertOneValue, isListOrObject, listFormatter, type ColumnTypes } from './scp/makesql/json-array';
+import { isListOrObject, listFormatter, type ColumnTypes } from './scp/makesql/json-array';
 import { currentConnectionTable, currentRequestScope, openRequestScope } from './RequestScope';
 
 // ── The checks of the values of a condition against its columns ──────────────────
@@ -526,70 +525,17 @@ export abstract class DBModel {
     return (formatters[of] ??= listFormatter(driver, tableNameOf(this as unknown as ModelClassLike), this._columnTypes(), this.isQueryBased(), uncastColumns(this as unknown as ModelClassLike), joined));
   }
 
-  /** The declared SQL type of each column. @internal */
-  // @implements SQL-2, REL-1-1
-  /** Whether `column` holds a list: an array column, a JSON column, or a passthrough column (of a type the declaration does not say). */
-  // @implements SEC-1, COL-1
-  private static _holdsList(): (column: string) => boolean {
-    const types = this._columnTypes() ?? {};
-    const uncast = uncastColumns(this as unknown as ModelClassLike);
-    const lists = new Set([...uncast, ...Object.keys(types).filter((column) => typeHoldsList(types[column]))]);
-    return (column) => lists.has(column);
-  }
-
-  /**
-   * Each key and value of a row of a batch write is one value, but for a column that holds a list: PostgreSQL would spread a
-   * list into the values of the other rows, so that rows it does not name are written. A key is checked as it is given, a
-   * value as it is stored.
-   */
-  // @implements SEC-1, CRUD-6, CRUD-8
-  private static _assertBatchValues(given: readonly Record<string, unknown>[], stored: readonly Record<string, unknown>[], keys: readonly string[]): void {
-    const holds = this._holdsList();
-    for (let i = 0; i < stored.length; i++) {
-      for (const key of keys) if (key in given[i] && !holds(key)) assertOneValue(given[i][key], key);
-      for (const column in stored[i]) if (typeof stored[i][column] === 'object' && !holds(column)) assertOneValue(stored[i][column], column);
-    }
-  }
-
-  /**
-   * The rows of a batch write as their values of passthrough columns are bound when a row is written alone: SQLite takes a
-   * list as its JSON text, and a time that is none fails.
-   */
-  // @implements CRUD-6, CRUD-8, COL-3
-  private static _passedThrough(records: Record<string, unknown>[], driver: DriverType): Record<string, unknown>[] {
-    const uncast = [...uncastColumns(this as unknown as ModelClassLike)];
-    if (uncast.length === 0) return records;
-    return records.map((record) => {
-      let out = record;
-      for (const column of uncast) {
-        const value = record[column];
-        if (value instanceof Date) assertTime(value);
-        else if (driver === 'sqlite' && Array.isArray(value)) out = { ...out, [column]: JSON.stringify(value) };
-      }
-      return out;
-    });
-  }
-
-  /**
-   * A row written alone on MySQL, an object or a list of a passthrough column as createMany writes it: its JSON, which the
-   * server writes in its own form (`["a", "b"]`). mysql2 writes an object as `[object Object]` and a list as its elements.
-   */
-  // @implements CRUD-5, CRUD-6, COL-3
-  private static _documentText(record: Record<string, unknown>): Record<string, unknown> {
-    if (this.getDriverType() !== 'mysql') return record;
-    let out = record;
-    for (const column of uncastColumns(this as unknown as ModelClassLike)) {
-      const value = record[column];
-      // Encoded as a field of a record of a batch write, and read out of the JSON by the server, as there.
-      if (isListOrObject(value)) out = { ...out, [column]: dbDynamic("JSON_EXTRACT(?, '$[0].v')", [encodeJsonParam('mysql', [{ v: value }])]) };
-    }
-    return out;
+  /** Fails a column that cannot name a row by the type it is declared with. */
+  // @implements COL-4, CRUD-6, CRUD-7
+  private static _checkKeyColumns(columns: readonly Column<any, any>[]): void {
+    for (const { family, columnName } of columns) if (family !== undefined) checkUse(family, columnName, 'key');
   }
 
   /**
    * The declared types of the columns. On MySQL, which compares a text and a number by other rules than two of one kind, a column of
    * `@column.passthrough()`, whose type the declaration does not say, is none of them.
    */
+  // @implements SQL-2, REL-1-1
   private static _columnTypes(): ColumnTypes | undefined {
     const model = this as unknown as ModelClassLike;
     const types = deriveModelColumns(model)[tableNameOf(model)];
@@ -623,7 +569,7 @@ export abstract class DBModel {
       .filter(([, value]) => value !== SKIP)
       .map(([col, value]) => ({
         column: col,
-        value: value instanceof DBToken ? comparedTime(col, value, typeCast) : serializeCondValue(col, value, typeCast),
+        value: comparedValue(col, value, typeCast),
         ...(isListOrObject(value) || value instanceof DBToken ? { columnTypes: (col.modelClass as typeof DBModel | undefined)?._columnTypes() ?? {}, uncast: col.modelClass && uncastColumns(col.modelClass as unknown as ModelClassLike) } : {}),
       }));
   }
@@ -1275,14 +1221,7 @@ export abstract class DBModel {
     const sqlCastMap = getSqlCastMap(this);
 
     // Apply serialization based on column metadata
-    const serialized = rawRecords.map(r => serializeRecord(this, r, typeCast));
-    const passed = Array.isArray(values) ? this._passedThrough(serialized, driverType) : serialized;
-    // MySQL writes its values in the statement, a document as its JSON.
-    const records = passed.map(r => this._documentText(r));
-    // A time that is none fails here as in the published version, which writes NULL where a middleware is registered.
-    if (driverType === 'mysql' && !Array.isArray(values) && this._getScpRuntime() !== null && this._scpUsable() && !(options.conflict && !options.onConflict)) {
-      for (const value of Object.values(records[0])) if (value instanceof Date) assertTime(value);
-    }
+    const records = rawRecords.map(r => serializeRecord(this, r, typeCast));
 
     // Helper to convert Column symbols to strings
     const toColName = (col: unknown): string => 
@@ -1295,7 +1234,6 @@ export abstract class DBModel {
     const onConflictUpdateCols = options.onConflictUpdate === 'all'
       ? 'all' as const
       : options.onConflictUpdate?.map(toColName);
-    if (Array.isArray(values)) this._assertBatchValues(rawRecords, records, [...getPrimaryKey(this).columns, ...(onConflictCols ?? [])]);
 
     const conflict = {
       ...(onConflictCols !== undefined ? { onConflict: onConflictCols } : {}),
@@ -1347,7 +1285,7 @@ export abstract class DBModel {
     const typeCast = getTypeCast(driverType);
 
     // Apply serialization based on column metadata
-    const serializedValues = this._documentText(serializeRecord(this, values, typeCast));
+    const serializedValues = serializeRecord(this, values, typeCast);
 
     // Get sqlCast map and formatter for type casting in UPDATE
     const sqlCastMap = getSqlCastMap(this);
@@ -1537,6 +1475,7 @@ export abstract class DBModel {
     const pairs = Array.isArray(keyPairs[0]) ? keyPairs as CompositeKeyPairs : [keyPairs as KeyPair];
     const parentColumns = pairs.map(pair => pair[0]);
     const selectColumns = pairs.map(pair => pair[1]);
+    pairs.forEach(([parent, target]) => checkKeys(parent, target));
     
     // Get target table name from selectColumns (they all have same tableName)
     const targetTableName = selectColumns[0]?.tableName ?? '';
@@ -1567,6 +1506,7 @@ export abstract class DBModel {
     const pairs = Array.isArray(keyPairs[0]) ? keyPairs as CompositeKeyPairs : [keyPairs as KeyPair];
     const parentColumns = pairs.map(pair => pair[0]);
     const selectColumns = pairs.map(pair => pair[1]);
+    pairs.forEach(([parent, target]) => checkKeys(parent, target));
     
     // Get target table name from selectColumns (they all have same tableName)
     const targetTableName = selectColumns[0]?.tableName ?? '';
@@ -2340,13 +2280,7 @@ export abstract class DBModel {
 
       const pkey = this._getPkeyColumnsWithDefault();
       if (values.some(holdsSkip)) throw skipAsValue(`a key of findById(), columns (${columnsToNames(pkey).join(', ')})`);
-      const holds = this._holdsList();
-      const names = columnsToNames(pkey);
-      for (const row of values) (row as readonly unknown[]).forEach((key, i) => {
-        // A `dbRaw()` and the like is written as SQL.
-        assertValue(key, names[i] ?? names[0]);
-        if (!holds(names[i] ?? names[0])) assertOneValue(key, names[i] ?? names[0]);
-      });
+      this._checkKeyColumns(pkey);
       if (this.getDriverType() === 'postgres' && values.some((row) => row.some((key) => key instanceof Uint8Array))) {
         const columns = pkey.map((_, i) => besideBytes(values.map((row) => row[i])));
         values = values.map((_, row) => columns.map((keys) => keys[row]));
@@ -2671,15 +2605,14 @@ export abstract class DBModel {
         ? opts.keyColumns as Column[]
         : [opts.keyColumns as Column];
       const keyColumnNames = columnsToNames(keyColumnsArray);
+      this._checkKeyColumns(keyColumnsArray);
 
       // Convert rows to record format
       const rawRecords = rowsInput.map(pairs => pairsToRecord(pairs));
       const driverType = this.getDriverType();
       const sqlBuilder = getSqlBuilder(driverType);
       // Written and matched as create / update store it: through the column's serializer, keys included
-      const serialized = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
-      this._assertBatchValues(rawRecords, serialized, keyColumnNames);
-      const rowRecords = this._passedThrough(serialized, driverType);
+      const rowRecords = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
 
       // Get union of all value columns across all records (for SKIP support)
       const valueColumnSet = new Set<string>();
@@ -2726,13 +2659,11 @@ export abstract class DBModel {
         }
       }
 
-      // MySQL writes its values in the statement, a document as its JSON.
-      const written = driverType === 'mysql' ? rowRecords.map((r) => this._documentText(r)) : rowRecords;
       const { sql, params, keys } = compileUpdateMany(driverType, {
         tableName,
         keyColumns: keyColumnNames,
         updateColumns: valueColumnNames,
-        records: written,
+        records: rowRecords,
         rawRecords,
         sqlCastMap,
         skipMap,

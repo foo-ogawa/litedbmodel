@@ -667,6 +667,46 @@ func HexText(_ context.Context, text string) (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
+// Numeral is the `numeral` leaf: text, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite
+// would take it for another value.
+// @implements COL-4, GEN-11
+func Numeral(_ context.Context, text string) (string, error) {
+	if !isNumeral(text) {
+		return "", errors.New("litedbmodel numeral: expected a text that writes a number, got another text")
+	}
+	return text, nil
+}
+
+// isNumeral is `[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?`.
+// @implements COL-4
+func isNumeral(text string) bool {
+	at := 0
+	sign := func() {
+		if at < len(text) && (text[at] == '+' || text[at] == '-') {
+			at++
+		}
+	}
+	digits := func() bool {
+		from := at
+		for at < len(text) && text[at] >= '0' && text[at] <= '9' {
+			at++
+		}
+		return at > from
+	}
+	sign()
+	some := digits()
+	if at < len(text) && text[at] == '.' {
+		at++
+		some = digits() || some
+	}
+	if some && at < len(text) && (text[at] == 'e' || text[at] == 'E') {
+		at++
+		sign()
+		some = digits()
+	}
+	return some && at == len(text)
+}
+
 // LikeText is the `likeText` leaf: `\` before each `%`, `_` and `\`, then `%` before it when front and after it
 // when back.
 // @implements COND-4

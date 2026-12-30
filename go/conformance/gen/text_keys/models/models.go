@@ -36,14 +36,6 @@ type Tagged struct {
 	Tags *string
 }
 
-type Number struct {
-	Id   int64
-	Kind *string
-	Code *string
-	Name *string
-	Note *string
-}
-
 // F__Reads is what the relations are read with. The package of TextKeys sets it.
 var F__Reads struct {
 	CodeByCode           func(ctx context.Context, keys []string) ([]Item, error)

@@ -15,4 +15,4 @@ package litedbmodel_runtime
 // Version is synced from package.json by scripts/sync-versions.mjs (Go = VCS tag, not a manifest
 // field, so this constant is the in-source mirror the CI tag check compares against).
 // @implements PUB-1
-const Version = "2.4.0"
+const Version = "2.4.1"

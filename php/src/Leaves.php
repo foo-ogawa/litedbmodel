@@ -1119,6 +1119,18 @@ final class Leaves
         return str_replace('.0e', 'e', strtolower(StaticBundle::floatText($value)));
     }
 
+    /**
+     * The `numeral` leaf: `$text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite
+     * would take it for another value.
+     */
+    // @implements COL-4, GEN-11
+    public static function numeral(string $text): string
+    {
+        return preg_match('/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iD', $text) === 1
+            ? $text
+            : throw new \InvalidArgumentException('litedbmodel numeral: expected a text that writes a number, got another text');
+    }
+
     /** The `hexText` leaf: the bytes of a base64 text, in hex. */
     // @implements GEN-12-5
     public static function hexText(string $text): string

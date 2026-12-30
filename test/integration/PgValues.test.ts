@@ -44,8 +44,8 @@ afterAll(async () => {
 describe('integers past 32 bits', () => {
   it('are batch-written, looked up and followed', async () => {
     await Base.transaction(async () => {
-      await Row.createMany([[[Row.id, 1], [Row.amount, 1]], [[Row.id, BIG], [Row.amount, 2.5]], [[Row.id, BIG + 1], [Row.amount, BIG]]] as never);
-      await Row.updateMany([[[Row.id, BIG + 1], [Row.amount, 7.25]], [[Row.id, 1], [Row.amount, 3]]] as never, { keyColumns: Row.id } as never);
+      await Row.createMany([[[Row.id, 1], [Row.amount, '1']], [[Row.id, BIG], [Row.amount, '2.5']], [[Row.id, BIG + 1], [Row.amount, String(BIG)]]] as never);
+      await Row.updateMany([[[Row.id, BIG + 1], [Row.amount, '7.25']], [[Row.id, 1], [Row.amount, '3']]] as never, { keyColumns: Row.id } as never);
       await Child.createMany([[[Child.id, 1], [Child.row_id, BIG]], [[Child.id, 2], [Child.row_id, 1]]] as never);
     });
     const { rows } = await Base.execute('SELECT id::text, amount::text FROM pgv_row ORDER BY id');

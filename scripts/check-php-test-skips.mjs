@@ -171,7 +171,6 @@ const LIVE_TESTS = [
   'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testPostgresBitsOfRawSqlAreTheirDigits',
   'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testPostgresBitsThatAreNoNumberFailWhereOneIsDeclared',
   'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testTheTypeOfAnIntegerColumnIsNotAskedFor',
-  'LiteDbModel\\Runtime\\Tests\\TextKeysLiveTest::testANumberComparedWithATextIsSentAsTheTextJavaScriptHasOfIt',
   'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAConnectionKeptForTheNextRequestIsNotUsedWhenItBroke',
   'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAConnectionThatBrokeBetweenTwoScopesOfAScriptIsNotTheOneOfTheNext',
   'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAStatementThatIsNotSentAgainFailsOnceAndWritesNothing',

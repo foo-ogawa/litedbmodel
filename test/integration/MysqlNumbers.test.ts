@@ -64,9 +64,9 @@ describe.skipIf(skipIntegrationTests)('MySQL: a fraction in the JSON of a list',
   it('that is NaN or an infinity fails, and names the column', async () => {
     await raw('INSERT INTO mysql_numbers (id, d) VALUES (1, 1), (2, 2)');
     for (const v of [NaN, Infinity, -Infinity]) {
-      await expect(Numbers.transaction(() => Numbers.createMany([[[Numbers.id, 3n], [Numbers.d, 1.5]], [[Numbers.id, 4n], [Numbers.d, v]]]))).rejects.toThrow('Unknown column');
-      await expect(Numbers.transaction(() => Numbers.updateMany([[[Numbers.id, 1n], [Numbers.d, v]], [[Numbers.id, 2n], [Numbers.d, 3]]], { keyColumns: Numbers.id }))).rejects.toThrow('Unknown column');
-      await expect(Numbers.find([[Numbers.d, [v, 1]]])).rejects.toThrow('Unknown column');
+      await expect(Numbers.transaction(() => Numbers.createMany([[[Numbers.id, 3n], [Numbers.d, 1.5]], [[Numbers.id, 4n], [Numbers.d, v]]]))).rejects.toThrow(/^(NaN|an infinite number) is no value of a column declared/);
+      await expect(Numbers.transaction(() => Numbers.updateMany([[[Numbers.id, 1n], [Numbers.d, v]], [[Numbers.id, 2n], [Numbers.d, 3]]], { keyColumns: Numbers.id }))).rejects.toThrow(/^(NaN|an infinite number) is no value of a column declared/);
+      await expect(Numbers.find([[Numbers.d, [v, 1]]])).rejects.toThrow(/^(NaN|an infinite number) is no value of a column declared/);
     }
     expect(await saved()).toEqual([1, 2]);
   });
@@ -82,20 +82,16 @@ describe.skipIf(skipIntegrationTests)('MySQL: a fraction in the JSON of a list',
     const Other = OtherModel as typeof OtherModel & ColumnsOf<OtherModel>;
     await raw("INSERT INTO mysql_numbers (id, t, b) VALUES (1, 'a', 'a'), (2, 'b', 'b')");
     const row = (id: bigint, name: 't' | 'b', v: unknown) => [[Other.id, id], [Other[name], v]] as never;
-    // A list of DBModel is written in the statement, as the published version does: MySQL refuses the word itself.
     const values = { 'values.id': 'id', 'values.t': 't' };
     const insert = compileWriteNode({ component: 'Insert', ports: { table: 'mysql_numbers', batch: 'true', ...values } } as never, 'mysql', (_table, column) => (column === 'id' ? 'BIGINT' : 'TEXT')).sql;
-    for (const name of ['t', 'b'] as const) {
-      for (const v of [NaN, Infinity, -Infinity]) {
-        await expect(Other.transaction(() => Other.create(row(3n, name, v)))).rejects.toThrow();
-        for (const beside of ['x', 1.5, true, null, v]) {
-          const refused = `MySQL cannot store NaN or an infinity (in '${name}')`;
-          if (name === 't') await expect(generated(insert, [[{ id: 3n, t: beside }, { id: 4n, t: v }]])).rejects.toThrow(refused);
-          await expect(Other.transaction(() => Other.createMany([row(3n, name, beside), row(4n, name, v)]))).rejects.toThrow('Unknown column');
-          await expect(Other.transaction(() => Other.createMany([row(1n, name, beside), row(2n, name, v)], { onConflict: Other.id, onConflictUpdate: 'all' }))).rejects.toThrow('Unknown column');
-          await expect(Other.transaction(() => Other.updateMany([row(1n, name, beside), row(2n, name, v)], { keyColumns: Other.id }))).rejects.toThrow('Unknown column');
-        }
-      }
+    for (const v of [NaN, Infinity, -Infinity]) {
+      for (const beside of ['x', 1.5, true, null, v]) await expect(generated(insert, [[{ id: 3n, t: beside }, { id: 4n, t: v }]])).rejects.toThrow("MySQL cannot store NaN or an infinity (in 't')");
+      for (const name of ['t', 'b'] as const) for (const write of [
+        () => Other.create(row(3n, name, v)),
+        () => Other.createMany([row(3n, name, 'x'), row(4n, name, v)]),
+        () => Other.createMany([row(1n, name, null), row(2n, name, v)], { onConflict: Other.id, onConflictUpdate: 'all' }),
+        () => Other.updateMany([row(1n, name, 'x'), row(2n, name, v)], { keyColumns: Other.id }),
+      ]) await expect(Other.transaction(write as () => Promise<unknown>)).rejects.toThrow(/^(NaN|an infinite number) is no value of a column declared/);
     }
     expect(await raw('SELECT id, t, CAST(b AS CHAR) AS b FROM mysql_numbers ORDER BY id')).toEqual([{ id: 1, t: 'a', b: 'a' }, { id: 2, t: 'b', b: 'b' }]);
   });
@@ -148,7 +144,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a batch write of numbers that a JS
       [[Wide.id, 1n], [Wide.d, -1.7976931348623157e308], [Wide.u, 2n ** 64n - 1n], [Wide.w, DIGITS], [Wide.bits, 5n]],
       [[Wide.id, 2n], [Wide.d, 5e-324], [Wide.u, 2n ** 63n], [Wide.w, (10n ** 40n) as never], [Wide.bits, 255n]],
       [[Wide.id, 3n], [Wide.d, 1e40], [Wide.u, 1n], [Wide.w, -(2n ** 64n) as never], [Wide.bits, 0n]],
-      [[Wide.id, 4n], [Wide.d, 1e-40], [Wide.u, 0n], [Wide.w, 1e38 as never], [Wide.bits, 1n]],
+      [[Wide.id, 4n], [Wide.d, 1e-40], [Wide.u, 0n], [Wide.w, '1e38'], [Wide.bits, 1n]],
     ]));
     expect(await saved()).toEqual([
       [-1.7976931348623157e308, String(2n ** 64n - 1n), DIGITS, 5],
@@ -227,9 +223,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a batch write of a text that is no
   it('[DBModel] updateMany fails', async () => {
     for (const col of set) {
       for (const text of ['abc', '', '12abc']) {
-        // As create() does: an empty text in a BIT column is stored as 0.
-        if (col === 'bits' && text === '') continue;
-        await expect(TextNumbers.transaction(() => TextNumbers.updateMany([[[TextNumbers.id, 1n], [TextNumbers[col as 'i'], text as never]]], { keyColumns: TextNumbers.id })), `${col} '${text}'`).rejects.toThrow(/Incorrect|truncated|too long/);
+        await expect(TextNumbers.transaction(() => TextNumbers.updateMany([[[TextNumbers.id, 1n], [TextNumbers[col as 'i'], text as never]]], { keyColumns: TextNumbers.id })), `${col} '${text}'`).rejects.toThrow(/^a text is no value of a column declared/);
       }
     }
     expect(await saved()).toEqual([SEEDED]);
@@ -252,11 +246,11 @@ const OtherNumbers = OtherNumberModel as typeof OtherNumberModel & ColumnsOf<Oth
 // @verifies SQL-2, COL-3, FR-002-12
 describe.skipIf(skipIntegrationTests)('MySQL: a number in a column of another type than the one declared', () => {
   const VALUES: Readonly<Record<string, readonly unknown[]>> = {
-    text_int: [5n, -7n, 2n ** 64n, 1.5],
+    text_int: [5n, -7n, 2n ** 64n],
     text_flag: [true, false],
     text_float: [1.5, 5, 1e20, 0.1 + 0.2, 1e-7],
     decimal_float: [Number(2n ** 64n - 1n), 7],
-    double_int: [1e-31, 5n, 2n ** 53n],
+    double_int: [5n, 2n ** 53n],
     wide_float: [Number(2n ** 63n), 7],
     bits: [5n, 2n ** 63n, 2n ** 64n - 1n],
   };
@@ -301,9 +295,9 @@ describe.skipIf(skipIntegrationTests)('MySQL: a number in a column of another ty
 
   // @verifies CRUD-6, CRUD-5-1
   it.each(['INT', 'BIGINT', 'DECIMAL(10,0)', 'DECIMAL(65,30)', 'DOUBLE', 'FLOAT', 'BIT(8)', 'VARCHAR(80)', 'TEXT'])('a number halfway between two integers in a column of %s is what create() saves', async (type) => {
-    const POSITIVE = [[2.5, 1], [0.5, 1.5, 3.5], [2.5, 0.1, 3, null], [2.5, 1e-7, 0.1 + 0.2, 0], [126.5, 5n]];
-    const lists = type === 'BIT(8)' ? POSITIVE : [...POSITIVE, [-2.5, -0.5, 7], [123456789.5, -1.25e-10], [-0.5, -5n]];
-    for (const column of ['bits', 'text_float'] as const) {
+    const POSITIVE = [[2.5, 1], [0.5, 1.5, 3.5], [2.5, 0.1, 3, null], [2.5, 1e-7, 0.1 + 0.2, 0], [126.5, 5]];
+    const lists = type === 'BIT(8)' ? POSITIVE : [...POSITIVE, [-2.5, -0.5, 7], [123456789.5, -1.25e-10], [-0.5, -5]];
+    for (const column of ['text_float'] as const) {
       await raw('DROP TABLE IF EXISTS mysql_other_numbers');
       await raw(`CREATE TABLE mysql_other_numbers (id INT PRIMARY KEY, ${column} ${type})`);
       const read = async () => (await raw(`SELECT CAST(${type === 'BIT(8)' ? `${column} + 0` : column} AS CHAR) AS v FROM mysql_other_numbers ORDER BY id`)).map((r) => r.v);

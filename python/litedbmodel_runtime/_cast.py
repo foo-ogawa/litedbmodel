@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import math
+import re
 from decimal import Decimal
 from typing import Any, Mapping
 
@@ -56,6 +57,18 @@ def _passthrough(v: Any) -> Any:
     if type(v) is bool:
         return "t" if v else "f"
     return _text(v)
+
+
+_NUMERAL = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?", re.ASCII | re.IGNORECASE)
+
+
+# @implements COL-4, GEN-11
+def numeral(text: str) -> str:
+    """The ``numeral`` leaf: ``text``, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and
+    SQLite would take it for another value."""
+    if _NUMERAL.fullmatch(text) is None:
+        raise ValueError("litedbmodel numeral: expected a text that writes a number, got another text")
+    return text
 
 
 # @implements GEN-12-5

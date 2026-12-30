@@ -3,7 +3,7 @@ from dataclasses import dataclass as _bc_dataclass
 import builtins as _bc_builtins
 import conformance._behaviors_text_keys_rows as _behaviors_text_keys_rows
 import json as _bc_json
-from litedbmodel_runtime.leaves import query_rows as _bc_leaf_query_rows, distinct as _bc_leaf_distinct, query as _bc_leaf_query, keys_to_match as _bc_leaf_keys_to_match, with_equal_keys as _bc_leaf_with_equal_keys, firsts as _bc_leaf_firsts, seconds as _bc_leaf_seconds, loaded_many_keyed as _bc_leaf_loaded_many_keyed, writable as _bc_leaf_writable, write_sql as _bc_leaf_write_sql, json_text as _bc_leaf_json_text, number_text as _bc_leaf_number_text, run_sql as _bc_leaf_run_sql
+from litedbmodel_runtime.leaves import query_rows as _bc_leaf_query_rows, distinct as _bc_leaf_distinct, query as _bc_leaf_query, keys_to_match as _bc_leaf_keys_to_match, with_equal_keys as _bc_leaf_with_equal_keys, firsts as _bc_leaf_firsts, seconds as _bc_leaf_seconds, loaded_many_keyed as _bc_leaf_loaded_many_keyed, writable as _bc_leaf_writable, write_sql as _bc_leaf_write_sql, run_sql as _bc_leaf_run_sql
 
 
 # The spec versions baked at generation time (provenance only — the module is runtime-free).
@@ -524,32 +524,6 @@ def _bc_read9(rows, pos):
             v1 = None if p1 is None else row.get(p1)
         if v0 is None: raise _bc_mismatch("Tagged", "id", "int", v0)
         out.append(_behaviors_text_keys_rows.Tagged(id=v0, tags=v1))
-    return out
-
-
-_bc_read10_fields = {"model": "Number", "columns": (("id", "int",), ("kind", {"nullable": "string", "optional": False},), ("code", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},), ("note", {"nullable": "string", "optional": False},),)}
-def _bc_read10(rows, pos):
-    if not rows: return []
-    p0, p1, p2, p3, p4, = pos
-    if p0 is None: raise _bc_missing("Number", "id", "int")
-    out = []
-    for row in rows:
-        try:
-            v0 = row[p0]
-            v1 = None if p1 is None else row[p1]
-            v2 = None if p2 is None else row[p2]
-            v3 = None if p3 is None else row[p3]
-            v4 = None if p4 is None else row[p4]
-        except _bc_builtins.KeyError:
-            absent = _bc_builtins.object()
-            v0 = row.get(p0, absent)
-            if v0 is absent: raise _bc_missing("Number", "id", "int")
-            v1 = None if p1 is None else row.get(p1)
-            v2 = None if p2 is None else row.get(p2)
-            v3 = None if p3 is None else row.get(p3)
-            v4 = None if p4 is None else row.get(p4)
-        if v0 is None: raise _bc_mismatch("Number", "id", "int", v0)
-        out.append(_behaviors_text_keys_rows.Number(id=v0, kind=v1, code=v2, name=v3, note=v4))
     return out
 
 
@@ -1397,73 +1371,6 @@ def tags_as_text() -> list[_behaviors_text_keys_rows.Tagged]:
     return _bc_v1
 
 
-def numbers_of(n: int) -> list[_behaviors_text_keys_rows.Number]:
-    try:
-        _bc_v1 = _bc_leaf_json_text(n, "")
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    try:
-        _bc_v3 = _bc_leaf_json_text(n, "")
-    except Exception as _bc_v4:
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    try:
-        _bc_v5 = _bc_leaf_json_text(n, "")
-    except Exception as _bc_v6:
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    try:
-        _bc_v7 = _bc_leaf_json_text(n, "")
-    except Exception as _bc_v8:
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    try:
-        _bc_v9 = _bc_leaf_query("SELECT * FROM tk_numbers WHERE kind = ? AND code = ? AND name = ? AND note = ?", [_bc_v1, _bc_v3, _bc_v5, _bc_v7], "Number.find:id,kind,code,name,note", " AND ", 78, 4, None, _bc_read10_fields, _bc_read10)
-    except Exception as _bc_v10:
-        if _bc_read_error(_bc_v10):
-            if _bc_builtins.isinstance(_bc_v10, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v10.code, _bc_builtins.str(_bc_v10), _bc_v10.detail) from _bc_v10
-        raise _bc_op_failed(_bc_v10) from _bc_v10
-    return _bc_v9
-
-
-def fractions_of(name: float, note: float) -> list[_behaviors_text_keys_rows.Number]:
-    try:
-        _bc_v1 = _bc_leaf_number_text(name)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    try:
-        _bc_v3 = _bc_leaf_number_text(note)
-    except Exception as _bc_v4:
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    try:
-        _bc_v5 = _bc_leaf_query("SELECT * FROM tk_numbers WHERE name = ? AND note = ?", [_bc_v1, _bc_v3], "Number.find:id,kind,code,name,note", " AND ", 52, 2, None, _bc_read10_fields, _bc_read10)
-    except Exception as _bc_v6:
-        if _bc_read_error(_bc_v6):
-            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    return _bc_v5
-
-
-def fractions_in(names: list[float]) -> list[_behaviors_text_keys_rows.Number]:
-    _bc_v2 = []
-    for _bc_v1 in names:
-        try:
-            _bc_v3 = _bc_leaf_number_text(_bc_v1)
-        except Exception as _bc_v4:
-            raise _bc_op_failed(_bc_v4) from _bc_v4
-        _bc_v2.append(_bc_v3)
-    try:
-        _bc_v6 = _bc_leaf_query("SELECT * FROM tk_numbers WHERE name = ANY(?) ORDER BY id ASC", [_bc_v2], "Number.find:id,kind,code,name,note", " AND ", 44, 1, None, _bc_read10_fields, _bc_read10)
-    except Exception as _bc_v7:
-        if _bc_read_error(_bc_v7):
-            if _bc_builtins.isinstance(_bc_v7, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
-        raise _bc_op_failed(_bc_v7) from _bc_v7
-    return _bc_v6
-
-
 def numbered(name: str, note: str) -> list[_behaviors_text_keys_rows.Code]:
     try:
         _bc_v1 = _bc_leaf_query_rows("SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", [name, note], "", "", 0, 0, None, _bc_read0_fields, _bc_read0)
@@ -1738,4 +1645,4 @@ def _code_new_items_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[
 
 
 # The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>).
-COMPONENT_NAMES_NATIVE = ("load", "loadNew", "byCodes", "byKinds", "add", "rename", "setKinds", "addDocs", "tagsAsText", "numbersOf", "fractionsOf", "fractionsIn", "numbered", "renumber", "_codeByCode", "_codeByCodeEqual", "_codeByKind", "_codeByKindEqual", "_codeByBoth", "_codeByBothEqual", "_codeByText", "_codeByTextEqual", "_codeFirst", "_codeFirstEqual", "_codeFirstOfBoth", "_codeFirstOfBothEqual", "_codeNewItems", "_codeNewItemsEqual")
+COMPONENT_NAMES_NATIVE = ("load", "loadNew", "byCodes", "byKinds", "add", "rename", "setKinds", "addDocs", "tagsAsText", "numbered", "renumber", "_codeByCode", "_codeByCodeEqual", "_codeByKind", "_codeByKindEqual", "_codeByBoth", "_codeByBothEqual", "_codeByText", "_codeByTextEqual", "_codeFirst", "_codeFirstEqual", "_codeFirstOfBoth", "_codeFirstOfBothEqual", "_codeNewItems", "_codeNewItemsEqual")

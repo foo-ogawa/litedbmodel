@@ -52,7 +52,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a condition of one tuple', () => {
         await DBModel.execute('DROP TABLE IF EXISTS one_tuple');
         await DBModel.execute(`CREATE TABLE one_tuple (id BIGINT PRIMARY KEY, a ${type}, b BIGINT, note VARCHAR(9)${index})`);
       });
-      const cases = Object.keys(MODELS).flatMap((said) => ['text', 'bigint'].flatMap((given) => Object.keys(TUPLES).map((name) => [said, given, name] as const)));
+      const cases = Object.keys(MODELS).flatMap((said) => ['text', 'bigint'].filter((given) => said === 'decimal' || said === given).flatMap((given) => Object.keys(TUPLES).map((name) => [said, given, name] as const)));
       it.each(cases)('declared %s, of a %s, %s: finds, updates and deletes the rows of it', async (said, given, name) => {
         const T = MODELS[said as keyof typeof MODELS];
         const tuples = TUPLES[name].map((t) => (given === 'bigint' ? t.map(BigInt) : t));
@@ -99,7 +99,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a condition of one tuple', () => {
     const names = columns.slice(1, -1).split(', ') as ('id' | 'a' | 'b')[];
     const each = names.map((c) => `${c} = ?`).join(' AND ');
     const marks = `(${names.map(() => '?').join(', ')})`;
-    for (const [not, condition] of [['', [names.map((c) => T[c]), [tuple]]], ['', [`${columns} IN (${marks})`, tuple]], ['NOT ', [`${columns} NOT IN (${marks})`, tuple]]] as [string, never][]) {
+    for (const [not, condition] of [['', [names.map((c) => T[c]), [tuple.map((v) => (v === null ? v : BigInt(v)))]]], ['', [`${columns} IN (${marks})`, tuple]], ['NOT ', [`${columns} NOT IN (${marks})`, tuple]]] as [string, never][]) {
       const expected = await ids(`${not}(${each})`, tuple);
       expect((await T.find([condition], { order: 'id' })).map((r) => String(r.id))).toEqual(expected);
       await DBModel.transaction(() => T.update([condition], [[T.note, 'x']]));

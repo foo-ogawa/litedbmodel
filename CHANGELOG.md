@@ -5,6 +5,45 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-31
+
+**型の違う値を渡している所は、SQL を送る前に失敗する。上げる前に、次の書き方が在るかを確かめる。** 前は、値を黙って別の型に直していた。DB と書き方によっては、違う行を読み・書き替え・削除していた。
+
+### 更新の前に確認する変更
+
+TypeScript（`DBModel` と、生成したコードのもとになるメソッド）:
+
+| 前に書けた形 | 直し方 |
+|---|---|
+| 文字の列（`text()`・`uuid()`）に、数・`bigint`・真偽値を渡す | `String(n)` で文字にして渡す |
+| 整数・小数・真偽値の列（`bigint()`・`float()`・`boolean()`）に、文字を渡す（`[User.id, '7']`） | 数・`bigint`・真偽値にして渡す |
+| `boolean()` の列に、`1`・`0` を渡す | `true`・`false` を渡す |
+| `bigint()` の列に小数か 2^53 を超える `number` を、`float()` の列に `bigint` を渡す | `bigint` の列には `bigint`、`float()` の列には `number` を渡す |
+| `decimal()` の列に `number` か、数でない文字を渡す | 数を書いた文字（`'1.5'`）か `bigint` を渡す |
+| `date()` の列に `Date` を渡す | `formatLocalDate(d)` か `formatUTCDate(d)` を渡す |
+| `passthrough()` の列に、数・真偽値・`Date`・オブジェクト・一覧を渡す | 文字かバイト列で渡す。JSON の列は `json()` と宣言する |
+| 無効な `Date`（`new Date(NaN)`）を渡す | 渡す前に確かめる（前は、MySQL で `NULL` を書く場合があった） |
+| `json()` の列を、`=`・一覧・範囲・`updateMany` と `findById` の鍵で比べる | 文書の中の値で比べる（MySQL は `["doc->>'$.a' = ?", value]`、PostgreSQL は `["doc->>'a' = ?", value]`） |
+| `json()` の列を、関連の鍵にする（生成したコードと `inSubquery`・`parentRef` も）。2.3.17 では、MySQL の `JSON` の列に文字が入った鍵と、PostgreSQL の `TEXT` の列を `json()` と宣言した鍵の関連が、`DBModel` で読めた | `VARCHAR`・`TEXT` の列は `text()` と宣言する。`JSON`・`JSONB` の列は、鍵の値を別の列（`VARCHAR` など）に持つ |
+| 配列の列（`stringArray()` など）を、MySQL・SQLite で比べる。`updateMany` の鍵にする | 比べる値を、別の列に持つ |
+| 宣言の違う 2 列（`text()` と `bigint()` など）を、関連・`inSubquery`・`parentRef` で結ぶ | 2 列の宣言をそろえる |
+| `boolean()` の列を大小で、`text()` でない列を `LIKE` で比べる | 式で書く（`['CAST(n AS CHAR) LIKE ?', '7%']`） |
+
+- 値を別の型として比べる時は、`dbCast(value, 型)` を使う。
+- 式と比べる値（`COUNT(*) > ?`・`TRIM(code) = ?` など）と、`execute()`・`query()` に渡す値の型は確かめない。型は、書く人が決める。MySQL では、文字の式に数を渡すと数として比べるので、文字で渡す（[docs/usage.md](docs/usage.md)）。
+- `@behavior` のメソッドの引数の型が列に合わない時は、生成が失敗する。文は、列の名前・宣言・引数の型を示す。
+- 5 言語（MySQL・SQLite。再生成後）: 生成したコードの `decimal()` の列に、数でない文字を渡すと失敗する。
+- 列が取る値の一覧は、[docs/usage.md](docs/usage.md) に在る。
+
+### 修正
+
+- MySQL・SQLite: 型の違う値を渡した時に、名指していない行に当たる場合があった（文字の列に数、`bigint()`・`decimal()` の列に数と文字を混ぜた一覧・範囲・`updateMany()` の鍵、`json()` の列の比べなど）。どれも、SQL を送る前の失敗になる。
+- Python: SQL が失敗した時も、カーソルを閉じるようにした（#453）。
+
+### 文書
+
+- `docs/BENCHMARK.md` の版は、測った版を示すようにした（これまでは、測り直していなくても、公開する版の番号に替わっていた。#462）。
+
 ## [2.4.0] - 2026-12-30
 
 **`bc generate` の生成物を使用している場合は、更新後に再生成が必要。Python・PHP では、行の読み方と引数の渡し方が替わる。**

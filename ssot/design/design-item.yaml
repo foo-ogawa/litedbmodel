@@ -111,7 +111,8 @@ id: COL-3
 title: One exact integer type
 derivedFrom: record
 statement: >-
-  An integer column of any width reads back as a `bigint`, without rounding, and a write to it takes a `bigint` or a `number`.
+  An integer column of any width reads back as a `bigint`, without rounding, and a write to it takes a `bigint`, or a `number` that is
+  an integer up to 2^53, which is the same integer.
   On SQLite an integer of a column with no declared type, such as a `passthrough` column or a column of raw SQL, is a number when a
   number holds it, and otherwise its digits in a string.
   In Go, Python, PHP and Rust it is the 64-bit integer of GEN-12.
@@ -127,25 +128,33 @@ basis:
 - {kind: record, ref: src/drivers/sqlite.ts@a93f47ca, note: 'lines 40-52: on SQLite an integer of a column with no declared type is a number, and one beyond 2^53 its digits in a string'}
 acceptanceCriteria:
 - {id: COL-3-01, description: A value beyond the safe range of a JavaScript number round-trips unchanged., verificationMethod: test}
-- {id: COL-3-02, description: A `Date` written to a date column and to a datetime column is stored in the form of each., verificationMethod: test}
+- {id: COL-3-02, description: 'A `Date` written to a datetime column is stored as its instant, and the text of a day in a date column as that day; a `Date` given for a date column fails.', verificationMethod: test}
 ---
 id: COL-4
 title: The type check of a value
 derivedFrom: record
 statement: >-
-  A value of a write or a condition takes the declared type of its column, checked at compile time; an integer column also takes a
-  `number`, and a column read as a string a `bigint`, written as its exact digits, and a `Date`, which a `datetime()` or a `date()`
-  column writes in its form and any other refuses when it runs (COL-10). A value of
-  another type, such as a number given to a `text()` column in a tuple or to the `sql` template, or 1 given to a `boolean()`
-  column, is a compile error, also in a list of conditions or of values that mixes columns; a value typed `unknown` or `any`
-  passes, so `as unknown` on a value lets it through. Conditions for a model that is not known yet are typed
-  `CondsOf<typeof DBModel>`; conditions typed by a base class the application declares itself do not pass to `find`.
+  A column takes the values of the type it is declared with, and any other value fails before the statement is sent, in a write and in a
+  condition: nothing is converted for it. `text()` and `uuid()` take a text; `bigint()` a `bigint`, or a `number` that is an integer up to
+  2^53; `float()` a `number`, and an infinite one or `NaN` where the database has it; `decimal()` a text that writes a number, or a `bigint`;
+  `boolean()` a boolean; `datetime()` a text or a `Date`; `date()` a text; `json()` what JSON has; `passthrough()` bytes or a text; and an
+  array family a list of what its elements are. `null` is taken by each. A `json()` column is written and read, and not compared; an array is
+  compared as a whole, or with a list of arrays, on PostgreSQL, and nowhere else; a boolean is not compared by order; and `LIKE` is of a `text()` column. A list of
+  values, the ends of a `BETWEEN` and the keys of a write are checked one by one.
+  The table is one constant, which `DBModel`, the generation of code and the comparison of two columns (REL-1, COND-5) read. The failure
+  names the column, its family and the type given, and not the value.
+  A value the caller converts (`dbCast()`, `dbUuid()`), SQL the caller writes (`dbRaw()`, `dbDynamic()`, `execute()`, `query()`), and a value
+  that the text of a condition compares with no one column, such as `COUNT(*) > ?`, are the caller's, and are bound as they are.
+  At compile time a value has the type its column reads; a column read as a string takes a `Date` and a `bigint` too, as the type of a
+  property does not say which family declares it. A value typed `unknown` or `any` passes there. Conditions for a model that is not known yet
+  are typed `CondsOf<typeof DBModel>`; conditions typed by a base class the application declares itself do not pass to `find`.
   In Go, Python, PHP and Rust the types of the arguments of a generated method have that part (GEN-11).
 appliesTo:
   languages: [ts]
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-023]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: a value of another type is a compile error in a list that mixes columns too'}
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 9}
 - {kind: record, ref: README.md@a93f47ca, note: 'line 619: the value type of a column tuple is validated at compile time; line 280: the declared types'}
@@ -154,6 +163,8 @@ basis:
 acceptanceCriteria:
 - {id: COL-4-01, description: 'A value of another type than its column is a compile error, and a value typed `unknown` or `any` compiles.',
   verificationMethod: test}
+- {id: COL-4-02, description: 'Every kind of value given to a column of every family, in a write, an equality, a list, a list of several columns, a comparison by order and a key, is taken or fails as the table has it, and one that fails sends no statement.', verificationMethod: test}
+- {id: COL-4-03, description: 'An argument of a `@behavior` method whose type its column does not take fails the generation, with a message that names the column and the two types.', verificationMethod: test}
 ---
 id: COL-5
 title: Column names and keys
@@ -178,14 +189,15 @@ id: COL-6
 title: How written dates are serialized on PostgreSQL
 derivedFrom: record
 statement: >-
-  A `Date` written to a `datetime()` column is sent as an ISO 8601 UTC string, and to a `date()` column as a calendar date
-  string.
+  A `Date` written to a `datetime()` column is sent as an ISO 8601 UTC string. A `date()` column takes the text of a day, which
+  `formatLocalDate` and `formatUTCDate` give of a `Date` (COL-7): which day a `Date` is in depends on the time zone, which the caller says.
   In Go, Python, PHP and Rust a time is given as its text (GEN-12), and is sent as it is.
 appliesTo:
   languages: [ts]
   dialects: [postgresql]
 satisfiesTargets: [FR-027]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: record, ref: README.md@a93f47ca, note: 'Date vs DateTime: serialization on write (PostgreSQL)'}
 ---
 id: COL-7
@@ -433,12 +445,15 @@ statement: >-
   `inSubquery` and `notInSubquery` take key pairs `[[parentColumn, targetColumn], …]` and conditions on the target model,
   and test the parent key (a tuple for several pairs) against the keys the subquery selects. `exists` and `notExists` take
   conditions whose columns name the target table; `parentRef(column)` refers to a column of the outer row.
+  The two columns of a pair, and those that `parentRef` compares, are declared with the same family, as the keys of a relation are (REL-1);
+  any other pair fails before the statement is sent.
   When every condition of a subquery is left out by `SKIP`, it is the subquery without conditions, over the whole target table.
 appliesTo:
   languages: [ts, go, python, php, rust]
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: decision, ref: '2026-12-27 15:34 JST', note: 'a condition of a subquery is left out, not refused; with none left it is the subquery without conditions'}
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
 - {kind: record, ref: README.md@a93f47ca, note: Subquery Conditions}
@@ -1270,14 +1285,15 @@ statement: >-
   PHP takes an object argument as an instance of the generated class, and refuses a dict or a `\stdClass`. An argument has the
   declared type in the signature, and one of another type fails the type check of the language: it does not compile in
   TypeScript, Go and Rust, a type checker reports it in Python, and in PHP the call fails from a file with `strict_types` and
-  static analysis reports it. The generated code of TypeScript, Python and PHP adds no other check of the type when it runs, and their
-  documents say so.
+  static analysis reports it. An argument whose type its column does not take (COL-4) fails the generation, and a text given for a `decimal()`
+  column that writes no number fails when it is given, in every language. The generated code of TypeScript, Python and PHP adds no other check
+  of the type when it runs, and their documents say so.
 appliesTo:
   languages: [ts, go, python, php, rust]
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-014, FR-023]
 basis:
-- {kind: decision, ref: '2026-12-27 17:52 JST', note: 'no check of the type is added when the code runs: the type check of the language is the one'}
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the types of arguments, and the classes Python and PHP take'}
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 9}
 acceptanceCriteria:
@@ -1416,8 +1432,9 @@ statement: >-
   byte strings by their bytes.
   A key is one column or several, each declared `bigint`, `float`, `decimal`, `boolean`, `text`, `uuid`, `date` or `datetime`, or
   `passthrough()` with the type of what it holds: it is a key of bytes when that is `Uint8Array`. In generated code a relation of a
-  `passthrough()` column whose type is `unknown` or `any` is not generated, nor is one of two columns whose values are of different
-  types there, such as a `bigint` and a `text`; `DBModel` tells bytes by the value. Two keys are the same when the database holds the
+  `passthrough()` column whose type is `unknown` or `any` is not generated. The two columns are declared with the same family (COL-4): a
+  relation of any other two fails, in generated code when it is generated and in `DBModel` when it is first read; `DBModel` tells bytes by
+  the value. Two keys are the same when the database holds the
   two columns equal, and a UUID held as text, as on MySQL and SQLite, that is written differently is asked for as a text is (FR-001-06).
   So where a column holds a decimal, a datetime or a UUID as text, as on SQLite, two ways to write one value are two keys, unless the
   collation of the column takes them for one. A key that is NULL has no related rows.
@@ -1433,6 +1450,7 @@ appliesTo:
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-001, FR-002, FR-003]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: decision, ref: '2026-12-29 14:02 JST', note: 'keys of four-byte numbers stay as in the published version, with a test of what they do: comparing them as a JOIN does would make keys of eight bytes fail that work'}
 - {kind: decision, ref: '2026-12-29 08:47 JST', note: 'whether a key is of bytes is told by the type it is declared with, when the code is generated'}
 - {kind: decision, ref: '2026-12-28 19:52 JST', note: 'keys are the same when the database holds them equal, on the three databases'}
@@ -2143,13 +2161,14 @@ id: COND-12
 title: Condition values are bound like written values
 derivedFrom: record
 statement: >-
-  A value in a condition is converted for its column the same way as a written value, so a `Date` compared with a `timestamptz`
+  A value in a condition is one its column takes (COL-4), and is bound the way it is written, so a `Date` compared with a `timestamptz`
   column matches whatever the time zone of the process.
 appliesTo:
   languages: [ts, go, python, php, rust]
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: record, ref: foo-ogawa/litedbmodel#296, note: condition values bound like written values}
 ---
 id: CONF-11
@@ -2239,13 +2258,15 @@ title: Dates in conditions written as text
 derivedFrom: record
 statement: >-
   A `Date` bound to a condition written as text (`[`${User.created_at} > ?`, date]`) is compared at the same instant as it
-  was written: when the text names exactly one declared column of the model, the value is converted as a written value of
-  that column; otherwise it is sent as an ISO 8601 UTC string.
+  was written: it is sent as a write to a `datetime()` column sends it. Where the text compares it with one declared column of the
+  model, that column takes it or refuses it (COL-4): a `date()` column takes the text of a day. A `Date` the caller casts to a
+  day (`dbCast(at, 'date')`) is its day in the time zone the program runs in.
 appliesTo:
   languages: [ts, go, python, php, rust]
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: record, ref: docs/api-guide.md@a93f47ca, note: 'lines 127 and 253, a Date in a condition written as text'}
 ---
 id: API-1
@@ -2753,21 +2774,19 @@ id: COL-10
 title: Values a column refuses before the statement is sent
 derivedFrom: record
 statement: >-
-  A `Date` or an object written to a `text()`, `uuid()` or `decimal()` column fails before it is sent, with a message that names the
-  family to declare instead.
-  An invalid `Date` (`new Date(NaN)`) given to `createMany` or `updateMany` for a `datetime()` or a `passthrough()` column fails before the
-  statement is sent. `create` and `update` fail with it too, but on MySQL, where `update` writes `NULL`, and `create` where a middleware is
-  registered. A `date()` column is written `NULL`.
+  A value its column does not take (COL-4) fails before it is sent, with a message that names the family of the column and what it takes.
+  An invalid `Date` (`new Date(NaN)`) is one, whichever way it is written.
   In Go, Python, PHP and Rust the type of the argument refuses it (GEN-11).
 appliesTo:
   languages: [ts]
   dialects: [postgresql, mysql, sqlite]
 satisfiesTargets: [FR-023]
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
 - {kind: decision, ref: '2026-12-29 18:23 JST', note: 'an invalid Date fails in a write of many rows instead of being written NULL, as `updateMany` on MySQL did in the published version; not yet confirmed by the owner'}
 - {kind: record, ref: commit aef23b43, note: 'text and uuid refuse a Date and an object by name'}
 acceptanceCriteria:
-- {id: COL-10-01, description: 'A `createMany` and an `updateMany` with an invalid `Date` for a `datetime()` or a `passthrough()` column fail, and no row is written.', verificationMethod: test}
+- {id: COL-10-01, description: 'An invalid `Date` for a `datetime()` column fails in `create`, `update`, `createMany` and `updateMany`, and no row is written.', verificationMethod: test}
 ---
 id: BENCH-3
 title: The comparison benchmark with other ORMs

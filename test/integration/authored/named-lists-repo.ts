@@ -227,63 +227,63 @@ export class NamedListsRepo {
     await NlRow.delete([NlRow.or([sql`id > ${0n} AND price IN (${prices})`], [[NlRow.code, 'zz']])]);
   }
 
-  @behavior static async findWhole(wholes: string[]) {
+  @behavior static async findWhole(wholes: bigint[]) {
     return await NlRow.find([['id > 0 AND n IN (?)', wholes]], { order: NlRow.id.asc() });
   }
 
-  @behavior static async renameWhole(wholes: string[]) {
+  @behavior static async renameWhole(wholes: bigint[]) {
     await NlRow.update([['id > 0 AND n IN (?)', wholes]], [[NlRow.code, 'hit']]);
   }
 
-  @behavior static async removeWhole(wholes: string[]) {
+  @behavior static async removeWhole(wholes: bigint[]) {
     await NlRow.delete([['id > 0 AND n IN (?)', wholes]]);
   }
 
-  @behavior static async findAnyWhole(wholes: string[]) {
+  @behavior static async findAnyWhole(wholes: bigint[]) {
     return await NlRow.find([NlRow.or([['n IN (?)', wholes]], [[NlRow.code, 'zz']])], { order: NlRow.id.asc() });
   }
 
-  @behavior static async renameAnyWhole(wholes: string[]) {
+  @behavior static async renameAnyWhole(wholes: bigint[]) {
     await NlRow.update([NlRow.or([['n IN (?)', wholes]], [[NlRow.code, 'zz']])], [[NlRow.code, 'hit']]);
   }
 
-  @behavior static async removeAnyWhole(wholes: string[]) {
+  @behavior static async removeAnyWhole(wholes: bigint[]) {
     await NlRow.delete([NlRow.or([['n IN (?)', wholes]], [[NlRow.code, 'zz']])]);
   }
 
-  @behavior static async findAnyWholeNot(wholes: string[]) {
+  @behavior static async findAnyWholeNot(wholes: bigint[]) {
     return await NlRow.find([NlRow.or([['n NOT IN (?)', wholes]], [[NlRow.code, 'zz']])], { order: NlRow.id.asc() });
   }
 
-  @behavior static async renameAnyWholeNot(wholes: string[]) {
+  @behavior static async renameAnyWholeNot(wholes: bigint[]) {
     await NlRow.update([NlRow.or([['n NOT IN (?)', wholes]], [[NlRow.code, 'zz']])], [[NlRow.code, 'hit']]);
   }
 
-  @behavior static async removeAnyWholeNot(wholes: string[]) {
+  @behavior static async removeAnyWholeNot(wholes: bigint[]) {
     await NlRow.delete([NlRow.or([['n NOT IN (?)', wholes]], [[NlRow.code, 'zz']])]);
   }
 
-  @behavior static async findAloneWhole(wholes: string[]) {
+  @behavior static async findAloneWhole(wholes: bigint[]) {
     return await NlRow.find([['n IN (?)', wholes]], { order: NlRow.id.asc() });
   }
 
-  @behavior static async renameAloneWhole(wholes: string[]) {
+  @behavior static async renameAloneWhole(wholes: bigint[]) {
     await NlRow.update([['n IN (?)', wholes]], [[NlRow.code, 'hit']]);
   }
 
-  @behavior static async removeAloneWhole(wholes: string[]) {
+  @behavior static async removeAloneWhole(wholes: bigint[]) {
     await NlRow.delete([['n IN (?)', wholes]]);
   }
 
-  @behavior static async findTaggedWhole(wholes: string[]) {
+  @behavior static async findTaggedWhole(wholes: bigint[]) {
     return await NlRow.find([sql`id > ${0n} AND n IN (${wholes})`], { order: NlRow.id.asc() });
   }
 
-  @behavior static async renameTaggedWhole(wholes: string[]) {
+  @behavior static async renameTaggedWhole(wholes: bigint[]) {
     await NlRow.update([sql`id > ${0n} AND n IN (${wholes})`], [[NlRow.code, 'hit']]);
   }
 
-  @behavior static async removeTaggedWhole(wholes: string[]) {
+  @behavior static async removeTaggedWhole(wholes: bigint[]) {
     await NlRow.delete([sql`id > ${0n} AND n IN (${wholes})`]);
   }
 

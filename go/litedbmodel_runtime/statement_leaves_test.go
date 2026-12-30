@@ -260,3 +260,18 @@ func TestValueLeavesJsonTextLeavesOutTheFieldsNamedWhereTheyAreNull(t *testing.T
 		}
 	}
 }
+
+// A text for a DECIMAL column that writes no number fails, and one that does stays as it is.
+// @verifies COL-4-02
+func TestNumeralTakesATextThatWritesANumber(t *testing.T) {
+	for _, text := range []string{"0", "-1", "+1.50", "1.", ".5", "1e3", "-1.5E-7", "123456789012345678901234567890.5"} {
+		if got, err := Numeral(context.Background(), text); err != nil || got != text {
+			t.Errorf("%q: got %q, %v", text, got, err)
+		}
+	}
+	for _, text := range []string{"", " 1", "1 ", "1\n", "a", ".", "-", "e3", "1e", "1e+", "1.2.3", "1,5", "+-1", "0x10", "NaN", "Infinity", "١"} {
+		if got, err := Numeral(context.Background(), text); err == nil {
+			t.Errorf("%q: got %q", text, got)
+		}
+	}
+}

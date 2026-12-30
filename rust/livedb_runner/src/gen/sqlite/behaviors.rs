@@ -2246,8 +2246,10 @@ pub struct RatesOfKeysConfRate {
 #[rustfmt::skip]
 #[derive(Clone, Default)]
 #[allow(dead_code)]
-struct _ConfRateKey {
+struct _AddRatesRecord {
+    g: i64, // "g"
     k: String, // "k"
+    name: String, // "name"
 }
 
 #[rustfmt::skip]
@@ -2262,9 +2264,25 @@ pub struct AddRatesRows {
 #[rustfmt::skip]
 #[derive(Clone, Default)]
 #[allow(dead_code)]
+struct _ConfRateKey {
+    k: String, // "k"
+}
+
+#[rustfmt::skip]
+#[derive(Clone, Default)]
+#[allow(dead_code)]
 pub struct ConfRatePkeyResult {
     pub key: Vec<String>, // "key"
     pub values: Vec<Vec<String>>, // "values"
+}
+
+#[rustfmt::skip]
+#[derive(Clone, Default)]
+#[allow(dead_code)]
+struct _AddRatesOnceRecord {
+    g: i64, // "g"
+    k: String, // "k"
+    name: String, // "name"
 }
 
 #[rustfmt::skip]
@@ -2288,6 +2306,14 @@ pub struct SumsOfConfSum {
 #[allow(dead_code)]
 pub struct SumsNotOfConfSum {
     pub name: Option<String>, // "name"
+}
+
+#[rustfmt::skip]
+#[derive(Clone, Default)]
+#[allow(dead_code)]
+struct _RenameSumsRecord {
+    id: String, // "id"
+    name: String, // "name"
 }
 
 #[rustfmt::skip]
@@ -2330,20 +2356,6 @@ pub struct ConfLabel {
     pub id: i64, // "id"
     pub kind: Option<String>, // "kind"
     pub label: Option<String>, // "label"
-}
-
-#[rustfmt::skip]
-#[derive(Clone, Default)]
-#[allow(dead_code)]
-pub struct LabelsOfFractionConfLabel {
-    pub kind: Option<String>, // "kind"
-}
-
-#[rustfmt::skip]
-#[derive(Clone, Default)]
-#[allow(dead_code)]
-pub struct LabelsOfFlagConfLabel {
-    pub kind: Option<String>, // "kind"
 }
 
 #[rustfmt::skip]
@@ -2858,22 +2870,22 @@ impl From<BigRow> for litedbmodel_runtime::generated::Param {
 }
 
 #[rustfmt::skip]
-impl From<AddRatesRows> for litedbmodel_runtime::generated::Param {
-    fn from(v: AddRatesRows) -> Self {
+impl From<_AddRatesRecord> for litedbmodel_runtime::generated::Param {
+    fn from(v: _AddRatesRecord) -> Self {
         litedbmodel_runtime::generated::Param::from(vec![("g", litedbmodel_runtime::generated::Param::from(v.g)), ("k", litedbmodel_runtime::generated::Param::from(v.k)), ("name", litedbmodel_runtime::generated::Param::from(v.name))])
     }
 }
 
 #[rustfmt::skip]
-impl From<AddRatesOnceRows> for litedbmodel_runtime::generated::Param {
-    fn from(v: AddRatesOnceRows) -> Self {
+impl From<_AddRatesOnceRecord> for litedbmodel_runtime::generated::Param {
+    fn from(v: _AddRatesOnceRecord) -> Self {
         litedbmodel_runtime::generated::Param::from(vec![("g", litedbmodel_runtime::generated::Param::from(v.g)), ("k", litedbmodel_runtime::generated::Param::from(v.k)), ("name", litedbmodel_runtime::generated::Param::from(v.name))])
     }
 }
 
 #[rustfmt::skip]
-impl From<RenameSumsRows> for litedbmodel_runtime::generated::Param {
-    fn from(v: RenameSumsRows) -> Self {
+impl From<_RenameSumsRecord> for litedbmodel_runtime::generated::Param {
+    fn from(v: _RenameSumsRecord) -> Self {
         litedbmodel_runtime::generated::Param::from(vec![("id", litedbmodel_runtime::generated::Param::from(v.id)), ("name", litedbmodel_runtime::generated::Param::from(v.name))])
     }
 }
@@ -4262,154 +4274,138 @@ fn _bc_read_167(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfLa
 }
 
 #[rustfmt::skip]
-const _BC_READ_168_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_168_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "member_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "label", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_168(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<LabelsOfFractionConfLabel, BehaviorError> {
-    Ok(LabelsOfFractionConfLabel { kind: match r.text(0) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("LabelsOfFractionConfLabel", "kind", "string", r.describe(0), false))) } })
-}
-
-#[rustfmt::skip]
-const _BC_READ_169_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }];
-
-#[rustfmt::skip]
-fn _bc_read_169(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<LabelsOfFlagConfLabel, BehaviorError> {
-    Ok(LabelsOfFlagConfLabel { kind: match r.text(0) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("LabelsOfFlagConfLabel", "kind", "string", r.describe(0), false))) } })
-}
-
-#[rustfmt::skip]
-const _BC_READ_170_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "member_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "label", kind: "string", nullable: true, optional: false, children: &[] }];
-
-#[rustfmt::skip]
-fn _bc_read_170(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfBadge, BehaviorError> {
+fn _bc_read_168(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfBadge, BehaviorError> {
     Ok(ConfBadge { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfBadge", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfBadge", "id", "int", r.describe(0), false)) })?, member_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfBadge", "member_id", "int", r.describe(1), false))) }, label: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfBadge", "label", "string", r.describe(2), false))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_171_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "member_id", kind: "int", nullable: true, optional: false, children: &[] }];
+const _BC_READ_169_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "member_id", kind: "int", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_171(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfOtherItem, BehaviorError> {
+fn _bc_read_169(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfOtherItem, BehaviorError> {
     Ok(ConfOtherItem { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfOtherItem", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfOtherItem", "id", "int", r.describe(0), false)) })?, member_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfOtherItem", "member_id", "int", r.describe(1), false))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_172_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_170_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_172(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfKeptBooking, BehaviorError> {
+fn _bc_read_170(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfKeptBooking, BehaviorError> {
     Ok(ConfKeptBooking { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBooking", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBooking", "id", "int", r.describe(0), false)) })?, at: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfKeptBooking", "at", "string", r.describe(1), false))) }, room: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfKeptBooking", "room", "string", r.describe(2), false))) } })
+}
+
+#[rustfmt::skip]
+const _BC_READ_171_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: false, optional: false, children: &[] }];
+
+#[rustfmt::skip]
+fn _bc_read_171(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfKeptBookingKeyAtRoom, BehaviorError> {
+    Ok(ConfKeptBookingKeyAtRoom { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBookingKeyAtRoom", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBookingKeyAtRoom", "_lm_n", "int", r.describe(0), false)) })?, at: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBookingKeyAtRoom", "at", "string")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBookingKeyAtRoom", "at", "string", r.describe(1), false)) })?, room: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBookingKeyAtRoom", "room", "string")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBookingKeyAtRoom", "room", "string", r.describe(2), false)) })? })
+}
+
+#[rustfmt::skip]
+const _BC_READ_172_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "slot_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: true, optional: false, children: &[] }];
+
+#[rustfmt::skip]
+fn _bc_read_172(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfQueriedBooking, BehaviorError> {
+    Ok(ConfQueriedBooking { id: match r.int(0) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "id", "int", r.describe(0), false))) }, slot_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "slot_id", "int", r.describe(1), false))) }, at: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "at", "string", r.describe(2), false))) }, room: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "room", "string", r.describe(3), false))) } })
 }
 
 #[rustfmt::skip]
 const _BC_READ_173_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_173(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfKeptBookingKeyAtRoom, BehaviorError> {
-    Ok(ConfKeptBookingKeyAtRoom { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBookingKeyAtRoom", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBookingKeyAtRoom", "_lm_n", "int", r.describe(0), false)) })?, at: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBookingKeyAtRoom", "at", "string")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBookingKeyAtRoom", "at", "string", r.describe(1), false)) })?, room: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfKeptBookingKeyAtRoom", "room", "string")), _ => bc_read_failure(bc_json_mismatch("ConfKeptBookingKeyAtRoom", "room", "string", r.describe(2), false)) })? })
-}
-
-#[rustfmt::skip]
-const _BC_READ_174_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "slot_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: true, optional: false, children: &[] }];
-
-#[rustfmt::skip]
-fn _bc_read_174(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfQueriedBooking, BehaviorError> {
-    Ok(ConfQueriedBooking { id: match r.int(0) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "id", "int", r.describe(0), false))) }, slot_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "slot_id", "int", r.describe(1), false))) }, at: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "at", "string", r.describe(2), false))) }, room: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfQueriedBooking", "room", "string", r.describe(3), false))) } })
-}
-
-#[rustfmt::skip]
-const _BC_READ_175_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "at", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "room", kind: "string", nullable: false, optional: false, children: &[] }];
-
-#[rustfmt::skip]
-fn _bc_read_175(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfQueriedBookingKeyAtRoom, BehaviorError> {
+fn _bc_read_173(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfQueriedBookingKeyAtRoom, BehaviorError> {
     Ok(ConfQueriedBookingKeyAtRoom { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfQueriedBookingKeyAtRoom", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfQueriedBookingKeyAtRoom", "_lm_n", "int", r.describe(0), false)) })?, at: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfQueriedBookingKeyAtRoom", "at", "string")), _ => bc_read_failure(bc_json_mismatch("ConfQueriedBookingKeyAtRoom", "at", "string", r.describe(1), false)) })?, room: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfQueriedBookingKeyAtRoom", "room", "string")), _ => bc_read_failure(bc_json_mismatch("ConfQueriedBookingKeyAtRoom", "room", "string", r.describe(2), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_176_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "fn", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "nil", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_174_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "fn", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "nil", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_176(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ResultKeyFnNil, BehaviorError> {
+fn _bc_read_174(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ResultKeyFnNil, BehaviorError> {
     Ok(ResultKeyFnNil { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ResultKeyFnNil", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ResultKeyFnNil", "_lm_n", "int", r.describe(0), false)) })?, r#fn: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ResultKeyFnNil", "fn", "int")), _ => bc_read_failure(bc_json_mismatch("ResultKeyFnNil", "fn", "int", r.describe(1), false)) })?, nil: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ResultKeyFnNil", "nil", "string")), _ => bc_read_failure(bc_json_mismatch("ResultKeyFnNil", "nil", "string", r.describe(2), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_177_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "class", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_175_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "class", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_177(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ListKeyClass, BehaviorError> {
+fn _bc_read_175(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ListKeyClass, BehaviorError> {
     Ok(ListKeyClass { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ListKeyClass", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ListKeyClass", "_lm_n", "int", r.describe(0), false)) })?, class: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ListKeyClass", "class", "string")), _ => bc_read_failure(bc_json_mismatch("ListKeyClass", "class", "string", r.describe(1), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_178_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "class", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_176_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "class", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_178(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<VecKeyClass, BehaviorError> {
+fn _bc_read_176(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<VecKeyClass, BehaviorError> {
     Ok(VecKeyClass { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("VecKeyClass", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("VecKeyClass", "_lm_n", "int", r.describe(0), false)) })?, class: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("VecKeyClass", "class", "string")), _ => bc_read_failure(bc_json_mismatch("VecKeyClass", "class", "string", r.describe(1), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_179_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "class", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "this", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_177_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "class", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "this", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_179(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ListKeyClassThis, BehaviorError> {
+fn _bc_read_177(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ListKeyClassThis, BehaviorError> {
     Ok(ListKeyClassThis { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ListKeyClassThis", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ListKeyClassThis", "_lm_n", "int", r.describe(0), false)) })?, class: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ListKeyClassThis", "class", "string")), _ => bc_read_failure(bc_json_mismatch("ListKeyClassThis", "class", "string", r.describe(1), false)) })?, this: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ListKeyClassThis", "this", "string")), _ => bc_read_failure(bc_json_mismatch("ListKeyClassThis", "this", "string", r.describe(2), false)) })? })
+}
+
+#[rustfmt::skip]
+const _BC_READ_178_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }];
+
+#[rustfmt::skip]
+fn _bc_read_178(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfWriterOldPostsConfNewPost, BehaviorError> {
+    Ok(ConfWriterOldPostsConfNewPost { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfWriterOldPostsConfNewPost", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfWriterOldPostsConfNewPost", "id", "int", r.describe(0), false)) })?, author_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfWriterOldPostsConfNewPost", "author_id", "int", r.describe(1), false))) } })
+}
+
+#[rustfmt::skip]
+const _BC_READ_179_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }];
+
+#[rustfmt::skip]
+fn _bc_read_179(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfWriterFirstPostConfNewPost, BehaviorError> {
+    Ok(ConfWriterFirstPostConfNewPost { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfWriterFirstPostConfNewPost", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfWriterFirstPostConfNewPost", "id", "int", r.describe(0), false)) })?, author_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfWriterFirstPostConfNewPost", "author_id", "int", r.describe(1), false))) } })
 }
 
 #[rustfmt::skip]
 const _BC_READ_180_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_180(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfWriterOldPostsConfNewPost, BehaviorError> {
-    Ok(ConfWriterOldPostsConfNewPost { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfWriterOldPostsConfNewPost", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfWriterOldPostsConfNewPost", "id", "int", r.describe(0), false)) })?, author_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfWriterOldPostsConfNewPost", "author_id", "int", r.describe(1), false))) } })
-}
-
-#[rustfmt::skip]
-const _BC_READ_181_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }];
-
-#[rustfmt::skip]
-fn _bc_read_181(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfWriterFirstPostConfNewPost, BehaviorError> {
-    Ok(ConfWriterFirstPostConfNewPost { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfWriterFirstPostConfNewPost", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfWriterFirstPostConfNewPost", "id", "int", r.describe(0), false)) })?, author_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfWriterFirstPostConfNewPost", "author_id", "int", r.describe(1), false))) } })
-}
-
-#[rustfmt::skip]
-const _BC_READ_182_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }];
-
-#[rustfmt::skip]
-fn _bc_read_182(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfWriterNewPostConfNewPost, BehaviorError> {
+fn _bc_read_180(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfWriterNewPostConfNewPost, BehaviorError> {
     Ok(ConfWriterNewPostConfNewPost { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfWriterNewPostConfNewPost", "id", "int")), _ => bc_read_failure(bc_json_mismatch("ConfWriterNewPostConfNewPost", "id", "int", r.describe(0), false)) })?, author_id: match r.int(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("ConfWriterNewPostConfNewPost", "author_id", "int", r.describe(1), false))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_183_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_181_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_183(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyCode, BehaviorError> {
+fn _bc_read_181(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyCode, BehaviorError> {
     Ok(ConfPaymentKeyCode { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyCode", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyCode", "_lm_n", "int", r.describe(0), false)) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyCode", "code", "string")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyCode", "code", "string", r.describe(1), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_184_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "uid", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_182_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "uid", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_184(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyUid, BehaviorError> {
+fn _bc_read_182(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyUid, BehaviorError> {
     Ok(ConfPaymentKeyUid { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyUid", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyUid", "_lm_n", "int", r.describe(0), false)) })?, uid: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyUid", "uid", "string")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyUid", "uid", "string", r.describe(1), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_185_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "exact", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_183_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "exact", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_185(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyExact, BehaviorError> {
+fn _bc_read_183(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyExact, BehaviorError> {
     Ok(ConfPaymentKeyExact { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyExact", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyExact", "_lm_n", "int", r.describe(0), false)) })?, exact: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyExact", "exact", "string")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyExact", "exact", "string", r.describe(1), false)) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_186_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "part", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "word", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_184_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "part", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "word", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_186(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyPartWord, BehaviorError> {
+fn _bc_read_184(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ConfPaymentKeyPartWord, BehaviorError> {
     Ok(ConfPaymentKeyPartWord { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyPartWord", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyPartWord", "_lm_n", "int", r.describe(0), false)) })?, part: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyPartWord", "part", "int")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyPartWord", "part", "int", r.describe(1), false)) })?, word: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ConfPaymentKeyPartWord", "word", "string")), _ => bc_read_failure(bc_json_mismatch("ConfPaymentKeyPartWord", "word", "string", r.describe(2), false)) })? })
 }
 
@@ -8603,36 +8599,37 @@ pub fn usersWithPostsByIds(
 pub fn roundTripColumns(
     row: ColumnSampleRow,
 ) -> Result<Vec<ConfColumnSample>, BehaviorError> {
-    let ex_2609: Option<String> = match (row.data).as_ref() { Some(_ex_2607) => { let ex_2608 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2607).clone()), "items,items.flag,items.label").map_err(BehaviorError::op_failed)?; Some(ex_2608) }, None => { Option::<String>::None } };
-    let ex_2612: Option<String> = match (row.flags).as_ref() { Some(_ex_2610) => { let ex_2611 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2610).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2611) }, None => { Option::<String>::None } };
-    let ex_2615: Option<String> = match (row.ints).as_ref() { Some(_ex_2613) => { let ex_2614 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2613).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2614) }, None => { Option::<String>::None } };
-    let ex_2618: Option<String> = match (row.numbers).as_ref() { Some(_ex_2616) => { let ex_2617 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2616).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2617) }, None => { Option::<String>::None } };
-    let ex_2621: Option<String> = match (row.texts).as_ref() { Some(_ex_2619) => { let ex_2620 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2619).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2620) }, None => { Option::<String>::None } };
-    let ex_2624: Option<String> = match (row.times).as_ref() { Some(_ex_2622) => { let ex_2623 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2622).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2623) }, None => { Option::<String>::None } };
-    litedbmodel_runtime::generated::write_sql("INSERT INTO conf_column_samples (amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(row.amount), litedbmodel_runtime::generated::Param::from(row.at), litedbmodel_runtime::generated::Param::from(row.body), litedbmodel_runtime::generated::Param::from(ex_2609), litedbmodel_runtime::generated::Param::from(row.day), litedbmodel_runtime::generated::Param::from(row.flag), litedbmodel_runtime::generated::Param::from(ex_2612), litedbmodel_runtime::generated::Param::from(row.id), litedbmodel_runtime::generated::Param::from(ex_2615), litedbmodel_runtime::generated::Param::from(row.n), litedbmodel_runtime::generated::Param::from(ex_2618), litedbmodel_runtime::generated::Param::from(row.ratio), litedbmodel_runtime::generated::Param::from(row.raw), litedbmodel_runtime::generated::Param::from(ex_2621), litedbmodel_runtime::generated::Param::from(ex_2624), litedbmodel_runtime::generated::Param::from(row.uid)]; __v }, "ConfColumnSample.create:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;amount=0,at=1,body=2,data=3,day=4,flag=5,flags=6,id=7,ints=8,n=9,numbers=10,ratio=11,raw=12,texts=13,times=14,uid=15", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let ex_2626 = litedbmodel_runtime::generated::query::<ConfColumnSample>("SELECT * FROM conf_column_samples WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(row.id)]; __v }, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " AND ", 46i64, 1i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["flag".to_string()]; __v }), text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Some({ let __v: Vec<String> = vec!["raw".to_string()]; __v }) }) }), _BC_READ_142_FIELDS, _bc_read_142).map_err(bc_leaf_failure)?;
-    Ok(ex_2626)
+    let ex_2609: Option<String> = match (row.amount).as_ref() { Some(_ex_2607) => { let ex_2608 = litedbmodel_runtime::generated::numeral(&((*_ex_2607))).map_err(BehaviorError::op_failed)?; Some(ex_2608) }, None => { Option::<String>::None } };
+    let ex_2612: Option<String> = match (row.data).as_ref() { Some(_ex_2610) => { let ex_2611 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2610).clone()), "items,items.flag,items.label").map_err(BehaviorError::op_failed)?; Some(ex_2611) }, None => { Option::<String>::None } };
+    let ex_2615: Option<String> = match (row.flags).as_ref() { Some(_ex_2613) => { let ex_2614 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2613).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2614) }, None => { Option::<String>::None } };
+    let ex_2618: Option<String> = match (row.ints).as_ref() { Some(_ex_2616) => { let ex_2617 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2616).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2617) }, None => { Option::<String>::None } };
+    let ex_2621: Option<String> = match (row.numbers).as_ref() { Some(_ex_2619) => { let ex_2620 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2619).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2620) }, None => { Option::<String>::None } };
+    let ex_2624: Option<String> = match (row.texts).as_ref() { Some(_ex_2622) => { let ex_2623 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2622).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2623) }, None => { Option::<String>::None } };
+    let ex_2627: Option<String> = match (row.times).as_ref() { Some(_ex_2625) => { let ex_2626 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2625).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2626) }, None => { Option::<String>::None } };
+    litedbmodel_runtime::generated::write_sql("INSERT INTO conf_column_samples (amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2609), litedbmodel_runtime::generated::Param::from(row.at), litedbmodel_runtime::generated::Param::from(row.body), litedbmodel_runtime::generated::Param::from(ex_2612), litedbmodel_runtime::generated::Param::from(row.day), litedbmodel_runtime::generated::Param::from(row.flag), litedbmodel_runtime::generated::Param::from(ex_2615), litedbmodel_runtime::generated::Param::from(row.id), litedbmodel_runtime::generated::Param::from(ex_2618), litedbmodel_runtime::generated::Param::from(row.n), litedbmodel_runtime::generated::Param::from(ex_2621), litedbmodel_runtime::generated::Param::from(row.ratio), litedbmodel_runtime::generated::Param::from(row.raw), litedbmodel_runtime::generated::Param::from(ex_2624), litedbmodel_runtime::generated::Param::from(ex_2627), litedbmodel_runtime::generated::Param::from(row.uid)]; __v }, "ConfColumnSample.create:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;amount=0,at=1,body=2,data=3,day=4,flag=5,flags=6,id=7,ints=8,n=9,numbers=10,ratio=11,raw=12,texts=13,times=14,uid=15", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    let ex_2629 = litedbmodel_runtime::generated::query::<ConfColumnSample>("SELECT * FROM conf_column_samples WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(row.id)]; __v }, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " AND ", 46i64, 1i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["flag".to_string()]; __v }), text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Some({ let __v: Vec<String> = vec!["raw".to_string()]; __v }) }) }), _BC_READ_142_FIELDS, _bc_read_142).map_err(bc_leaf_failure)?;
+    Ok(ex_2629)
 }
 
 #[rustfmt::skip]
 pub fn createArrays(
     rows: Vec<ArraysRow>,
 ) -> Result<Vec<CreateArraysConfColumnSample>, BehaviorError> {
-    let mut ex_2629 = Vec::with_capacity(rows.len());
-    for ex_2628 in rows.iter() {
-        let ex_2632: Option<String> = match (ex_2628.texts).as_ref() { Some(_ex_2630) => { let ex_2631 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2630).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2631) }, None => { Option::<String>::None } };
-        let ex_2635: Option<String> = match (ex_2628.ints).as_ref() { Some(_ex_2633) => { let ex_2634 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2633).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2634) }, None => { Option::<String>::None } };
-        let ex_2638: Option<String> = match (ex_2628.numbers).as_ref() { Some(_ex_2636) => { let ex_2637 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2636).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2637) }, None => { Option::<String>::None } };
-        let ex_2641: Option<String> = match (ex_2628.flags).as_ref() { Some(_ex_2639) => { let ex_2640 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2639).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2640) }, None => { Option::<String>::None } };
-        let ex_2644: Option<String> = match (ex_2628.times).as_ref() { Some(_ex_2642) => { let ex_2643 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2642).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2643) }, None => { Option::<String>::None } };
-        ex_2629.push(_CreateArraysRecord { id: ex_2628.id, texts: ex_2632, ints: ex_2635, numbers: ex_2638, flags: ex_2641, times: ex_2644 });
+    let mut ex_2632 = Vec::with_capacity(rows.len());
+    for ex_2631 in rows.iter() {
+        let ex_2635: Option<String> = match (ex_2631.texts).as_ref() { Some(_ex_2633) => { let ex_2634 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2633).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2634) }, None => { Option::<String>::None } };
+        let ex_2638: Option<String> = match (ex_2631.ints).as_ref() { Some(_ex_2636) => { let ex_2637 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2636).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2637) }, None => { Option::<String>::None } };
+        let ex_2641: Option<String> = match (ex_2631.numbers).as_ref() { Some(_ex_2639) => { let ex_2640 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2639).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2640) }, None => { Option::<String>::None } };
+        let ex_2644: Option<String> = match (ex_2631.flags).as_ref() { Some(_ex_2642) => { let ex_2643 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2642).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2643) }, None => { Option::<String>::None } };
+        let ex_2647: Option<String> = match (ex_2631.times).as_ref() { Some(_ex_2645) => { let ex_2646 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2645).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2646) }, None => { Option::<String>::None } };
+        ex_2632.push(_CreateArraysRecord { id: ex_2631.id, texts: ex_2635, ints: ex_2638, numbers: ex_2641, flags: ex_2644, times: ex_2647 });
     }
     litedbmodel_runtime::generated::writable("ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
     if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2629)]; __v }, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+        litedbmodel_runtime::generated::write_sql("INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2632)]; __v }, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
-    let ex_2647 = litedbmodel_runtime::generated::query::<CreateArraysConfColumnSample>("SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", 70i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_148_FIELDS, _bc_read_148).map_err(bc_leaf_failure)?;
-    Ok(ex_2647)
+    let ex_2650 = litedbmodel_runtime::generated::query::<CreateArraysConfColumnSample>("SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", 70i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_148_FIELDS, _bc_read_148).map_err(bc_leaf_failure)?;
+    Ok(ex_2650)
 }
 
 #[rustfmt::skip]
@@ -8640,34 +8637,34 @@ pub fn changeArrays(
     rows: Vec<ArraysRow>,
     changes: Vec<ArraysRow>,
 ) -> Result<Vec<ChangeArraysConfColumnSample>, BehaviorError> {
-    let mut ex_2650 = Vec::with_capacity(rows.len());
-    for ex_2649 in rows.iter() {
-        let ex_2653: Option<String> = match (ex_2649.texts).as_ref() { Some(_ex_2651) => { let ex_2652 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2651).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2652) }, None => { Option::<String>::None } };
-        let ex_2656: Option<String> = match (ex_2649.ints).as_ref() { Some(_ex_2654) => { let ex_2655 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2654).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2655) }, None => { Option::<String>::None } };
-        let ex_2659: Option<String> = match (ex_2649.numbers).as_ref() { Some(_ex_2657) => { let ex_2658 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2657).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2658) }, None => { Option::<String>::None } };
-        let ex_2662: Option<String> = match (ex_2649.flags).as_ref() { Some(_ex_2660) => { let ex_2661 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2660).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2661) }, None => { Option::<String>::None } };
-        let ex_2665: Option<String> = match (ex_2649.times).as_ref() { Some(_ex_2663) => { let ex_2664 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2663).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2664) }, None => { Option::<String>::None } };
-        ex_2650.push(_ChangeArraysRecord { id: ex_2649.id, texts: ex_2653, ints: ex_2656, numbers: ex_2659, flags: ex_2662, times: ex_2665 });
+    let mut ex_2653 = Vec::with_capacity(rows.len());
+    for ex_2652 in rows.iter() {
+        let ex_2656: Option<String> = match (ex_2652.texts).as_ref() { Some(_ex_2654) => { let ex_2655 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2654).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2655) }, None => { Option::<String>::None } };
+        let ex_2659: Option<String> = match (ex_2652.ints).as_ref() { Some(_ex_2657) => { let ex_2658 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2657).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2658) }, None => { Option::<String>::None } };
+        let ex_2662: Option<String> = match (ex_2652.numbers).as_ref() { Some(_ex_2660) => { let ex_2661 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2660).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2661) }, None => { Option::<String>::None } };
+        let ex_2665: Option<String> = match (ex_2652.flags).as_ref() { Some(_ex_2663) => { let ex_2664 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2663).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2664) }, None => { Option::<String>::None } };
+        let ex_2668: Option<String> = match (ex_2652.times).as_ref() { Some(_ex_2666) => { let ex_2667 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2666).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2667) }, None => { Option::<String>::None } };
+        ex_2653.push(_ChangeArraysRecord { id: ex_2652.id, texts: ex_2656, ints: ex_2659, numbers: ex_2662, flags: ex_2665, times: ex_2668 });
     }
     litedbmodel_runtime::generated::writable("ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
     if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2650)]; __v }, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+        litedbmodel_runtime::generated::write_sql("INSERT INTO conf_column_samples (flags, id, ints, numbers, texts, times) SELECT json_extract(value, '$.flags'), json_extract(value, '$.id'), json_extract(value, '$.ints'), json_extract(value, '$.numbers'), json_extract(value, '$.texts'), json_extract(value, '$.times') FROM json_each(?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2653)]; __v }, "ConfColumnSample.createMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id=@,texts=@,ints=@,numbers=@,flags=@,times=@", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
-    let mut ex_2669 = Vec::with_capacity(changes.len());
-    for ex_2668 in changes.iter() {
-        let ex_2672: Option<String> = match (ex_2668.texts).as_ref() { Some(_ex_2670) => { let ex_2671 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2670).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2671) }, None => { Option::<String>::None } };
-        let ex_2675: Option<String> = match (ex_2668.ints).as_ref() { Some(_ex_2673) => { let ex_2674 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2673).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2674) }, None => { Option::<String>::None } };
-        let ex_2678: Option<String> = match (ex_2668.numbers).as_ref() { Some(_ex_2676) => { let ex_2677 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2676).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2677) }, None => { Option::<String>::None } };
-        let ex_2681: Option<String> = match (ex_2668.flags).as_ref() { Some(_ex_2679) => { let ex_2680 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2679).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2680) }, None => { Option::<String>::None } };
-        let ex_2684: Option<String> = match (ex_2668.times).as_ref() { Some(_ex_2682) => { let ex_2683 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2682).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2683) }, None => { Option::<String>::None } };
-        ex_2669.push(_ChangeArraysRecord { id: ex_2668.id, texts: ex_2672, ints: ex_2675, numbers: ex_2678, flags: ex_2681, times: ex_2684 });
+    let mut ex_2672 = Vec::with_capacity(changes.len());
+    for ex_2671 in changes.iter() {
+        let ex_2675: Option<String> = match (ex_2671.texts).as_ref() { Some(_ex_2673) => { let ex_2674 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2673).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2674) }, None => { Option::<String>::None } };
+        let ex_2678: Option<String> = match (ex_2671.ints).as_ref() { Some(_ex_2676) => { let ex_2677 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2676).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2677) }, None => { Option::<String>::None } };
+        let ex_2681: Option<String> = match (ex_2671.numbers).as_ref() { Some(_ex_2679) => { let ex_2680 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2679).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2680) }, None => { Option::<String>::None } };
+        let ex_2684: Option<String> = match (ex_2671.flags).as_ref() { Some(_ex_2682) => { let ex_2683 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2682).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2683) }, None => { Option::<String>::None } };
+        let ex_2687: Option<String> = match (ex_2671.times).as_ref() { Some(_ex_2685) => { let ex_2686 = litedbmodel_runtime::generated::json_text(litedbmodel_runtime::generated::Param::from((*_ex_2685).clone()), "").map_err(BehaviorError::op_failed)?; Some(ex_2686) }, None => { Option::<String>::None } };
+        ex_2672.push(_ChangeArraysRecord { id: ex_2671.id, texts: ex_2675, ints: ex_2678, numbers: ex_2681, flags: ex_2684, times: ex_2687 });
     }
     litedbmodel_runtime::generated::writable("ConfColumnSample.updateMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id!@,texts=@,ints=@,numbers=@,flags=@,times=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
     if !(((changes).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("UPDATE conf_column_samples SET flags = v.flags, ints = v.ints, numbers = v.numbers, texts = v.texts, times = v.times FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.flags') AS flags, json_extract(value, '$.ints') AS ints, json_extract(value, '$.numbers') AS numbers, json_extract(value, '$.texts') AS texts, json_extract(value, '$.times') AS times FROM json_each(?)) AS v WHERE conf_column_samples.id = v.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2669)]; __v }, "ConfColumnSample.updateMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id!@,texts=@,ints=@,numbers=@,flags=@,times=@", " AND ", 430i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+        litedbmodel_runtime::generated::write_sql("UPDATE conf_column_samples SET flags = v.flags, ints = v.ints, numbers = v.numbers, texts = v.texts, times = v.times FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.flags') AS flags, json_extract(value, '$.ints') AS ints, json_extract(value, '$.numbers') AS numbers, json_extract(value, '$.texts') AS texts, json_extract(value, '$.times') AS times FROM json_each(?)) AS v WHERE conf_column_samples.id = v.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2672)]; __v }, "ConfColumnSample.updateMany:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw;id!@,texts=@,ints=@,numbers=@,flags=@,times=@", " AND ", 430i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
-    let ex_2687 = litedbmodel_runtime::generated::query::<ChangeArraysConfColumnSample>("SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", 70i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_149_FIELDS, _bc_read_149).map_err(bc_leaf_failure)?;
-    Ok(ex_2687)
+    let ex_2690 = litedbmodel_runtime::generated::query::<ChangeArraysConfColumnSample>("SELECT id, texts, ints, numbers, flags, times FROM conf_column_samples ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfColumnSample.find:id,n,body,ratio,amount,flag,at,day,uid,data,texts,ints,numbers,flags,times,raw", " WHERE ", 70i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_149_FIELDS, _bc_read_149).map_err(bc_leaf_failure)?;
+    Ok(ex_2690)
 }
 
 #[rustfmt::skip]
@@ -8680,11 +8677,11 @@ pub fn roundTripKeys(
     if !(((rows).len() as i64) == 0i64) {
         litedbmodel_runtime::generated::write_sql("INSERT INTO conf_key_samples (at, n) SELECT json_extract(value, '$.at'), json_extract(value, '$.n') FROM json_each(?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows)]; __v }, "ConfKeySample.createMany:n,at;n=@,at=@", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
-    let ex_2688: Vec<_bc_Pair_int_string> = { let __v: Vec<_bc_Pair_int_string> = vec![_bc_Pair_int_string { a: n, b: at.clone() }]; __v };
-    let ex_2690 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2688).map_err(BehaviorError::op_failed)?;
-    let ex_2691 = litedbmodel_runtime::generated::query::<ConfKeySample>("SELECT * FROM conf_key_samples WHERE (conf_key_samples.n, conf_key_samples.at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2690)]; __v }, "ConfKeySample.findById:n,at", " AND ", 165i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_150_FIELDS, _bc_read_150).map_err(bc_leaf_failure)?;
-    let ex_2693 = litedbmodel_runtime::generated::query::<ConfKeySample>("SELECT * FROM conf_key_samples WHERE n = ? AND at = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n), litedbmodel_runtime::generated::Param::from(at)]; __v }, "ConfKeySample.find:n,at", " AND ", 53i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_150_FIELDS, _bc_read_150).map_err(bc_leaf_failure)?;
-    Ok(RoundTripKeysResult { keyed: ex_2691, matched: ex_2693 })
+    let ex_2691: Vec<_bc_Pair_int_string> = { let __v: Vec<_bc_Pair_int_string> = vec![_bc_Pair_int_string { a: n, b: at.clone() }]; __v };
+    let ex_2693 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2691).map_err(BehaviorError::op_failed)?;
+    let ex_2694 = litedbmodel_runtime::generated::query::<ConfKeySample>("SELECT * FROM conf_key_samples WHERE (conf_key_samples.n, conf_key_samples.at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2693)]; __v }, "ConfKeySample.findById:n,at", " AND ", 165i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_150_FIELDS, _bc_read_150).map_err(bc_leaf_failure)?;
+    let ex_2696 = litedbmodel_runtime::generated::query::<ConfKeySample>("SELECT * FROM conf_key_samples WHERE n = ? AND at = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n), litedbmodel_runtime::generated::Param::from(at)]; __v }, "ConfKeySample.find:n,at", " AND ", 53i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_150_FIELDS, _bc_read_150).map_err(bc_leaf_failure)?;
+    Ok(RoundTripKeysResult { keyed: ex_2694, matched: ex_2696 })
 }
 
 #[rustfmt::skip]
@@ -8692,14 +8689,14 @@ pub fn postsByTuples(
     first: i64,
     end: i64,
 ) -> Result<Vec<PostsByTuplesConfPost>, BehaviorError> {
-    let ex_2695 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2697 = litedbmodel_runtime::generated::query::<super::data::PostsByTuplesConfPost>("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(first), litedbmodel_runtime::generated::Param::from(end)]; __v }, "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_151_FIELDS, _bc_read_151).map_err(bc_leaf_failure)?;
-    let mut ex_2699 = Vec::with_capacity(ex_2697.len());
-    for ex_2698 in ex_2697.into_iter() {
-        ex_2699.push(PostsByTuplesConfPost { id: ex_2698.id, _row: ex_2695.clone() });
+    let ex_2698 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2700 = litedbmodel_runtime::generated::query::<super::data::PostsByTuplesConfPost>("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(first), litedbmodel_runtime::generated::Param::from(end)]; __v }, "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_151_FIELDS, _bc_read_151).map_err(bc_leaf_failure)?;
+    let mut ex_2702 = Vec::with_capacity(ex_2700.len());
+    for ex_2701 in ex_2700.into_iter() {
+        ex_2702.push(PostsByTuplesConfPost { id: ex_2701.id, _row: ex_2698.clone() });
     }
-    let ex_2701 = litedbmodel_runtime::generated::joined::<PostsByTuplesConfPost>(ex_2699, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2701)
+    let ex_2704 = litedbmodel_runtime::generated::joined::<PostsByTuplesConfPost>(ex_2702, "id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_2704)
 }
 
 #[rustfmt::skip]
@@ -8707,14 +8704,14 @@ pub fn postsByMixedBounds(
     first: i64,
     end: i64,
 ) -> Result<Vec<PostsByMixedBoundsConfPost>, BehaviorError> {
-    let ex_2703 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2705 = litedbmodel_runtime::generated::query::<super::data::PostsByMixedBoundsConfPost>("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(first), litedbmodel_runtime::generated::Param::from(end)]; __v }, "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_152_FIELDS, _bc_read_152).map_err(bc_leaf_failure)?;
-    let mut ex_2707 = Vec::with_capacity(ex_2705.len());
-    for ex_2706 in ex_2705.into_iter() {
-        ex_2707.push(PostsByMixedBoundsConfPost { id: ex_2706.id, _row: ex_2703.clone() });
+    let ex_2706 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2708 = litedbmodel_runtime::generated::query::<super::data::PostsByMixedBoundsConfPost>("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(first), litedbmodel_runtime::generated::Param::from(end)]; __v }, "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_152_FIELDS, _bc_read_152).map_err(bc_leaf_failure)?;
+    let mut ex_2710 = Vec::with_capacity(ex_2708.len());
+    for ex_2709 in ex_2708.into_iter() {
+        ex_2710.push(PostsByMixedBoundsConfPost { id: ex_2709.id, _row: ex_2706.clone() });
     }
-    let ex_2709 = litedbmodel_runtime::generated::joined::<PostsByMixedBoundsConfPost>(ex_2707, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2709)
+    let ex_2712 = litedbmodel_runtime::generated::joined::<PostsByMixedBoundsConfPost>(ex_2710, "id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_2712)
 }
 
 #[rustfmt::skip]
@@ -8722,9 +8719,9 @@ pub fn countByMixedBounds(
     first: i64,
     end: i64,
 ) -> Result<i64, BehaviorError> {
-    let ex_2711 = litedbmodel_runtime::generated::query::<_Count>("SELECT COUNT(*) as count FROM conf_posts WHERE id >= ? AND id < ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(first), litedbmodel_runtime::generated::Param::from(end)]; __v }, "ConfPost.count:id,author_id,title,status,created_at", " AND ", 65i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_94_FIELDS, _bc_read_94).map_err(bc_leaf_failure)?;
-    let ex_2712 = litedbmodel_runtime::generated::one::<_Count>(ex_2711).map_err(BehaviorError::op_failed)?;
-    Ok(ex_2712.count)
+    let ex_2714 = litedbmodel_runtime::generated::query::<_Count>("SELECT COUNT(*) as count FROM conf_posts WHERE id >= ? AND id < ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(first), litedbmodel_runtime::generated::Param::from(end)]; __v }, "ConfPost.count:id,author_id,title,status,created_at", " AND ", 65i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_94_FIELDS, _bc_read_94).map_err(bc_leaf_failure)?;
+    let ex_2715 = litedbmodel_runtime::generated::one::<_Count>(ex_2714).map_err(BehaviorError::op_failed)?;
+    Ok(ex_2715.count)
 }
 
 #[rustfmt::skip]
@@ -8760,10 +8757,10 @@ pub fn matchingPartsPage(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MatchingPartsPageConfPart>, BehaviorError> {
-    let ex_2714 = litedbmodel_runtime::generated::page_count("LIMIT", limit).map_err(BehaviorError::op_failed)?;
-    let ex_2715 = litedbmodel_runtime::generated::page_count("OFFSET", offset).map_err(BehaviorError::op_failed)?;
-    let ex_2716 = litedbmodel_runtime::generated::query::<MatchingPartsPageConfPart>("SELECT id FROM conf_parts WHERE width > ? AND width < ? AND height >= ? AND height <= ? AND height != ? AND depth BETWEEN ? AND ? AND name LIKE ? AND name NOT LIKE ? AND kind IN (SELECT +value FROM json_each(?)) AND (kind NOT IN (SELECT +value FROM json_each(?)) AND ?) AND gone IS NULL AND seen IS NOT NULL ORDER BY id ASC LIMIT ? OFFSET ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(above), litedbmodel_runtime::generated::Param::from(below), litedbmodel_runtime::generated::Param::from(low), litedbmodel_runtime::generated::Param::from(high), litedbmodel_runtime::generated::Param::from(unequal), litedbmodel_runtime::generated::Param::from(low), litedbmodel_runtime::generated::Param::from(high), litedbmodel_runtime::generated::Param::from(pattern), litedbmodel_runtime::generated::Param::from(unlike), litedbmodel_runtime::generated::Param::from(kinds), litedbmodel_runtime::generated::Param::from(others.clone()), litedbmodel_runtime::generated::Param::from(((others).len() as i64) > 0i64), litedbmodel_runtime::generated::Param::from(ex_2714), litedbmodel_runtime::generated::Param::from(ex_2715)]; __v }, "ConfPart.find:id,width,height,depth,name,kind,gone,seen,active,archived", " AND ", 307i64, 12i64, Option::<_ExecOptions>::None, _BC_READ_153_FIELDS, _bc_read_153).map_err(bc_leaf_failure)?;
-    Ok(ex_2716)
+    let ex_2717 = litedbmodel_runtime::generated::page_count("LIMIT", limit).map_err(BehaviorError::op_failed)?;
+    let ex_2718 = litedbmodel_runtime::generated::page_count("OFFSET", offset).map_err(BehaviorError::op_failed)?;
+    let ex_2719 = litedbmodel_runtime::generated::query::<MatchingPartsPageConfPart>("SELECT id FROM conf_parts WHERE width > ? AND width < ? AND height >= ? AND height <= ? AND height != ? AND depth BETWEEN ? AND ? AND name LIKE ? AND name NOT LIKE ? AND kind IN (SELECT +value FROM json_each(?)) AND (kind NOT IN (SELECT +value FROM json_each(?)) AND ?) AND gone IS NULL AND seen IS NOT NULL ORDER BY id ASC LIMIT ? OFFSET ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(above), litedbmodel_runtime::generated::Param::from(below), litedbmodel_runtime::generated::Param::from(low), litedbmodel_runtime::generated::Param::from(high), litedbmodel_runtime::generated::Param::from(unequal), litedbmodel_runtime::generated::Param::from(low), litedbmodel_runtime::generated::Param::from(high), litedbmodel_runtime::generated::Param::from(pattern), litedbmodel_runtime::generated::Param::from(unlike), litedbmodel_runtime::generated::Param::from(kinds), litedbmodel_runtime::generated::Param::from(others.clone()), litedbmodel_runtime::generated::Param::from(((others).len() as i64) > 0i64), litedbmodel_runtime::generated::Param::from(ex_2717), litedbmodel_runtime::generated::Param::from(ex_2718)]; __v }, "ConfPart.find:id,width,height,depth,name,kind,gone,seen,active,archived", " AND ", 307i64, 12i64, Option::<_ExecOptions>::None, _BC_READ_153_FIELDS, _bc_read_153).map_err(bc_leaf_failure)?;
+    Ok(ex_2719)
 }
 
 #[rustfmt::skip]
@@ -8773,48 +8770,48 @@ pub fn usersBySubqueriesPage(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<UsersBySubqueriesPageConfUser>, BehaviorError> {
-    let ex_2718 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2720 = litedbmodel_runtime::generated::page_count("LIMIT", limit).map_err(BehaviorError::op_failed)?;
-    let ex_2721 = litedbmodel_runtime::generated::page_count("OFFSET", offset).map_err(BehaviorError::op_failed)?;
-    let ex_2722 = litedbmodel_runtime::generated::query::<super::data::UsersBySubqueriesPageConfUser>("SELECT id FROM conf_users WHERE conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title IN (SELECT +value FROM json_each(?))) AND (conf_users.id NOT IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title = ?)) ORDER BY id ASC LIMIT ? OFFSET ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(titles), litedbmodel_runtime::generated::Param::from(other), litedbmodel_runtime::generated::Param::from(ex_2720), litedbmodel_runtime::generated::Param::from(ex_2721)]; __v }, "ConfUser.find:id,name,post_count", " AND ", 254i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_154_FIELDS, _bc_read_154).map_err(bc_leaf_failure)?;
-    let mut ex_2724 = Vec::with_capacity(ex_2722.len());
-    for ex_2723 in ex_2722.into_iter() {
-        ex_2724.push(UsersBySubqueriesPageConfUser { id: ex_2723.id, _row: ex_2718.clone() });
+    let ex_2721 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2723 = litedbmodel_runtime::generated::page_count("LIMIT", limit).map_err(BehaviorError::op_failed)?;
+    let ex_2724 = litedbmodel_runtime::generated::page_count("OFFSET", offset).map_err(BehaviorError::op_failed)?;
+    let ex_2725 = litedbmodel_runtime::generated::query::<super::data::UsersBySubqueriesPageConfUser>("SELECT id FROM conf_users WHERE conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title IN (SELECT +value FROM json_each(?))) AND (conf_users.id NOT IN (SELECT conf_posts.author_id FROM conf_posts WHERE conf_posts.title = ?)) ORDER BY id ASC LIMIT ? OFFSET ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(titles), litedbmodel_runtime::generated::Param::from(other), litedbmodel_runtime::generated::Param::from(ex_2723), litedbmodel_runtime::generated::Param::from(ex_2724)]; __v }, "ConfUser.find:id,name,post_count", " AND ", 254i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_154_FIELDS, _bc_read_154).map_err(bc_leaf_failure)?;
+    let mut ex_2727 = Vec::with_capacity(ex_2725.len());
+    for ex_2726 in ex_2725.into_iter() {
+        ex_2727.push(UsersBySubqueriesPageConfUser { id: ex_2726.id, _row: ex_2721.clone() });
     }
-    let ex_2726 = litedbmodel_runtime::generated::joined::<UsersBySubqueriesPageConfUser>(ex_2724, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2726)
+    let ex_2729 = litedbmodel_runtime::generated::joined::<UsersBySubqueriesPageConfUser>(ex_2727, "id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_2729)
 }
 
 #[rustfmt::skip]
 pub fn bigOf(
     id: i64,
 ) -> Result<Vec<ConfBig>, BehaviorError> {
-    let ex_2728 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfBig.find:id,n,body", " AND ", 36i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
-    Ok(ex_2728)
+    let ex_2731 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfBig.find:id,n,body", " AND ", 36i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
+    Ok(ex_2731)
 }
 
 #[rustfmt::skip]
 pub fn bigsOfIds(
     ids: Vec<i64>,
 ) -> Result<Vec<ConfBig>, BehaviorError> {
-    let ex_2730 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids)]; __v }, "ConfBig.find:id,n,body", " AND ", 69i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
-    Ok(ex_2730)
+    let ex_2733 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids)]; __v }, "ConfBig.find:id,n,body", " AND ", 69i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
+    Ok(ex_2733)
 }
 
 #[rustfmt::skip]
 pub fn bigsOfN(
     n: Option<i64>,
 ) -> Result<Vec<ConfBig>, BehaviorError> {
-    let ex_2732 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfBig.find:id,n,body", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (n).is_none(), sql: "n = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n)]; __v } }, _PartItem { skipped: (n).is_some(), sql: "n IS NULL".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }]; __v }, tail: " ORDER BY id ASC".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
-    Ok(ex_2732)
+    let ex_2735 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfBig.find:id,n,body", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (n).is_none(), sql: "n = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n)]; __v } }, _PartItem { skipped: (n).is_some(), sql: "n IS NULL".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }]; __v }, tail: " ORDER BY id ASC".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
+    Ok(ex_2735)
 }
 
 #[rustfmt::skip]
 pub fn bigsOfNs(
     ns: Vec<i64>,
 ) -> Result<Vec<ConfBig>, BehaviorError> {
-    let ex_2734 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs WHERE n IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ns)]; __v }, "ConfBig.find:id,n,body", " AND ", 68i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
-    Ok(ex_2734)
+    let ex_2737 = litedbmodel_runtime::generated::query::<ConfBig>("SELECT * FROM conf_bigs WHERE n IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ns)]; __v }, "ConfBig.find:id,n,body", " AND ", 68i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_155_FIELDS, _bc_read_155).map_err(bc_leaf_failure)?;
+    Ok(ex_2737)
 }
 
 #[rustfmt::skip]
@@ -8879,178 +8876,189 @@ pub fn removeBigs(
 pub fn countNotesOf(
     authorId: i64,
 ) -> Result<i64, BehaviorError> {
-    let ex_2736 = litedbmodel_runtime::generated::query::<_Count>("SELECT COUNT(*) as count FROM conf_notes WHERE author_id = ? AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(authorId), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "ConfNote.count:id,author_id,body,archived", " AND ", 79i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_94_FIELDS, _bc_read_94).map_err(bc_leaf_failure)?;
-    let ex_2737 = litedbmodel_runtime::generated::one::<_Count>(ex_2736).map_err(BehaviorError::op_failed)?;
-    Ok(ex_2737.count)
+    let ex_2739 = litedbmodel_runtime::generated::query::<_Count>("SELECT COUNT(*) as count FROM conf_notes WHERE author_id = ? AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(authorId), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "ConfNote.count:id,author_id,body,archived", " AND ", 79i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_94_FIELDS, _bc_read_94).map_err(bc_leaf_failure)?;
+    let ex_2740 = litedbmodel_runtime::generated::one::<_Count>(ex_2739).map_err(BehaviorError::op_failed)?;
+    Ok(ex_2740.count)
 }
 
 #[rustfmt::skip]
 pub fn newestNoteOf(
     authorId: i64,
 ) -> Result<Option<ConfNote>, BehaviorError> {
-    let ex_2739 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id DESC LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(authorId), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "ConfNote.findOne:id,author_id,body,archived", " AND ", 63i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    let ex_2741 = litedbmodel_runtime::generated::first::<ConfNote>(ex_2739).map_err(BehaviorError::op_failed)?;
-    Ok(ex_2741)
+    let ex_2742 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id DESC LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(authorId), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "ConfNote.findOne:id,author_id,body,archived", " AND ", 63i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    let ex_2744 = litedbmodel_runtime::generated::first::<ConfNote>(ex_2742).map_err(BehaviorError::op_failed)?;
+    Ok(ex_2744)
 }
 
 #[rustfmt::skip]
 pub fn notesOfIds(
     ids: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_2743: Vec<ConfNote> = if ((ids).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "ConfNote.findById:id,author_id,body,archived", " AND ", 89i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
-    Ok(ex_2743)
+    let ex_2746: Vec<ConfNote> = if ((ids).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "ConfNote.findById:id,author_id,body,archived", " AND ", 89i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
+    Ok(ex_2746)
 }
 
 #[rustfmt::skip]
 pub fn entriesInOrder(
 ) -> Result<Vec<EntriesInOrderConfEntry>, BehaviorError> {
-    let ex_2746 = litedbmodel_runtime::generated::query::<EntriesInOrderConfEntry>("SELECT id, title FROM conf_entries ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfEntry.find:id,title,created_at", " WHERE ", 34i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_156_FIELDS, _bc_read_156).map_err(bc_leaf_failure)?;
-    Ok(ex_2746)
+    let ex_2749 = litedbmodel_runtime::generated::query::<EntriesInOrderConfEntry>("SELECT id, title FROM conf_entries ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfEntry.find:id,title,created_at", " WHERE ", 34i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_156_FIELDS, _bc_read_156).map_err(bc_leaf_failure)?;
+    Ok(ex_2749)
 }
 
 #[rustfmt::skip]
 pub fn readersWithNotes(
 ) -> Result<Vec<ConfReader>, BehaviorError> {
-    let ex_2748 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2750 = litedbmodel_runtime::generated::query::<super::data::ConfReader>("SELECT * FROM conf_users ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfReader.find:id,name", " WHERE ", 24i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_157_FIELDS, _bc_read_157).map_err(bc_leaf_failure)?;
-    let mut ex_2752 = Vec::with_capacity(ex_2750.len());
-    for ex_2751 in ex_2750.into_iter() {
-        ex_2752.push(ConfReader { id: ex_2751.id, name: ex_2751.name, _row: ex_2748.clone() });
+    let ex_2751 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2753 = litedbmodel_runtime::generated::query::<super::data::ConfReader>("SELECT * FROM conf_users ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfReader.find:id,name", " WHERE ", 24i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_157_FIELDS, _bc_read_157).map_err(bc_leaf_failure)?;
+    let mut ex_2755 = Vec::with_capacity(ex_2753.len());
+    for ex_2754 in ex_2753.into_iter() {
+        ex_2755.push(ConfReader { id: ex_2754.id, name: ex_2754.name, _row: ex_2751.clone() });
     }
-    let ex_2754 = litedbmodel_runtime::generated::joined::<ConfReader>(ex_2752, "id").map_err(BehaviorError::op_failed)?;
-    let mut ex_2757 = Vec::with_capacity(ex_2754.len());
-    for ex_2756 in ex_2754.iter() {
-        ex_2757.push(Some(ex_2756.id));
+    let ex_2757 = litedbmodel_runtime::generated::joined::<ConfReader>(ex_2755, "id").map_err(BehaviorError::op_failed)?;
+    let mut ex_2760 = Vec::with_capacity(ex_2757.len());
+    for ex_2759 in ex_2757.iter() {
+        ex_2760.push(Some(ex_2759.id));
     }
-    let ex_2760 = litedbmodel_runtime::generated::distinct::<i64>(ex_2757).map_err(BehaviorError::op_failed)?;
-    let ex_2762: Vec<ConfNote> = if ((ex_2760).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2760), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
-    let mut ex_2766 = Vec::with_capacity(ex_2754.len());
-    for ex_2765 in ex_2754.iter() {
-        ex_2766.push(Some(ex_2765.id));
+    let ex_2763 = litedbmodel_runtime::generated::distinct::<i64>(ex_2760).map_err(BehaviorError::op_failed)?;
+    let ex_2765: Vec<ConfNote> = if ((ex_2763).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2763), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
+    let mut ex_2769 = Vec::with_capacity(ex_2757.len());
+    for ex_2768 in ex_2757.iter() {
+        ex_2769.push(Some(ex_2768.id));
     }
-    let ex_2769 = litedbmodel_runtime::generated::distinct::<i64>(ex_2766).map_err(BehaviorError::op_failed)?;
-    let ex_2771: Vec<ConfNote> = if ((ex_2769).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2769), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
-    let mut ex_2775 = Vec::with_capacity(ex_2754.len());
-    for ex_2774 in ex_2754.iter() {
-        ex_2775.push(Some(ex_2774.id));
+    let ex_2772 = litedbmodel_runtime::generated::distinct::<i64>(ex_2769).map_err(BehaviorError::op_failed)?;
+    let ex_2774: Vec<ConfNote> = if ((ex_2772).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2772), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
+    let mut ex_2778 = Vec::with_capacity(ex_2757.len());
+    for ex_2777 in ex_2757.iter() {
+        ex_2778.push(Some(ex_2777.id));
     }
-    let ex_2778 = litedbmodel_runtime::generated::distinct::<i64>(ex_2775).map_err(BehaviorError::op_failed)?;
-    let ex_2780: Vec<ConfNote> = if ((ex_2778).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2778), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
-    let mut ex_2784 = Vec::with_capacity(ex_2762.len());
-    for ex_2783 in ex_2762.iter() {
-        ex_2784.push(Some(ex_2783.id));
+    let ex_2781 = litedbmodel_runtime::generated::distinct::<i64>(ex_2778).map_err(BehaviorError::op_failed)?;
+    let ex_2783: Vec<ConfNote> = if ((ex_2781).len() as i64) == 0i64 { { let __v: Vec<ConfNote> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2781), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? };
+    let mut ex_2787 = Vec::with_capacity(ex_2765.len());
+    for ex_2786 in ex_2765.iter() {
+        ex_2787.push(Some(ex_2786.id));
     }
-    let ex_2786 = litedbmodel_runtime::generated::loaded_many::<ConfReader, ConfNote, i64>(ex_2754, "sameNote", ex_2762, ex_2784).map_err(BehaviorError::op_failed)?;
-    let mut ex_2789 = Vec::with_capacity(ex_2771.len());
-    for ex_2788 in ex_2771.iter() {
-        ex_2789.push(ex_2788.author_id);
+    let ex_2789 = litedbmodel_runtime::generated::loaded_many::<ConfReader, ConfNote, i64>(ex_2757, "sameNote", ex_2765, ex_2787).map_err(BehaviorError::op_failed)?;
+    let mut ex_2792 = Vec::with_capacity(ex_2774.len());
+    for ex_2791 in ex_2774.iter() {
+        ex_2792.push(ex_2791.author_id);
     }
-    let ex_2791 = litedbmodel_runtime::generated::loaded_many::<ConfReader, ConfNote, i64>(ex_2786, "ownNote", ex_2771, ex_2789).map_err(BehaviorError::op_failed)?;
-    let mut ex_2794 = Vec::with_capacity(ex_2780.len());
-    for ex_2793 in ex_2780.iter() {
-        ex_2794.push(ex_2793.author_id);
+    let ex_2794 = litedbmodel_runtime::generated::loaded_many::<ConfReader, ConfNote, i64>(ex_2789, "ownNote", ex_2774, ex_2792).map_err(BehaviorError::op_failed)?;
+    let mut ex_2797 = Vec::with_capacity(ex_2783.len());
+    for ex_2796 in ex_2783.iter() {
+        ex_2797.push(ex_2796.author_id);
     }
-    let ex_2796 = litedbmodel_runtime::generated::loaded_many::<ConfReader, ConfNote, i64>(ex_2791, "ownNotes", ex_2780, ex_2794).map_err(BehaviorError::op_failed)?;
-    Ok(ex_2796)
+    let ex_2799 = litedbmodel_runtime::generated::loaded_many::<ConfReader, ConfNote, i64>(ex_2794, "ownNotes", ex_2783, ex_2797).map_err(BehaviorError::op_failed)?;
+    Ok(ex_2799)
 }
 
 #[rustfmt::skip]
 pub fn readerWithNotes(
     id: i64,
 ) -> Result<Option<ConfReader>, BehaviorError> {
-    let ex_2798 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2800 = litedbmodel_runtime::generated::query::<super::data::ConfReader>("SELECT * FROM conf_users WHERE id = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfReader.findOne:id,name", " AND ", 37i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_157_FIELDS, _bc_read_157).map_err(bc_leaf_failure)?;
-    let mut ex_2802 = Vec::with_capacity(ex_2800.len());
-    for ex_2801 in ex_2800.into_iter() {
-        ex_2802.push(ConfReader { id: ex_2801.id, name: ex_2801.name, _row: ex_2798.clone() });
+    let ex_2801 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2803 = litedbmodel_runtime::generated::query::<super::data::ConfReader>("SELECT * FROM conf_users WHERE id = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfReader.findOne:id,name", " AND ", 37i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_157_FIELDS, _bc_read_157).map_err(bc_leaf_failure)?;
+    let mut ex_2805 = Vec::with_capacity(ex_2803.len());
+    for ex_2804 in ex_2803.into_iter() {
+        ex_2805.push(ConfReader { id: ex_2804.id, name: ex_2804.name, _row: ex_2801.clone() });
     }
-    let ex_2804 = litedbmodel_runtime::generated::joined::<ConfReader>(ex_2802, "id").map_err(BehaviorError::op_failed)?;
-    let ex_2806 = litedbmodel_runtime::generated::first::<ConfReader>(ex_2804).map_err(BehaviorError::op_failed)?;
-    let ex_2810: Vec<ConfNote> = match (ex_2806).as_ref() { Some(_ex_2808) => { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id = ? AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_2808).id), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? }, None => { { let __v: Vec<ConfNote> = vec![]; __v } } };
-    let ex_2814: Vec<ConfNote> = match (ex_2806).as_ref() { Some(_ex_2812) => { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_2812).id), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? }, None => { { let __v: Vec<ConfNote> = vec![]; __v } } };
-    let ex_2818: Vec<ConfNote> = match (ex_2806).as_ref() { Some(_ex_2816) => { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_2816).id), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? }, None => { { let __v: Vec<ConfNote> = vec![]; __v } } };
-    let ex_2824: Option<ConfReader> = match (ex_2806).as_ref() { Some(_ex_2820) => { let ex_2821 = litedbmodel_runtime::generated::loaded_one::<ConfReader, ConfNote>((*_ex_2820).clone(), "sameNote", ex_2810).map_err(BehaviorError::op_failed)?; let ex_2822 = litedbmodel_runtime::generated::loaded_one::<ConfReader, ConfNote>(ex_2821, "ownNote", ex_2814).map_err(BehaviorError::op_failed)?; let ex_2823 = litedbmodel_runtime::generated::loaded_one::<ConfReader, ConfNote>(ex_2822, "ownNotes", ex_2818).map_err(BehaviorError::op_failed)?; Some(ex_2823) }, None => { Option::<ConfReader>::None } };
-    Ok(match (ex_2824).as_ref() { Some(_ex_2825) => { Some((*_ex_2825).clone()) }, None => { Option::<ConfReader>::None } })
+    let ex_2807 = litedbmodel_runtime::generated::joined::<ConfReader>(ex_2805, "id").map_err(BehaviorError::op_failed)?;
+    let ex_2809 = litedbmodel_runtime::generated::first::<ConfReader>(ex_2807).map_err(BehaviorError::op_failed)?;
+    let ex_2813: Vec<ConfNote> = match (ex_2809).as_ref() { Some(_ex_2811) => { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id = ? AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_2811).id), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? }, None => { { let __v: Vec<ConfNote> = vec![]; __v } } };
+    let ex_2817: Vec<ConfNote> = match (ex_2809).as_ref() { Some(_ex_2815) => { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_2815).id), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? }, None => { { let __v: Vec<ConfNote> = vec![]; __v } } };
+    let ex_2821: Vec<ConfNote> = match (ex_2809).as_ref() { Some(_ex_2819) => { litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_2819).id), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)? }, None => { { let __v: Vec<ConfNote> = vec![]; __v } } };
+    let ex_2827: Option<ConfReader> = match (ex_2809).as_ref() { Some(_ex_2823) => { let ex_2824 = litedbmodel_runtime::generated::loaded_one::<ConfReader, ConfNote>((*_ex_2823).clone(), "sameNote", ex_2813).map_err(BehaviorError::op_failed)?; let ex_2825 = litedbmodel_runtime::generated::loaded_one::<ConfReader, ConfNote>(ex_2824, "ownNote", ex_2817).map_err(BehaviorError::op_failed)?; let ex_2826 = litedbmodel_runtime::generated::loaded_one::<ConfReader, ConfNote>(ex_2825, "ownNotes", ex_2821).map_err(BehaviorError::op_failed)?; Some(ex_2826) }, None => { Option::<ConfReader>::None } };
+    Ok(match (ex_2827).as_ref() { Some(_ex_2828) => { Some((*_ex_2828).clone()) }, None => { Option::<ConfReader>::None } })
 }
 
 #[rustfmt::skip]
 pub fn ratesWithUses(
 ) -> Result<Vec<ConfRate>, BehaviorError> {
-    let ex_2827 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2829 = litedbmodel_runtime::generated::query::<super::data::ConfRate>("SELECT * FROM conf_rates ORDER BY k ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfRate.find:k,g,name", " WHERE ", 24i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_158_FIELDS, _bc_read_158).map_err(bc_leaf_failure)?;
-    let mut ex_2831 = Vec::with_capacity(ex_2829.len());
-    for ex_2830 in ex_2829.into_iter() {
-        ex_2831.push(ConfRate { k: ex_2830.k, g: ex_2830.g, name: ex_2830.name, _row: ex_2827.clone() });
+    let ex_2830 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2832 = litedbmodel_runtime::generated::query::<super::data::ConfRate>("SELECT * FROM conf_rates ORDER BY k ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfRate.find:k,g,name", " WHERE ", 24i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_158_FIELDS, _bc_read_158).map_err(bc_leaf_failure)?;
+    let mut ex_2834 = Vec::with_capacity(ex_2832.len());
+    for ex_2833 in ex_2832.into_iter() {
+        ex_2834.push(ConfRate { k: ex_2833.k, g: ex_2833.g, name: ex_2833.name, _row: ex_2830.clone() });
     }
-    let ex_2833 = litedbmodel_runtime::generated::joined::<ConfRate>(ex_2831, "k,g").map_err(BehaviorError::op_failed)?;
-    let mut ex_2836 = Vec::with_capacity(ex_2833.len());
-    for ex_2835 in ex_2833.iter() {
-        ex_2836.push(Some(ex_2835.k.clone()));
+    let ex_2836 = litedbmodel_runtime::generated::joined::<ConfRate>(ex_2834, "k,g").map_err(BehaviorError::op_failed)?;
+    let mut ex_2839 = Vec::with_capacity(ex_2836.len());
+    for ex_2838 in ex_2836.iter() {
+        ex_2839.push(Some(ex_2838.k.clone()));
     }
-    let ex_2839 = litedbmodel_runtime::generated::distinct::<String>(ex_2836).map_err(BehaviorError::op_failed)?;
-    let ex_2841: Vec<ConfRateUse> = if ((ex_2839).len() as i64) == 0i64 { { let __v: Vec<ConfRateUse> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2839)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)? };
-    let mut ex_2845 = Vec::with_capacity(ex_2833.len());
-    for ex_2844 in ex_2833.iter() {
-        ex_2845.push(match (ex_2844.g).as_ref() { Some(_ex_2846) => { Some(_bc_Pair_int_string { a: (*_ex_2846), b: ex_2844.k.clone() }) }, None => { Option::<_bc_Pair_int_string>::None } });
+    let ex_2842 = litedbmodel_runtime::generated::distinct::<String>(ex_2839).map_err(BehaviorError::op_failed)?;
+    let ex_2844: Vec<ConfRateUse> = if ((ex_2842).len() as i64) == 0i64 { { let __v: Vec<ConfRateUse> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2842)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)? };
+    let mut ex_2848 = Vec::with_capacity(ex_2836.len());
+    for ex_2847 in ex_2836.iter() {
+        ex_2848.push(match (ex_2847.g).as_ref() { Some(_ex_2849) => { Some(_bc_Pair_int_string { a: (*_ex_2849), b: ex_2847.k.clone() }) }, None => { Option::<_bc_Pair_int_string>::None } });
     }
-    let ex_2849 = litedbmodel_runtime::generated::distinct::<_bc_Pair_int_string>(ex_2845).map_err(BehaviorError::op_failed)?;
-    let ex_2851: Vec<ConfRateUse> = if ((ex_2849).len() as i64) == 0i64 { { let __v: Vec<ConfRateUse> = vec![]; __v } } else { let ex_2852 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2849).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2852)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)? };
-    let mut ex_2856 = Vec::with_capacity(ex_2833.len());
-    for ex_2855 in ex_2833.iter() {
-        ex_2856.push(Some(ex_2855.k.clone()));
+    let ex_2852 = litedbmodel_runtime::generated::distinct::<_bc_Pair_int_string>(ex_2848).map_err(BehaviorError::op_failed)?;
+    let ex_2854: Vec<ConfRateUse> = if ((ex_2852).len() as i64) == 0i64 { { let __v: Vec<ConfRateUse> = vec![]; __v } } else { let ex_2855 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2852).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2855)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)? };
+    let mut ex_2859 = Vec::with_capacity(ex_2836.len());
+    for ex_2858 in ex_2836.iter() {
+        ex_2859.push(Some(ex_2858.k.clone()));
     }
-    let ex_2859 = litedbmodel_runtime::generated::distinct::<String>(ex_2856).map_err(BehaviorError::op_failed)?;
-    let ex_2861: Vec<ConfRateUse> = if ((ex_2859).len() as i64) == 0i64 { { let __v: Vec<ConfRateUse> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfRateUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2859)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)? };
-    let mut ex_2865 = Vec::with_capacity(ex_2841.len());
-    for ex_2864 in ex_2841.iter() {
-        ex_2865.push(ex_2864.rate_k.clone());
+    let ex_2862 = litedbmodel_runtime::generated::distinct::<String>(ex_2859).map_err(BehaviorError::op_failed)?;
+    let ex_2864: Vec<ConfRateUse> = if ((ex_2862).len() as i64) == 0i64 { { let __v: Vec<ConfRateUse> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<ConfRateUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2862)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)? };
+    let mut ex_2868 = Vec::with_capacity(ex_2844.len());
+    for ex_2867 in ex_2844.iter() {
+        ex_2868.push(ex_2867.rate_k.clone());
     }
-    let ex_2867 = litedbmodel_runtime::generated::loaded_many::<ConfRate, ConfRateUse, String>(ex_2833, "uses", ex_2841, ex_2865).map_err(BehaviorError::op_failed)?;
-    let mut ex_2870 = Vec::with_capacity(ex_2851.len());
-    for ex_2869 in ex_2851.iter() {
-        ex_2870.push(match (ex_2869.rate_k).as_ref() { Some(_ex_2871) => { match (ex_2869.g).as_ref() { Some(_ex_2872) => { Some(_bc_Pair_int_string { a: (*_ex_2872), b: (*_ex_2871).clone() }) }, None => { Option::<_bc_Pair_int_string>::None } } }, None => { Option::<_bc_Pair_int_string>::None } });
+    let ex_2870 = litedbmodel_runtime::generated::loaded_many::<ConfRate, ConfRateUse, String>(ex_2836, "uses", ex_2844, ex_2868).map_err(BehaviorError::op_failed)?;
+    let mut ex_2873 = Vec::with_capacity(ex_2854.len());
+    for ex_2872 in ex_2854.iter() {
+        ex_2873.push(match (ex_2872.rate_k).as_ref() { Some(_ex_2874) => { match (ex_2872.g).as_ref() { Some(_ex_2875) => { Some(_bc_Pair_int_string { a: (*_ex_2875), b: (*_ex_2874).clone() }) }, None => { Option::<_bc_Pair_int_string>::None } } }, None => { Option::<_bc_Pair_int_string>::None } });
     }
-    let ex_2874 = litedbmodel_runtime::generated::loaded_many::<ConfRate, ConfRateUse, _bc_Pair_int_string>(ex_2867, "groupUses", ex_2851, ex_2870).map_err(BehaviorError::op_failed)?;
-    let mut ex_2877 = Vec::with_capacity(ex_2861.len());
-    for ex_2876 in ex_2861.iter() {
-        ex_2877.push(ex_2876.rate_k.clone());
+    let ex_2877 = litedbmodel_runtime::generated::loaded_many::<ConfRate, ConfRateUse, _bc_Pair_int_string>(ex_2870, "groupUses", ex_2854, ex_2873).map_err(BehaviorError::op_failed)?;
+    let mut ex_2880 = Vec::with_capacity(ex_2864.len());
+    for ex_2879 in ex_2864.iter() {
+        ex_2880.push(ex_2879.rate_k.clone());
     }
-    let ex_2879 = litedbmodel_runtime::generated::loaded_many::<ConfRate, ConfRateUse, String>(ex_2874, "lastUse", ex_2861, ex_2877).map_err(BehaviorError::op_failed)?;
-    Ok(ex_2879)
+    let ex_2882 = litedbmodel_runtime::generated::loaded_many::<ConfRate, ConfRateUse, String>(ex_2877, "lastUse", ex_2864, ex_2880).map_err(BehaviorError::op_failed)?;
+    Ok(ex_2882)
 }
 
 #[rustfmt::skip]
 pub fn ratesOfKeys(
     keys: Option<Vec<String>>,
 ) -> Result<Vec<RatesOfKeysConfRate>, BehaviorError> {
-    let ex_2881 = litedbmodel_runtime::generated::query::<RatesOfKeysConfRate>("SELECT name FROM conf_rates WHERE k IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "ConfRate.find:k,g,name", " AND ", 72i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_160_FIELDS, _bc_read_160).map_err(bc_leaf_failure)?;
-    Ok(ex_2881)
+    let ex_2889: Option<Vec<String>> = match (keys).as_ref() { Some(_ex_2884) => { let ex_2888 = &((*_ex_2884)); let mut ex_2886 = Vec::with_capacity(ex_2888.len()); for ex_2885 in ex_2888.iter() {     let ex_2887 = litedbmodel_runtime::generated::numeral(&(ex_2885)).map_err(BehaviorError::op_failed)?;     ex_2886.push(ex_2887); } Some(ex_2886) }, None => { Option::<Vec<String>>::None } };
+    let ex_2890 = litedbmodel_runtime::generated::query::<RatesOfKeysConfRate>("SELECT name FROM conf_rates WHERE k IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2889)]; __v }, "ConfRate.find:k,g,name", " AND ", 72i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_160_FIELDS, _bc_read_160).map_err(bc_leaf_failure)?;
+    Ok(ex_2890)
 }
 
 #[rustfmt::skip]
 pub fn addRates(
     rows: Vec<AddRatesRows>,
 ) -> Result<ConfRatePkeyResult, BehaviorError> {
-    litedbmodel_runtime::generated::writable("ConfRate.createMany:k,g,name;k=@,g=@,name=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    let ex_2883: Vec<_ConfRateKey> = if ((rows).len() as i64) == 0i64 { { let __v: Vec<_ConfRateKey> = vec![]; __v } } else { litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) RETURNING k", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows)]; __v }, Option::<_WrittenKeys>::None, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)? };
-    let mut ex_2886 = Vec::with_capacity(ex_2883.len());
-    for ex_2885 in ex_2883.into_iter() {
-        ex_2886.push({ let __v: Vec<String> = vec![ex_2885.k]; __v });
+    let mut ex_2893 = Vec::with_capacity(rows.len());
+    for ex_2892 in rows.iter() {
+        let ex_2894 = litedbmodel_runtime::generated::numeral(&(ex_2892.k)).map_err(BehaviorError::op_failed)?;
+        ex_2893.push(_AddRatesRecord { k: ex_2894, g: ex_2892.g, name: ex_2892.name.clone() });
     }
-    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2886 })
+    litedbmodel_runtime::generated::writable("ConfRate.createMany:k,g,name;k=@,g=@,name=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
+    let ex_2897: Vec<_ConfRateKey> = if ((rows).len() as i64) == 0i64 { { let __v: Vec<_ConfRateKey> = vec![]; __v } } else { litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) RETURNING k", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2893)]; __v }, Option::<_WrittenKeys>::None, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)? };
+    let mut ex_2900 = Vec::with_capacity(ex_2897.len());
+    for ex_2899 in ex_2897.into_iter() {
+        ex_2900.push({ let __v: Vec<String> = vec![ex_2899.k]; __v });
+    }
+    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2900 })
 }
 
 #[rustfmt::skip]
 pub fn addRatesOnce(
     rows: Vec<AddRatesOnceRows>,
 ) -> Result<ConfRatePkeyResult, BehaviorError> {
-    litedbmodel_runtime::generated::writable("ConfRate.createMany:k,g,name;k=@,g=@,name=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    let ex_2889: Vec<_ConfRateKey> = if ((rows).len() as i64) == 0i64 { { let __v: Vec<_ConfRateKey> = vec![]; __v } } else { litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) WHERE true ON CONFLICT (k) DO NOTHING RETURNING k", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows)]; __v }, Option::<_WrittenKeys>::None, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)? };
-    let mut ex_2892 = Vec::with_capacity(ex_2889.len());
-    for ex_2891 in ex_2889.into_iter() {
-        ex_2892.push({ let __v: Vec<String> = vec![ex_2891.k]; __v });
+    let mut ex_2904 = Vec::with_capacity(rows.len());
+    for ex_2903 in rows.iter() {
+        let ex_2905 = litedbmodel_runtime::generated::numeral(&(ex_2903.k)).map_err(BehaviorError::op_failed)?;
+        ex_2904.push(_AddRatesOnceRecord { k: ex_2905, g: ex_2903.g, name: ex_2903.name.clone() });
     }
-    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2892 })
+    litedbmodel_runtime::generated::writable("ConfRate.createMany:k,g,name;k=@,g=@,name=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
+    let ex_2908: Vec<_ConfRateKey> = if ((rows).len() as i64) == 0i64 { { let __v: Vec<_ConfRateKey> = vec![]; __v } } else { litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("INSERT INTO conf_rates (g, k, name) SELECT json_extract(value, '$.g'), json_extract(value, '$.k'), json_extract(value, '$.name') FROM json_each(?) WHERE true ON CONFLICT (k) DO NOTHING RETURNING k", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2904)]; __v }, Option::<_WrittenKeys>::None, "ConfRate.createMany:k,g,name;k=@,g=@,name=@", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)? };
+    let mut ex_2911 = Vec::with_capacity(ex_2908.len());
+    for ex_2910 in ex_2908.into_iter() {
+        ex_2911.push({ let __v: Vec<String> = vec![ex_2910.k]; __v });
+    }
+    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2911 })
 }
 
 #[rustfmt::skip]
@@ -9059,12 +9067,17 @@ pub fn renameRates(
     to: String,
     g: Option<i64>,
 ) -> Result<ConfRatePkeyResult, BehaviorError> {
-    let ex_2895 = litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("UPDATE conf_rates SET name = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(to)]; __v }, Option::<_WrittenKeys>::None, "ConfRate.update:k,g,name;name=0", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: false, sql: "k IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v } }, _PartItem { skipped: (g).is_none(), sql: "g = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(g)]; __v } }]; __v }, tail: " RETURNING k".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)?;
-    let mut ex_2897 = Vec::with_capacity(ex_2895.len());
-    for ex_2896 in ex_2895.into_iter() {
-        ex_2897.push({ let __v: Vec<String> = vec![ex_2896.k]; __v });
+    let mut ex_2915 = Vec::with_capacity(keys.len());
+    for ex_2914 in keys.into_iter() {
+        let ex_2916 = litedbmodel_runtime::generated::numeral(&(ex_2914)).map_err(BehaviorError::op_failed)?;
+        ex_2915.push(litedbmodel_runtime::generated::Param::from(ex_2916));
     }
-    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2897 })
+    let ex_2918 = litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("UPDATE conf_rates SET name = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(to)]; __v }, Option::<_WrittenKeys>::None, "ConfRate.update:k,g,name;name=0", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: false, sql: "k IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2915)]; __v } }, _PartItem { skipped: (g).is_none(), sql: "g = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(g)]; __v } }]; __v }, tail: " RETURNING k".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)?;
+    let mut ex_2920 = Vec::with_capacity(ex_2918.len());
+    for ex_2919 in ex_2918.into_iter() {
+        ex_2920.push({ let __v: Vec<String> = vec![ex_2919.k]; __v });
+    }
+    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2920 })
 }
 
 #[rustfmt::skip]
@@ -9072,37 +9085,57 @@ pub fn removeRates(
     keys: Vec<String>,
     g: Option<i64>,
 ) -> Result<ConfRatePkeyResult, BehaviorError> {
-    let ex_2900 = litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("DELETE FROM conf_rates", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, Option::<_WrittenKeys>::None, "ConfRate.delete:k,g,name", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: false, sql: "k IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v } }, _PartItem { skipped: (g).is_none(), sql: "g = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(g)]; __v } }]; __v }, tail: " RETURNING k".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)?;
-    let mut ex_2902 = Vec::with_capacity(ex_2900.len());
-    for ex_2901 in ex_2900.into_iter() {
-        ex_2902.push({ let __v: Vec<String> = vec![ex_2901.k]; __v });
+    let mut ex_2924 = Vec::with_capacity(keys.len());
+    for ex_2923 in keys.into_iter() {
+        let ex_2925 = litedbmodel_runtime::generated::numeral(&(ex_2923)).map_err(BehaviorError::op_failed)?;
+        ex_2924.push(litedbmodel_runtime::generated::Param::from(ex_2925));
     }
-    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2902 })
+    let ex_2927 = litedbmodel_runtime::generated::write_returning::<_ConfRateKey>("DELETE FROM conf_rates", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, Option::<_WrittenKeys>::None, "ConfRate.delete:k,g,name", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: false, sql: "k IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2924)]; __v } }, _PartItem { skipped: (g).is_none(), sql: "g = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(g)]; __v } }]; __v }, tail: " RETURNING k".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_161_FIELDS, _bc_read_161).map_err(bc_leaf_failure)?;
+    let mut ex_2929 = Vec::with_capacity(ex_2927.len());
+    for ex_2928 in ex_2927.into_iter() {
+        ex_2929.push({ let __v: Vec<String> = vec![ex_2928.k]; __v });
+    }
+    Ok(ConfRatePkeyResult { key: { let __v: Vec<String> = vec!["k".to_string()]; __v }, values: ex_2929 })
 }
 
 #[rustfmt::skip]
 pub fn sumsOf(
     ids: Vec<String>,
 ) -> Result<Vec<SumsOfConfSum>, BehaviorError> {
-    let ex_2905 = litedbmodel_runtime::generated::query::<SumsOfConfSum>("SELECT name FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids)]; __v }, "ConfSum.find:id,name", " AND ", 72i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_162_FIELDS, _bc_read_162).map_err(bc_leaf_failure)?;
-    Ok(ex_2905)
+    let mut ex_2933 = Vec::with_capacity(ids.len());
+    for ex_2932 in ids.into_iter() {
+        let ex_2934 = litedbmodel_runtime::generated::numeral(&(ex_2932)).map_err(BehaviorError::op_failed)?;
+        ex_2933.push(litedbmodel_runtime::generated::Param::from(ex_2934));
+    }
+    let ex_2936 = litedbmodel_runtime::generated::query::<SumsOfConfSum>("SELECT name FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY name ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2933)]; __v }, "ConfSum.find:id,name", " AND ", 72i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_162_FIELDS, _bc_read_162).map_err(bc_leaf_failure)?;
+    Ok(ex_2936)
 }
 
 #[rustfmt::skip]
 pub fn sumsNotOf(
     ids: Vec<String>,
 ) -> Result<Vec<SumsNotOfConfSum>, BehaviorError> {
-    let ex_2907 = litedbmodel_runtime::generated::query::<SumsNotOfConfSum>("SELECT name FROM conf_sums WHERE (conf_sums.id NOT IN (SELECT +value FROM json_each(?)) AND ?) ORDER BY name ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids.clone()), litedbmodel_runtime::generated::Param::from(((ids).len() as i64) > 0i64)]; __v }, "ConfSum.find:id,name", " AND ", 94i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_163_FIELDS, _bc_read_163).map_err(bc_leaf_failure)?;
-    Ok(ex_2907)
+    let mut ex_2939 = Vec::with_capacity(ids.len());
+    for ex_2938 in ids.iter() {
+        let ex_2940 = litedbmodel_runtime::generated::numeral(&(ex_2938)).map_err(BehaviorError::op_failed)?;
+        ex_2939.push(litedbmodel_runtime::generated::Param::from(ex_2940));
+    }
+    let ex_2942 = litedbmodel_runtime::generated::query::<SumsNotOfConfSum>("SELECT name FROM conf_sums WHERE (conf_sums.id NOT IN (SELECT +value FROM json_each(?)) AND ?) ORDER BY name ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2939), litedbmodel_runtime::generated::Param::from(((ids).len() as i64) > 0i64)]; __v }, "ConfSum.find:id,name", " AND ", 94i64, 2i64, Option::<_ExecOptions>::None, _BC_READ_163_FIELDS, _bc_read_163).map_err(bc_leaf_failure)?;
+    Ok(ex_2942)
 }
 
 #[rustfmt::skip]
 pub fn renameSums(
     rows: Vec<RenameSumsRows>,
 ) -> Result<(), BehaviorError> {
+    let mut ex_2945 = Vec::with_capacity(rows.len());
+    for ex_2944 in rows.iter() {
+        let ex_2946 = litedbmodel_runtime::generated::numeral(&(ex_2944.id)).map_err(BehaviorError::op_failed)?;
+        ex_2945.push(_RenameSumsRecord { id: ex_2946, name: ex_2944.name.clone() });
+    }
     litedbmodel_runtime::generated::writable("ConfSum.updateMany:id,name;id!@,name=@", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
     if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("UPDATE conf_sums SET name = v.name FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.name') AS name FROM json_each(?)) AS v WHERE conf_sums.id = v.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows)]; __v }, "ConfSum.updateMany:id,name;id!@,name=@", " AND ", 170i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+        litedbmodel_runtime::generated::write_sql("UPDATE conf_sums SET name = v.name FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.name') AS name FROM json_each(?)) AS v WHERE conf_sums.id = v.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2945)]; __v }, "ConfSum.updateMany:id,name;id!@,name=@", " AND ", 170i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
     Ok(())
 }
@@ -9111,7 +9144,12 @@ pub fn renameSums(
 pub fn removeSums(
     ids: Vec<String>,
 ) -> Result<(), BehaviorError> {
-    litedbmodel_runtime::generated::write_sql("DELETE FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ids)]; __v }, "ConfSum.delete:id,name", " AND ", 67i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    let mut ex_2949 = Vec::with_capacity(ids.len());
+    for ex_2948 in ids.into_iter() {
+        let ex_2950 = litedbmodel_runtime::generated::numeral(&(ex_2948)).map_err(BehaviorError::op_failed)?;
+        ex_2949.push(litedbmodel_runtime::generated::Param::from(ex_2950));
+    }
+    litedbmodel_runtime::generated::write_sql("DELETE FROM conf_sums WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2949)]; __v }, "ConfSum.delete:id,name", " AND ", 67i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     Ok(())
 }
 
@@ -9119,32 +9157,32 @@ pub fn removeSums(
 pub fn lotsOfCodes(
     codes: Vec<String>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2909 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.code IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 159i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2909)
+    let ex_2953 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.code IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 159i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2953)
 }
 
 #[rustfmt::skip]
 pub fn lotsNotOfDays(
     days: Vec<String>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2911 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE conf_lots.id NOT IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.due IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(days)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 162i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2911)
+    let ex_2955 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE conf_lots.id NOT IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE conf_lot_notes.due IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(days)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 162i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2955)
 }
 
 #[rustfmt::skip]
 pub fn lotsOfTimes(
     times: Vec<String>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2913 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.at IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 169i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2913)
+    let ex_2957 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.at IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 169i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2957)
 }
 
 #[rustfmt::skip]
 pub fn lotsNotOfFlags(
     flags: Vec<bool>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2915 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE NOT EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.flag IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(flags)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 175i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2915)
+    let ex_2959 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots WHERE NOT EXISTS (SELECT 1 FROM conf_lot_notes WHERE conf_lot_notes.lot_id = conf_lots.id AND conf_lot_notes.flag IN (SELECT +value FROM json_each(?))) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(flags)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 175i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2959)
 }
 
 #[rustfmt::skip]
@@ -9153,16 +9191,16 @@ pub fn lotsOfAny(
     days: Option<Vec<String>>,
     times: Option<Vec<String>>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2917 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: false, sql: "conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE 1 = 1".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (codes).is_none(), sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone())]; __v } }, _PartItem { skipped: (days).is_none(), sql: "conf_lot_notes.due IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(days.clone())]; __v } }, _PartItem { skipped: (times).is_none(), sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone())]; __v } }, _PartItem { skipped: false, sql: "1 = 1)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }]; __v }, tail: " ORDER BY id ASC".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2917)
+    let ex_2961 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT * FROM conf_lots", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: false, sql: "conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE 1 = 1".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (codes).is_none(), sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone())]; __v } }, _PartItem { skipped: (days).is_none(), sql: "conf_lot_notes.due IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(days.clone())]; __v } }, _PartItem { skipped: (times).is_none(), sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone())]; __v } }, _PartItem { skipped: false, sql: "1 = 1)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }]; __v }, tail: " ORDER BY id ASC".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2961)
 }
 
 #[rustfmt::skip]
 pub fn lotsJoinedByCodes(
     codes: Vec<String>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2919 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (!(((codes).len() as i64) == 0i64)), sql: "1 = 0".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (((codes).len() as i64) == 0i64), sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone())]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2919)
+    let ex_2963 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (!(((codes).len() as i64) == 0i64)), sql: "1 = 0".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (((codes).len() as i64) == 0i64), sql: "conf_lot_notes.code IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone())]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2963)
 }
 
 #[rustfmt::skip]
@@ -9171,8 +9209,8 @@ pub fn lotsJoinedByTimes(
     times: Vec<String>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
     litedbmodel_runtime::generated::write_sql("INSERT INTO conf_lot_notes (at, code, due, flag, id, lot_id) VALUES (?, ?, ?, ?, ?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(at), litedbmodel_runtime::generated::Param::from("late".to_string()), litedbmodel_runtime::generated::Param::from("2027-01-10".to_string()), litedbmodel_runtime::generated::Param::from(true), litedbmodel_runtime::generated::Param::from(3i64), litedbmodel_runtime::generated::Param::from(3i64)]; __v }, "ConfLotNote.create:id,lot_id,code,due,at,flag;at=0,code=1,due=2,flag=3,id=4,lot_id=5", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let ex_2921 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (!(((times).len() as i64) == 0i64)), sql: "1 = 0".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (((times).len() as i64) == 0i64), sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone())]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2921)
+    let ex_2965 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (!(((times).len() as i64) == 0i64)), sql: "1 = 0".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (((times).len() as i64) == 0i64), sql: "conf_lot_notes.at IN (SELECT +value FROM json_each(?))".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone())]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2965)
 }
 
 #[rustfmt::skip]
@@ -9181,8 +9219,8 @@ pub fn lotsJoinedNotByTimes(
     times: Vec<String>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
     litedbmodel_runtime::generated::write_sql("INSERT INTO conf_lot_notes (at, code, due, flag, id, lot_id) VALUES (?, ?, ?, ?, ?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(at), litedbmodel_runtime::generated::Param::from("late".to_string()), litedbmodel_runtime::generated::Param::from("2027-01-10".to_string()), litedbmodel_runtime::generated::Param::from(true), litedbmodel_runtime::generated::Param::from(3i64), litedbmodel_runtime::generated::Param::from(3i64)]; __v }, "ConfLotNote.create:id,lot_id,code,due,at,flag;at=0,code=1,due=2,flag=3,id=4,lot_id=5", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let ex_2923 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (!(((times).len() as i64) == 0i64)), sql: "conf_lot_notes.at NOT IN (NULL)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (((times).len() as i64) == 0i64), sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone()), litedbmodel_runtime::generated::Param::from(((times).len() as i64) > 0i64)]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2923)
+    let ex_2967 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (!(((times).len() as i64) == 0i64)), sql: "conf_lot_notes.at NOT IN (NULL)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v } }, _PartItem { skipped: (((times).len() as i64) == 0i64), sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone()), litedbmodel_runtime::generated::Param::from(((times).len() as i64) > 0i64)]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2967)
 }
 
 #[rustfmt::skip]
@@ -9190,8 +9228,8 @@ pub fn lotsJoinedButOf(
     codes: Option<Vec<String>>,
     times: Option<Vec<String>>,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2927 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (codes).is_none(), sql: "(conf_lot_notes.code NOT IN (SELECT +value FROM json_each(?)) AND ?)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone()), litedbmodel_runtime::generated::Param::from(match (codes).as_ref() { Some(_ex_2925) => { (((*_ex_2925)).len() as i64) > 0i64 }, None => { false } })]; __v } }, _PartItem { skipped: (times).is_none(), sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone()), litedbmodel_runtime::generated::Param::from(match (times).as_ref() { Some(_ex_2926) => { (((*_ex_2926)).len() as i64) > 0i64 }, None => { false } })]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2927)
+    let ex_2971 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "ConfLot.find:id,code,due,at,flag", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Some({ let __v: Vec<_StatementPart> = vec![_StatementPart { lead: " WHERE ".to_string(), join: " AND ".to_string(), items: { let __v: Vec<_PartItem> = vec![_PartItem { skipped: (codes).is_none(), sql: "(conf_lot_notes.code NOT IN (SELECT +value FROM json_each(?)) AND ?)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone()), litedbmodel_runtime::generated::Param::from(match (codes).as_ref() { Some(_ex_2969) => { (((*_ex_2969)).len() as i64) > 0i64 }, None => { false } })]; __v } }, _PartItem { skipped: (times).is_none(), sql: "(conf_lot_notes.at NOT IN (SELECT +value FROM json_each(?)) AND ?)".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(times.clone()), litedbmodel_runtime::generated::Param::from(match (times).as_ref() { Some(_ex_2970) => { (((*_ex_2970)).len() as i64) > 0i64 }, None => { false } })]; __v } }]; __v }, tail: " ORDER BY conf_lots.id".to_string(), tailParams: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, needed: false }]; __v }), guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2971)
 }
 
 #[rustfmt::skip]
@@ -9200,8 +9238,8 @@ pub fn lotNotesEither(
     times: Vec<String>,
     id: i64,
 ) -> Result<Vec<LotNotesEitherConfLotNote>, BehaviorError> {
-    let ex_2929 = litedbmodel_runtime::generated::query::<LotNotesEitherConfLotNote>("SELECT id FROM conf_lot_notes WHERE ((code IN (SELECT +value FROM json_each(?))) OR (at IN (SELECT +value FROM json_each(?))) OR (id = ?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes), litedbmodel_runtime::generated::Param::from(times), litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", 138i64, 3i64, Option::<_ExecOptions>::None, _BC_READ_165_FIELDS, _bc_read_165).map_err(bc_leaf_failure)?;
-    Ok(ex_2929)
+    let ex_2973 = litedbmodel_runtime::generated::query::<LotNotesEitherConfLotNote>("SELECT id FROM conf_lot_notes WHERE ((code IN (SELECT +value FROM json_each(?))) OR (at IN (SELECT +value FROM json_each(?))) OR (id = ?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes), litedbmodel_runtime::generated::Param::from(times), litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", 138i64, 3i64, Option::<_ExecOptions>::None, _BC_READ_165_FIELDS, _bc_read_165).map_err(bc_leaf_failure)?;
+    Ok(ex_2973)
 }
 
 #[rustfmt::skip]
@@ -9209,8 +9247,8 @@ pub fn lotNotesEitherNot(
     codes: Vec<String>,
     id: i64,
 ) -> Result<Vec<LotNotesEitherNotConfLotNote>, BehaviorError> {
-    let ex_2931 = litedbmodel_runtime::generated::query::<LotNotesEitherNotConfLotNote>("SELECT id FROM conf_lot_notes WHERE (((code NOT IN (SELECT +value FROM json_each(?)) AND ?)) OR (id = ?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone()), litedbmodel_runtime::generated::Param::from(((codes).len() as i64) > 0i64), litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", 105i64, 3i64, Option::<_ExecOptions>::None, _BC_READ_166_FIELDS, _bc_read_166).map_err(bc_leaf_failure)?;
-    Ok(ex_2931)
+    let ex_2975 = litedbmodel_runtime::generated::query::<LotNotesEitherNotConfLotNote>("SELECT id FROM conf_lot_notes WHERE (((code NOT IN (SELECT +value FROM json_each(?)) AND ?)) OR (id = ?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes.clone()), litedbmodel_runtime::generated::Param::from(((codes).len() as i64) > 0i64), litedbmodel_runtime::generated::Param::from(id)]; __v }, "ConfLotNote.find:id,lot_id,code,due,at,flag", " AND ", 105i64, 3i64, Option::<_ExecOptions>::None, _BC_READ_166_FIELDS, _bc_read_166).map_err(bc_leaf_failure)?;
+    Ok(ex_2975)
 }
 
 #[rustfmt::skip]
@@ -9228,10 +9266,10 @@ pub fn lotsKeyedByCode(
     second: i64,
     code: String,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2932: Vec<_bc_Pair_int_string> = { let __v: Vec<_bc_Pair_int_string> = vec![_bc_Pair_int_string { a: first, b: code.clone() }, _bc_Pair_int_string { a: second, b: code.clone() }]; __v };
-    let ex_2934 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2932).map_err(BehaviorError::op_failed)?;
-    let ex_2935 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lots.id, conf_lot_notes.code) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2934)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 228i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2935)
+    let ex_2976: Vec<_bc_Pair_int_string> = { let __v: Vec<_bc_Pair_int_string> = vec![_bc_Pair_int_string { a: first, b: code.clone() }, _bc_Pair_int_string { a: second, b: code.clone() }]; __v };
+    let ex_2978 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2976).map_err(BehaviorError::op_failed)?;
+    let ex_2979 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lots.id, conf_lot_notes.code) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2978)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 228i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2979)
 }
 
 #[rustfmt::skip]
@@ -9240,10 +9278,10 @@ pub fn lotsKeyedByDay(
     second: i64,
     day: String,
 ) -> Result<Vec<ConfLot>, BehaviorError> {
-    let ex_2936: Vec<_bc_Pair_int_string> = { let __v: Vec<_bc_Pair_int_string> = vec![_bc_Pair_int_string { a: first, b: day.clone() }, _bc_Pair_int_string { a: second, b: day.clone() }]; __v };
-    let ex_2938 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2936).map_err(BehaviorError::op_failed)?;
-    let ex_2939 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lot_notes.lot_id, conf_lot_notes.due) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2938)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 236i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
-    Ok(ex_2939)
+    let ex_2980: Vec<_bc_Pair_int_string> = { let __v: Vec<_bc_Pair_int_string> = vec![_bc_Pair_int_string { a: first, b: day.clone() }, _bc_Pair_int_string { a: second, b: day.clone() }]; __v };
+    let ex_2982 = litedbmodel_runtime::generated::tuples::<i64, String>(ex_2980).map_err(BehaviorError::op_failed)?;
+    let ex_2983 = litedbmodel_runtime::generated::query::<ConfLot>("SELECT conf_lots.* FROM conf_lots INNER JOIN conf_lot_notes ON conf_lot_notes.lot_id = conf_lots.id WHERE (conf_lot_notes.lot_id, conf_lot_notes.due) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY conf_lots.id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2982)]; __v }, "ConfLot.find:id,code,due,at,flag", " AND ", 236i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_164_FIELDS, _bc_read_164).map_err(bc_leaf_failure)?;
+    Ok(ex_2983)
 }
 
 #[rustfmt::skip]
@@ -9272,141 +9310,41 @@ pub fn removeLotsOfTimes(
 }
 
 #[rustfmt::skip]
-pub fn labelsOfNumber(
-    n: i64,
-) -> Result<Vec<ConfLabel>, BehaviorError> {
-    let ex_2941 = litedbmodel_runtime::generated::query::<ConfLabel>("SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 41i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_167_FIELDS, _bc_read_167).map_err(bc_leaf_failure)?;
-    Ok(ex_2941)
-}
-
-#[rustfmt::skip]
-pub fn labelsOfNumbers(
-    ns: Vec<i64>,
-) -> Result<Vec<ConfLabel>, BehaviorError> {
-    let ex_2943 = litedbmodel_runtime::generated::query::<ConfLabel>("SELECT * FROM conf_labels WHERE label IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ns)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 74i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_167_FIELDS, _bc_read_167).map_err(bc_leaf_failure)?;
-    Ok(ex_2943)
-}
-
-#[rustfmt::skip]
-pub fn labelsOfFraction(
-    n: f64,
-) -> Result<Vec<LabelsOfFractionConfLabel>, BehaviorError> {
-    let ex_2945 = litedbmodel_runtime::generated::query::<LabelsOfFractionConfLabel>("SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 44i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_168_FIELDS, _bc_read_168).map_err(bc_leaf_failure)?;
-    Ok(ex_2945)
-}
-
-#[rustfmt::skip]
-pub fn labelsKeyed(
-    first: i64,
-    second: i64,
-    n: i64,
-) -> Result<Vec<ConfLabel>, BehaviorError> {
-    let ex_2946: Vec<_bc_Pair_int_int> = { let __v: Vec<_bc_Pair_int_int> = vec![_bc_Pair_int_int { a: first, b: n }, _bc_Pair_int_int { a: second, b: n }]; __v };
-    let ex_2948 = litedbmodel_runtime::generated::tuples::<i64, i64>(ex_2946).map_err(BehaviorError::op_failed)?;
-    let ex_2949 = litedbmodel_runtime::generated::query::<ConfLabel>("SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_2948)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 154i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_167_FIELDS, _bc_read_167).map_err(bc_leaf_failure)?;
-    Ok(ex_2949)
-}
-
-#[rustfmt::skip]
 pub fn labelsCast(
     n: i64,
 ) -> Result<Vec<ConfLabel>, BehaviorError> {
-    let ex_2951 = litedbmodel_runtime::generated::query::<ConfLabel>("SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 41i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_167_FIELDS, _bc_read_167).map_err(bc_leaf_failure)?;
-    Ok(ex_2951)
-}
-
-#[rustfmt::skip]
-pub fn labelsOfFlag(
-    flag: bool,
-) -> Result<Vec<LabelsOfFlagConfLabel>, BehaviorError> {
-    let ex_2953 = litedbmodel_runtime::generated::query::<LabelsOfFlagConfLabel>("SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(flag)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 44i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_169_FIELDS, _bc_read_169).map_err(bc_leaf_failure)?;
-    Ok(ex_2953)
+    let ex_2985 = litedbmodel_runtime::generated::query::<ConfLabel>("SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(n)]; __v }, "ConfLabel.find:id,kind,label", " AND ", 41i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_167_FIELDS, _bc_read_167).map_err(bc_leaf_failure)?;
+    Ok(ex_2985)
 }
 
 #[rustfmt::skip]
 pub fn _confPostTags(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfTag>, BehaviorError> {
-    let ex_2955 = litedbmodel_runtime::generated::query::<ConfTag>("SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_30_FIELDS, _bc_read_30).map_err(bc_leaf_failure)?;
-    Ok(ex_2955)
+    let ex_2987 = litedbmodel_runtime::generated::query::<ConfTag>("SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_30_FIELDS, _bc_read_30).map_err(bc_leaf_failure)?;
+    Ok(ex_2987)
 }
 
 #[rustfmt::skip]
 pub fn _confPostAuthor(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfUser>, BehaviorError> {
-    let ex_2957 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2959 = litedbmodel_runtime::generated::query::<super::data::ConfUser>("SELECT * FROM conf_users WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_26_FIELDS, _bc_read_26).map_err(bc_leaf_failure)?;
-    let mut ex_2961 = Vec::with_capacity(ex_2959.len());
-    for ex_2960 in ex_2959.into_iter() {
-        ex_2961.push(ConfUser { id: ex_2960.id, name: ex_2960.name, post_count: ex_2960.post_count, _row: ex_2957.clone() });
+    let ex_2989 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_2991 = litedbmodel_runtime::generated::query::<super::data::ConfUser>("SELECT * FROM conf_users WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_26_FIELDS, _bc_read_26).map_err(bc_leaf_failure)?;
+    let mut ex_2993 = Vec::with_capacity(ex_2991.len());
+    for ex_2992 in ex_2991.into_iter() {
+        ex_2993.push(ConfUser { id: ex_2992.id, name: ex_2992.name, post_count: ex_2992.post_count, _row: ex_2989.clone() });
     }
-    let ex_2963 = litedbmodel_runtime::generated::joined::<ConfUser>(ex_2961, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2963)
+    let ex_2995 = litedbmodel_runtime::generated::joined::<ConfUser>(ex_2993, "id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_2995)
 }
 
 #[rustfmt::skip]
 pub fn _confUserPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfPost>, BehaviorError> {
-    let ex_2965 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2967 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_2969 = Vec::with_capacity(ex_2967.len());
-    for ex_2968 in ex_2967.into_iter() {
-        ex_2969.push(ConfPost { id: ex_2968.id, author_id: ex_2968.author_id, title: ex_2968.title, status: ex_2968.status, created_at: ex_2968.created_at, _row: ex_2965.clone() });
-    }
-    let ex_2971 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_2969, "id,author_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2971)
-}
-
-#[rustfmt::skip]
-pub fn _confUserCappedPosts(
-    keys: Vec<i64>,
-) -> Result<Vec<ConfPost>, BehaviorError> {
-    let ex_2973 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2975 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 3", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Some(_CapGuard { limit: 2i64, model: Some("ConfUserModel".to_string()), relation: "cappedPosts".to_string() }), cast: Option::<_CastColumns>::None }), _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_2977 = Vec::with_capacity(ex_2975.len());
-    for ex_2976 in ex_2975.into_iter() {
-        ex_2977.push(ConfPost { id: ex_2976.id, author_id: ex_2976.author_id, title: ex_2976.title, status: ex_2976.status, created_at: ex_2976.created_at, _row: ex_2973.clone() });
-    }
-    let ex_2979 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_2977, "id,author_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2979)
-}
-
-#[rustfmt::skip]
-pub fn _confUserUncappedPosts(
-    keys: Vec<i64>,
-) -> Result<Vec<ConfPost>, BehaviorError> {
-    let ex_2981 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2983 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_2985 = Vec::with_capacity(ex_2983.len());
-    for ex_2984 in ex_2983.into_iter() {
-        ex_2985.push(ConfPost { id: ex_2984.id, author_id: ex_2984.author_id, title: ex_2984.title, status: ex_2984.status, created_at: ex_2984.created_at, _row: ex_2981.clone() });
-    }
-    let ex_2987 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_2985, "id,author_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2987)
-}
-
-#[rustfmt::skip]
-pub fn _confUserTopPosts(
-    keys: Vec<i64>,
-) -> Result<Vec<ConfPost>, BehaviorError> {
-    let ex_2989 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2991 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_2993 = Vec::with_capacity(ex_2991.len());
-    for ex_2992 in ex_2991.into_iter() {
-        ex_2993.push(ConfPost { id: ex_2992.id, author_id: ex_2992.author_id, title: ex_2992.title, status: ex_2992.status, created_at: ex_2992.created_at, _row: ex_2989.clone() });
-    }
-    let ex_2995 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_2993, "id,author_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_2995)
-}
-
-#[rustfmt::skip]
-pub fn _confUserLivePosts(
-    keys: Vec<i64>,
-) -> Result<Vec<ConfPost>, BehaviorError> {
     let ex_2997 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_2999 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND status = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from("live".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let ex_2999 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
     let mut ex_3001 = Vec::with_capacity(ex_2999.len());
     for ex_3000 in ex_2999.into_iter() {
         ex_3001.push(ConfPost { id: ex_3000.id, author_id: ex_3000.author_id, title: ex_3000.title, status: ex_3000.status, created_at: ex_3000.created_at, _row: ex_2997.clone() });
@@ -9416,806 +9354,796 @@ pub fn _confUserLivePosts(
 }
 
 #[rustfmt::skip]
+pub fn _confUserCappedPosts(
+    keys: Vec<i64>,
+) -> Result<Vec<ConfPost>, BehaviorError> {
+    let ex_3005 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3007 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 3", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Some(_CapGuard { limit: 2i64, model: Some("ConfUserModel".to_string()), relation: "cappedPosts".to_string() }), cast: Option::<_CastColumns>::None }), _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let mut ex_3009 = Vec::with_capacity(ex_3007.len());
+    for ex_3008 in ex_3007.into_iter() {
+        ex_3009.push(ConfPost { id: ex_3008.id, author_id: ex_3008.author_id, title: ex_3008.title, status: ex_3008.status, created_at: ex_3008.created_at, _row: ex_3005.clone() });
+    }
+    let ex_3011 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3009, "id,author_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3011)
+}
+
+#[rustfmt::skip]
+pub fn _confUserUncappedPosts(
+    keys: Vec<i64>,
+) -> Result<Vec<ConfPost>, BehaviorError> {
+    let ex_3013 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3015 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let mut ex_3017 = Vec::with_capacity(ex_3015.len());
+    for ex_3016 in ex_3015.into_iter() {
+        ex_3017.push(ConfPost { id: ex_3016.id, author_id: ex_3016.author_id, title: ex_3016.title, status: ex_3016.status, created_at: ex_3016.created_at, _row: ex_3013.clone() });
+    }
+    let ex_3019 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3017, "id,author_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3019)
+}
+
+#[rustfmt::skip]
+pub fn _confUserTopPosts(
+    keys: Vec<i64>,
+) -> Result<Vec<ConfPost>, BehaviorError> {
+    let ex_3021 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3023 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let mut ex_3025 = Vec::with_capacity(ex_3023.len());
+    for ex_3024 in ex_3023.into_iter() {
+        ex_3025.push(ConfPost { id: ex_3024.id, author_id: ex_3024.author_id, title: ex_3024.title, status: ex_3024.status, created_at: ex_3024.created_at, _row: ex_3021.clone() });
+    }
+    let ex_3027 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3025, "id,author_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3027)
+}
+
+#[rustfmt::skip]
+pub fn _confUserLivePosts(
+    keys: Vec<i64>,
+) -> Result<Vec<ConfPost>, BehaviorError> {
+    let ex_3029 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3031 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND status = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from("live".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let mut ex_3033 = Vec::with_capacity(ex_3031.len());
+    for ex_3032 in ex_3031.into_iter() {
+        ex_3033.push(ConfPost { id: ex_3032.id, author_id: ex_3032.author_id, title: ex_3032.title, status: ex_3032.status, created_at: ex_3032.created_at, _row: ex_3029.clone() });
+    }
+    let ex_3035 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3033, "id,author_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3035)
+}
+
+#[rustfmt::skip]
 pub fn _confUserNotes(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_3005 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    Ok(ex_3005)
+    let ex_3037 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    Ok(ex_3037)
 }
 
 #[rustfmt::skip]
 pub fn _confUserLatestNote(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_3007 = litedbmodel_runtime::generated::query::<ConfNote>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _lm_rn FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    Ok(ex_3007)
+    let ex_3039 = litedbmodel_runtime::generated::query::<ConfNote>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _lm_rn FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    Ok(ex_3039)
 }
 
 #[rustfmt::skip]
 pub fn _confUserLimitedPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfCappedPost>, BehaviorError> {
-    let ex_3009 = litedbmodel_runtime::generated::query::<ConfCappedPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 2", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Some(_CapGuard { limit: 1i64, model: Some("ConfUserModel".to_string()), relation: "limitedPosts".to_string() }), cast: Option::<_CastColumns>::None }), _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
-    Ok(ex_3009)
+    let ex_3041 = litedbmodel_runtime::generated::query::<ConfCappedPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 2", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Some(_CapGuard { limit: 1i64, model: Some("ConfUserModel".to_string()), relation: "limitedPosts".to_string() }), cast: Option::<_CastColumns>::None }), _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
+    Ok(ex_3041)
 }
 
 #[rustfmt::skip]
 pub fn _confUserFreedPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfCappedPost>, BehaviorError> {
-    let ex_3011 = litedbmodel_runtime::generated::query::<ConfCappedPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
-    Ok(ex_3011)
+    let ex_3043 = litedbmodel_runtime::generated::query::<ConfCappedPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
+    Ok(ex_3043)
 }
 
 #[rustfmt::skip]
 pub fn _confUserFittingPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfCappedPost>, BehaviorError> {
-    let ex_3013 = litedbmodel_runtime::generated::query::<ConfCappedPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 4", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Some(_CapGuard { limit: 3i64, model: Some("ConfUserModel".to_string()), relation: "fittingPosts".to_string() }), cast: Option::<_CastColumns>::None }), _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
-    Ok(ex_3013)
+    let ex_3045 = litedbmodel_runtime::generated::query::<ConfCappedPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 4", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Some(_CapGuard { limit: 3i64, model: Some("ConfUserModel".to_string()), relation: "fittingPosts".to_string() }), cast: Option::<_CastColumns>::None }), _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
+    Ok(ex_3045)
 }
 
 #[rustfmt::skip]
 pub fn _confUserPerParentPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfCappedPost>, BehaviorError> {
-    let ex_3015 = litedbmodel_runtime::generated::query::<ConfCappedPost>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 2", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
-    Ok(ex_3015)
+    let ex_3047 = litedbmodel_runtime::generated::query::<ConfCappedPost>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 2", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_121_FIELDS, _bc_read_121).map_err(bc_leaf_failure)?;
+    Ok(ex_3047)
 }
 
 #[rustfmt::skip]
 pub fn _confUserUnnarrowedPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfPost>, BehaviorError> {
-    let ex_3017 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3019 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_3021 = Vec::with_capacity(ex_3019.len());
-    for ex_3020 in ex_3019.into_iter() {
-        ex_3021.push(ConfPost { id: ex_3020.id, author_id: ex_3020.author_id, title: ex_3020.title, status: ex_3020.status, created_at: ex_3020.created_at, _row: ex_3017.clone() });
+    let ex_3049 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3051 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let mut ex_3053 = Vec::with_capacity(ex_3051.len());
+    for ex_3052 in ex_3051.into_iter() {
+        ex_3053.push(ConfPost { id: ex_3052.id, author_id: ex_3052.author_id, title: ex_3052.title, status: ex_3052.status, created_at: ex_3052.created_at, _row: ex_3049.clone() });
     }
-    let ex_3023 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3021, "id,author_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3023)
+    let ex_3055 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3053, "id,author_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3055)
 }
 
 #[rustfmt::skip]
 pub fn _confUserNamedPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfPost>, BehaviorError> {
-    let ex_3025 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3027 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND ((title = ?) OR (title = ?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from("a1".to_string()), litedbmodel_runtime::generated::Param::from("b1".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_3029 = Vec::with_capacity(ex_3027.len());
-    for ex_3028 in ex_3027.into_iter() {
-        ex_3029.push(ConfPost { id: ex_3028.id, author_id: ex_3028.author_id, title: ex_3028.title, status: ex_3028.status, created_at: ex_3028.created_at, _row: ex_3025.clone() });
+    let ex_3057 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3059 = litedbmodel_runtime::generated::query::<super::data::ConfPost>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) AND ((title = ?) OR (title = ?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from("a1".to_string()), litedbmodel_runtime::generated::Param::from("b1".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
+    let mut ex_3061 = Vec::with_capacity(ex_3059.len());
+    for ex_3060 in ex_3059.into_iter() {
+        ex_3061.push(ConfPost { id: ex_3060.id, author_id: ex_3060.author_id, title: ex_3060.title, status: ex_3060.status, created_at: ex_3060.created_at, _row: ex_3057.clone() });
     }
-    let ex_3031 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3029, "id,author_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3031)
+    let ex_3063 = litedbmodel_runtime::generated::joined::<ConfPost>(ex_3061, "id,author_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3063)
 }
 
 #[rustfmt::skip]
 pub fn _confUserPostCount(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfPostCount>, BehaviorError> {
-    let ex_3033 = litedbmodel_runtime::generated::query::<ConfPostCount>("SELECT * FROM conf_post_counts WHERE author_id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_102_FIELDS, _bc_read_102).map_err(bc_leaf_failure)?;
-    Ok(ex_3033)
+    let ex_3065 = litedbmodel_runtime::generated::query::<ConfPostCount>("SELECT * FROM conf_post_counts WHERE author_id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_102_FIELDS, _bc_read_102).map_err(bc_leaf_failure)?;
+    Ok(ex_3065)
 }
 
 #[rustfmt::skip]
 pub fn _confUserTableTitlePosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfTableTitle>, BehaviorError> {
-    let ex_3035 = litedbmodel_runtime::generated::query::<ConfTableTitle>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_139_FIELDS, _bc_read_139).map_err(bc_leaf_failure)?;
-    Ok(ex_3035)
+    let ex_3067 = litedbmodel_runtime::generated::query::<ConfTableTitle>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_139_FIELDS, _bc_read_139).map_err(bc_leaf_failure)?;
+    Ok(ex_3067)
 }
 
 #[rustfmt::skip]
 pub fn _confUserModelSubtitlePosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfModelSubtitle>, BehaviorError> {
-    let ex_3037 = litedbmodel_runtime::generated::query::<ConfModelSubtitle>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_140_FIELDS, _bc_read_140).map_err(bc_leaf_failure)?;
-    Ok(ex_3037)
+    let ex_3069 = litedbmodel_runtime::generated::query::<ConfModelSubtitle>("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_140_FIELDS, _bc_read_140).map_err(bc_leaf_failure)?;
+    Ok(ex_3069)
 }
 
 #[rustfmt::skip]
 pub fn _confMemberItems(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfItem>, BehaviorError> {
-    let ex_3039 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3041 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3042 = litedbmodel_runtime::generated::query::<super::data::ConfItem>("SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3041)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_53_FIELDS, _bc_read_53).map_err(bc_leaf_failure)?;
-    let mut ex_3044 = Vec::with_capacity(ex_3042.len());
-    for ex_3043 in ex_3042.into_iter() {
-        ex_3044.push(ConfItem { id: ex_3043.id, member_id: ex_3043.member_id, group_id: ex_3043.group_id, _row: ex_3039.clone() });
+    let ex_3071 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3073 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3074 = litedbmodel_runtime::generated::query::<super::data::ConfItem>("SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3073)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_53_FIELDS, _bc_read_53).map_err(bc_leaf_failure)?;
+    let mut ex_3076 = Vec::with_capacity(ex_3074.len());
+    for ex_3075 in ex_3074.into_iter() {
+        ex_3076.push(ConfItem { id: ex_3075.id, member_id: ex_3075.member_id, group_id: ex_3075.group_id, _row: ex_3071.clone() });
     }
-    let ex_3046 = litedbmodel_runtime::generated::joined::<ConfItem>(ex_3044, "group_id,member_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3046)
+    let ex_3078 = litedbmodel_runtime::generated::joined::<ConfItem>(ex_3076, "group_id,member_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3078)
 }
 
 #[rustfmt::skip]
 pub fn _confItemMember(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfMember>, BehaviorError> {
-    let ex_3048 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3050 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3051 = litedbmodel_runtime::generated::query::<super::data::ConfMember>("SELECT * FROM conf_members WHERE (group_id, id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3050)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_31_FIELDS, _bc_read_31).map_err(bc_leaf_failure)?;
-    let mut ex_3053 = Vec::with_capacity(ex_3051.len());
-    for ex_3052 in ex_3051.into_iter() {
-        ex_3053.push(ConfMember { id: ex_3052.id, group_id: ex_3052.group_id, _row: ex_3048.clone() });
+    let ex_3080 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3082 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3083 = litedbmodel_runtime::generated::query::<super::data::ConfMember>("SELECT * FROM conf_members WHERE (group_id, id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3082)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_31_FIELDS, _bc_read_31).map_err(bc_leaf_failure)?;
+    let mut ex_3085 = Vec::with_capacity(ex_3083.len());
+    for ex_3084 in ex_3083.into_iter() {
+        ex_3085.push(ConfMember { id: ex_3084.id, group_id: ex_3084.group_id, _row: ex_3080.clone() });
     }
-    let ex_3055 = litedbmodel_runtime::generated::joined::<ConfMember>(ex_3053, "group_id,id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3055)
+    let ex_3087 = litedbmodel_runtime::generated::joined::<ConfMember>(ex_3085, "group_id,id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3087)
 }
 
 #[rustfmt::skip]
 pub fn _confMemberProfile(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfProfile>, BehaviorError> {
-    let ex_3057 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3059 = litedbmodel_runtime::generated::query::<super::data::ConfProfile>("SELECT * FROM conf_profiles WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_54_FIELDS, _bc_read_54).map_err(bc_leaf_failure)?;
-    let mut ex_3061 = Vec::with_capacity(ex_3059.len());
-    for ex_3060 in ex_3059.into_iter() {
-        ex_3061.push(ConfProfile { id: ex_3060.id, member_id: ex_3060.member_id, bio: ex_3060.bio, mentor_id: ex_3060.mentor_id, _row: ex_3057.clone() });
+    let ex_3089 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3091 = litedbmodel_runtime::generated::query::<super::data::ConfProfile>("SELECT * FROM conf_profiles WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_54_FIELDS, _bc_read_54).map_err(bc_leaf_failure)?;
+    let mut ex_3093 = Vec::with_capacity(ex_3091.len());
+    for ex_3092 in ex_3091.into_iter() {
+        ex_3093.push(ConfProfile { id: ex_3092.id, member_id: ex_3092.member_id, bio: ex_3092.bio, mentor_id: ex_3092.mentor_id, _row: ex_3089.clone() });
     }
-    let ex_3063 = litedbmodel_runtime::generated::joined::<ConfProfile>(ex_3061, "mentor_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3063)
+    let ex_3095 = litedbmodel_runtime::generated::joined::<ConfProfile>(ex_3093, "mentor_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3095)
 }
 
 #[rustfmt::skip]
 pub fn _confProfileMentor(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfMember>, BehaviorError> {
-    let ex_3065 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3067 = litedbmodel_runtime::generated::query::<super::data::ConfMember>("SELECT * FROM conf_members WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_31_FIELDS, _bc_read_31).map_err(bc_leaf_failure)?;
-    let mut ex_3069 = Vec::with_capacity(ex_3067.len());
-    for ex_3068 in ex_3067.into_iter() {
-        ex_3069.push(ConfMember { id: ex_3068.id, group_id: ex_3068.group_id, _row: ex_3065.clone() });
+    let ex_3097 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3099 = litedbmodel_runtime::generated::query::<super::data::ConfMember>("SELECT * FROM conf_members WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_31_FIELDS, _bc_read_31).map_err(bc_leaf_failure)?;
+    let mut ex_3101 = Vec::with_capacity(ex_3099.len());
+    for ex_3100 in ex_3099.into_iter() {
+        ex_3101.push(ConfMember { id: ex_3100.id, group_id: ex_3100.group_id, _row: ex_3097.clone() });
     }
-    let ex_3071 = litedbmodel_runtime::generated::joined::<ConfMember>(ex_3069, "group_id,id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3071)
+    let ex_3103 = litedbmodel_runtime::generated::joined::<ConfMember>(ex_3101, "group_id,id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3103)
 }
 
 #[rustfmt::skip]
 pub fn _confMemberItem(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfItem>, BehaviorError> {
-    let ex_3073 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3075 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3076 = litedbmodel_runtime::generated::query::<super::data::ConfItem>("SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3075)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_53_FIELDS, _bc_read_53).map_err(bc_leaf_failure)?;
-    let mut ex_3078 = Vec::with_capacity(ex_3076.len());
-    for ex_3077 in ex_3076.into_iter() {
-        ex_3078.push(ConfItem { id: ex_3077.id, member_id: ex_3077.member_id, group_id: ex_3077.group_id, _row: ex_3073.clone() });
+    let ex_3105 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3107 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3108 = litedbmodel_runtime::generated::query::<super::data::ConfItem>("SELECT * FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3107)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_53_FIELDS, _bc_read_53).map_err(bc_leaf_failure)?;
+    let mut ex_3110 = Vec::with_capacity(ex_3108.len());
+    for ex_3109 in ex_3108.into_iter() {
+        ex_3110.push(ConfItem { id: ex_3109.id, member_id: ex_3109.member_id, group_id: ex_3109.group_id, _row: ex_3105.clone() });
     }
-    let ex_3080 = litedbmodel_runtime::generated::joined::<ConfItem>(ex_3078, "group_id,member_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3080)
+    let ex_3112 = litedbmodel_runtime::generated::joined::<ConfItem>(ex_3110, "group_id,member_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3112)
 }
 
 #[rustfmt::skip]
 pub fn _confMemberLastItems(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfItem>, BehaviorError> {
-    let ex_3082 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3084 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3085 = litedbmodel_runtime::generated::query::<super::data::ConfItem>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY group_id, member_id ORDER BY id DESC) AS _lm_rn FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3084)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_53_FIELDS, _bc_read_53).map_err(bc_leaf_failure)?;
-    let mut ex_3087 = Vec::with_capacity(ex_3085.len());
-    for ex_3086 in ex_3085.into_iter() {
-        ex_3087.push(ConfItem { id: ex_3086.id, member_id: ex_3086.member_id, group_id: ex_3086.group_id, _row: ex_3082.clone() });
+    let ex_3114 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3116 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3117 = litedbmodel_runtime::generated::query::<super::data::ConfItem>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY group_id, member_id ORDER BY id DESC) AS _lm_rn FROM conf_items WHERE (group_id, member_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3116)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_53_FIELDS, _bc_read_53).map_err(bc_leaf_failure)?;
+    let mut ex_3119 = Vec::with_capacity(ex_3117.len());
+    for ex_3118 in ex_3117.into_iter() {
+        ex_3119.push(ConfItem { id: ex_3118.id, member_id: ex_3118.member_id, group_id: ex_3118.group_id, _row: ex_3114.clone() });
     }
-    let ex_3089 = litedbmodel_runtime::generated::joined::<ConfItem>(ex_3087, "group_id,member_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3089)
+    let ex_3121 = litedbmodel_runtime::generated::joined::<ConfItem>(ex_3119, "group_id,member_id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3121)
 }
 
 #[rustfmt::skip]
 pub fn _confMemberBadges(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfBadge>, BehaviorError> {
-    let ex_3091 = litedbmodel_runtime::generated::query::<ConfBadge>("SELECT * FROM scp_other.conf_badges WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_170_FIELDS, _bc_read_170).map_err(bc_leaf_failure)?;
-    Ok(ex_3091)
+    let ex_3123 = litedbmodel_runtime::generated::query::<ConfBadge>("SELECT * FROM scp_other.conf_badges WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_168_FIELDS, _bc_read_168).map_err(bc_leaf_failure)?;
+    Ok(ex_3123)
 }
 
 #[rustfmt::skip]
 pub fn _confMemberOtherItems(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfOtherItem>, BehaviorError> {
-    let ex_3093 = litedbmodel_runtime::generated::query::<ConfOtherItem>("SELECT * FROM conf_items WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Some("other".to_string()), parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_171_FIELDS, _bc_read_171).map_err(bc_leaf_failure)?;
-    Ok(ex_3093)
+    let ex_3125 = litedbmodel_runtime::generated::query::<ConfOtherItem>("SELECT * FROM conf_items WHERE member_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Some("other".to_string()), parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Option::<_CastColumns>::None }), _BC_READ_169_FIELDS, _bc_read_169).map_err(bc_leaf_failure)?;
+    Ok(ex_3125)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotBookings(
     keys: Vec<String>,
 ) -> Result<Vec<ConfBooking>, BehaviorError> {
-    let ex_3095 = litedbmodel_runtime::generated::query::<ConfBooking>("SELECT * FROM conf_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_63_FIELDS, _bc_read_63).map_err(bc_leaf_failure)?;
-    Ok(ex_3095)
+    let ex_3127 = litedbmodel_runtime::generated::query::<ConfBooking>("SELECT * FROM conf_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_63_FIELDS, _bc_read_63).map_err(bc_leaf_failure)?;
+    Ok(ex_3127)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotRoomBookings(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<ConfBooking>, BehaviorError> {
-    let ex_3097 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3098 = litedbmodel_runtime::generated::query::<ConfBooking>("SELECT * FROM conf_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3097)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_63_FIELDS, _bc_read_63).map_err(bc_leaf_failure)?;
-    Ok(ex_3098)
+    let ex_3129 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3130 = litedbmodel_runtime::generated::query::<ConfBooking>("SELECT * FROM conf_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3129)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_63_FIELDS, _bc_read_63).map_err(bc_leaf_failure)?;
+    Ok(ex_3130)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotRoomBookingsEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_3099 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3100 = litedbmodel_runtime::generated::query::<ConfBookingKeyAtRoom>("SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3099)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_64_FIELDS, _bc_read_64).map_err(bc_leaf_failure)?;
-    let mut ex_3102 = Vec::with_capacity(ex_3100.len());
-    for ex_3101 in ex_3100.into_iter() {
-        ex_3102.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3101._lm_n, b: _bc_Pair_string_string { a: ex_3101.at, b: ex_3101.room } });
+    let ex_3131 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3132 = litedbmodel_runtime::generated::query::<ConfBookingKeyAtRoom>("SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3131)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_64_FIELDS, _bc_read_64).map_err(bc_leaf_failure)?;
+    let mut ex_3134 = Vec::with_capacity(ex_3132.len());
+    for ex_3133 in ex_3132.into_iter() {
+        ex_3134.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3133._lm_n, b: _bc_Pair_string_string { a: ex_3133.at, b: ex_3133.room } });
     }
-    Ok(ex_3102)
+    Ok(ex_3134)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotKeptBookings(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<ConfKeptBooking>, BehaviorError> {
-    let ex_3105 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3106 = litedbmodel_runtime::generated::query::<ConfKeptBooking>("SELECT * FROM conf_bookings WHERE id < ? AND (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) AND (id > ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(13i64), litedbmodel_runtime::generated::Param::from(ex_3105), litedbmodel_runtime::generated::Param::from(11i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_172_FIELDS, _bc_read_172).map_err(bc_leaf_failure)?;
-    Ok(ex_3106)
+    let ex_3137 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3138 = litedbmodel_runtime::generated::query::<ConfKeptBooking>("SELECT * FROM conf_bookings WHERE id < ? AND (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) AND (id > ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(13i64), litedbmodel_runtime::generated::Param::from(ex_3137), litedbmodel_runtime::generated::Param::from(11i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_170_FIELDS, _bc_read_170).map_err(bc_leaf_failure)?;
+    Ok(ex_3138)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotKeptBookingsEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_3107 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3108 = litedbmodel_runtime::generated::query::<ConfKeptBookingKeyAtRoom>("SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3107)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_173_FIELDS, _bc_read_173).map_err(bc_leaf_failure)?;
-    let mut ex_3110 = Vec::with_capacity(ex_3108.len());
-    for ex_3109 in ex_3108.into_iter() {
-        ex_3110.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3109._lm_n, b: _bc_Pair_string_string { a: ex_3109.at, b: ex_3109.room } });
+    let ex_3139 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3140 = litedbmodel_runtime::generated::query::<ConfKeptBookingKeyAtRoom>("SELECT _keys.key + 1 AS _lm_n, conf_bookings.at AS at, MIN(conf_bookings.room) AS room FROM conf_bookings JOIN json_each(?) _keys ON conf_bookings.at = json_extract(_keys.value, '$[0]') AND conf_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_bookings.at, conf_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3139)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_171_FIELDS, _bc_read_171).map_err(bc_leaf_failure)?;
+    let mut ex_3142 = Vec::with_capacity(ex_3140.len());
+    for ex_3141 in ex_3140.into_iter() {
+        ex_3142.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3141._lm_n, b: _bc_Pair_string_string { a: ex_3141.at, b: ex_3141.room } });
     }
-    Ok(ex_3110)
+    Ok(ex_3142)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotQueriedById(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfQueriedBooking>, BehaviorError> {
-    let ex_3113 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE slot_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_174_FIELDS, _bc_read_174).map_err(bc_leaf_failure)?;
-    Ok(ex_3113)
+    let ex_3145 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE slot_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_172_FIELDS, _bc_read_172).map_err(bc_leaf_failure)?;
+    Ok(ex_3145)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotQueriedByAt(
     keys: Vec<String>,
 ) -> Result<Vec<ConfQueriedBooking>, BehaviorError> {
-    let ex_3115 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_174_FIELDS, _bc_read_174).map_err(bc_leaf_failure)?;
-    Ok(ex_3115)
+    let ex_3147 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_172_FIELDS, _bc_read_172).map_err(bc_leaf_failure)?;
+    Ok(ex_3147)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotQueriedByRoom(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<ConfQueriedBooking>, BehaviorError> {
-    let ex_3117 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3118 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3117)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_174_FIELDS, _bc_read_174).map_err(bc_leaf_failure)?;
-    Ok(ex_3118)
+    let ex_3149 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3150 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT * FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3149)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_172_FIELDS, _bc_read_172).map_err(bc_leaf_failure)?;
+    Ok(ex_3150)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotQueriedByRoomEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_3119 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3120 = litedbmodel_runtime::generated::query::<ConfQueriedBookingKeyAtRoom>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3119)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_175_FIELDS, _bc_read_175).map_err(bc_leaf_failure)?;
-    let mut ex_3122 = Vec::with_capacity(ex_3120.len());
-    for ex_3121 in ex_3120.into_iter() {
-        ex_3122.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3121._lm_n, b: _bc_Pair_string_string { a: ex_3121.at, b: ex_3121.room } });
+    let ex_3151 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3152 = litedbmodel_runtime::generated::query::<ConfQueriedBookingKeyAtRoom>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3151)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_173_FIELDS, _bc_read_173).map_err(bc_leaf_failure)?;
+    let mut ex_3154 = Vec::with_capacity(ex_3152.len());
+    for ex_3153 in ex_3152.into_iter() {
+        ex_3154.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3153._lm_n, b: _bc_Pair_string_string { a: ex_3153.at, b: ex_3153.room } });
     }
-    Ok(ex_3122)
+    Ok(ex_3154)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotLastQueriedByAt(
     keys: Vec<String>,
 ) -> Result<Vec<ConfQueriedBooking>, BehaviorError> {
-    let ex_3125 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_174_FIELDS, _bc_read_174).map_err(bc_leaf_failure)?;
-    Ok(ex_3125)
+    let ex_3157 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE at IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_172_FIELDS, _bc_read_172).map_err(bc_leaf_failure)?;
+    Ok(ex_3157)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotLastQueriedByRoom(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<ConfQueriedBooking>, BehaviorError> {
-    let ex_3127 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3128 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at, room ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3127)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_174_FIELDS, _bc_read_174).map_err(bc_leaf_failure)?;
-    Ok(ex_3128)
+    let ex_3159 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3160 = litedbmodel_runtime::generated::query::<ConfQueriedBooking>("WITH ranked AS (WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT *, ROW_NUMBER() OVER (PARTITION BY at, room ORDER BY id DESC) AS _lm_rn FROM queried_bookings WHERE (at, room) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3159)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_172_FIELDS, _bc_read_172).map_err(bc_leaf_failure)?;
+    Ok(ex_3160)
 }
 
 #[rustfmt::skip]
 pub fn _confSlotLastQueriedByRoomEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_3129 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3130 = litedbmodel_runtime::generated::query::<ConfQueriedBookingKeyAtRoom>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3129)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_175_FIELDS, _bc_read_175).map_err(bc_leaf_failure)?;
-    let mut ex_3132 = Vec::with_capacity(ex_3130.len());
-    for ex_3131 in ex_3130.into_iter() {
-        ex_3132.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3131._lm_n, b: _bc_Pair_string_string { a: ex_3131.at, b: ex_3131.room } });
+    let ex_3161 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3162 = litedbmodel_runtime::generated::query::<ConfQueriedBookingKeyAtRoom>("WITH queried_bookings AS (SELECT id, id - 10 AS slot_id, at, room FROM conf_bookings WHERE id < ?) SELECT _keys.key + 1 AS _lm_n, queried_bookings.at AS at, MIN(queried_bookings.room) AS room FROM queried_bookings JOIN json_each(?) _keys ON queried_bookings.at = json_extract(_keys.value, '$[0]') AND queried_bookings.room = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, queried_bookings.at, queried_bookings.room COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(100i64), litedbmodel_runtime::generated::Param::from(ex_3161)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_173_FIELDS, _bc_read_173).map_err(bc_leaf_failure)?;
+    let mut ex_3164 = Vec::with_capacity(ex_3162.len());
+    for ex_3163 in ex_3162.into_iter() {
+        ex_3164.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3163._lm_n, b: _bc_Pair_string_string { a: ex_3163.at, b: ex_3163.room } });
     }
-    Ok(ex_3132)
+    Ok(ex_3164)
 }
 
 #[rustfmt::skip]
 pub fn _confSwitchLampsByLit(
     keys: Vec<bool>,
 ) -> Result<Vec<ConfLamp>, BehaviorError> {
-    let ex_3135 = litedbmodel_runtime::generated::query::<ConfLamp>("SELECT * FROM conf_lamps WHERE lit IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
-    Ok(ex_3135)
+    let ex_3167 = litedbmodel_runtime::generated::query::<ConfLamp>("SELECT * FROM conf_lamps WHERE lit IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
+    Ok(ex_3167)
 }
 
 #[rustfmt::skip]
 pub fn _confSwitchLampsByLevel(
     keys: Vec<f64>,
 ) -> Result<Vec<ConfLamp>, BehaviorError> {
-    let ex_3137 = litedbmodel_runtime::generated::query::<ConfLamp>("SELECT * FROM conf_lamps WHERE level IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
-    Ok(ex_3137)
+    let ex_3169 = litedbmodel_runtime::generated::query::<ConfLamp>("SELECT * FROM conf_lamps WHERE level IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
+    Ok(ex_3169)
 }
 
 #[rustfmt::skip]
 pub fn _confSwitchLampsByBoth(
     keys: Vec<litedbmodel_runtime::generated::_Pair<bool, f64>>,
 ) -> Result<Vec<ConfLamp>, BehaviorError> {
-    let ex_3139 = litedbmodel_runtime::generated::tuples::<bool, f64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3140 = litedbmodel_runtime::generated::query::<ConfLamp>("SELECT * FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3139)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
-    Ok(ex_3140)
+    let ex_3171 = litedbmodel_runtime::generated::tuples::<bool, f64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3172 = litedbmodel_runtime::generated::query::<ConfLamp>("SELECT * FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3171)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
+    Ok(ex_3172)
 }
 
 #[rustfmt::skip]
 pub fn _confSwitchLastLampByBoth(
     keys: Vec<litedbmodel_runtime::generated::_Pair<bool, f64>>,
 ) -> Result<Vec<ConfLamp>, BehaviorError> {
-    let ex_3142 = litedbmodel_runtime::generated::tuples::<bool, f64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3143 = litedbmodel_runtime::generated::query::<ConfLamp>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY lit, level ORDER BY id DESC) AS _lm_rn FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3142)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
-    Ok(ex_3143)
+    let ex_3174 = litedbmodel_runtime::generated::tuples::<bool, f64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3175 = litedbmodel_runtime::generated::query::<ConfLamp>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY lit, level ORDER BY id DESC) AS _lm_rn FROM conf_lamps WHERE (lit, level) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3174)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["lit".to_string()]; __v }), text: Option::<Vec<String>>::None, passthrough: Option::<Vec<String>>::None }) }), _BC_READ_52_FIELDS, _bc_read_52).map_err(bc_leaf_failure)?;
+    Ok(ex_3175)
 }
 
 #[rustfmt::skip]
 pub fn _optionReturn(
     keys: Vec<i64>,
 ) -> Result<Vec<p_Result>, BehaviorError> {
-    let ex_3145 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3147 = litedbmodel_runtime::generated::query::<super::data::p_Result>("SELECT * FROM impl WHERE fn IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_36_FIELDS, _bc_read_36).map_err(bc_leaf_failure)?;
-    let mut ex_3149 = Vec::with_capacity(ex_3147.len());
-    for ex_3148 in ex_3147.into_iter() {
-        ex_3149.push(p_Result { id: ex_3148.id, r#fn: ex_3148.r#fn, nil: ex_3148.nil, super_: ex_3148.super_, this: ex_3148.this, params: ex_3148.params, _row: ex_3145.clone() });
+    let ex_3177 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3179 = litedbmodel_runtime::generated::query::<super::data::p_Result>("SELECT * FROM impl WHERE fn IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_36_FIELDS, _bc_read_36).map_err(bc_leaf_failure)?;
+    let mut ex_3181 = Vec::with_capacity(ex_3179.len());
+    for ex_3180 in ex_3179.into_iter() {
+        ex_3181.push(p_Result { id: ex_3180.id, r#fn: ex_3180.r#fn, nil: ex_3180.nil, super_: ex_3180.super_, this: ex_3180.this, params: ex_3180.params, _row: ex_3177.clone() });
     }
-    let ex_3151 = litedbmodel_runtime::generated::joined::<p_Result>(ex_3149, "fn").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3151)
+    let ex_3183 = litedbmodel_runtime::generated::joined::<p_Result>(ex_3181, "fn").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3183)
 }
 
 #[rustfmt::skip]
 pub fn _resultYield(
     keys: Vec<i64>,
 ) -> Result<Vec<p_Option>, BehaviorError> {
-    let ex_3153 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3155 = litedbmodel_runtime::generated::query::<super::data::p_Option>("SELECT * FROM func WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_35_FIELDS, _bc_read_35).map_err(bc_leaf_failure)?;
-    let mut ex_3157 = Vec::with_capacity(ex_3155.len());
-    for ex_3156 in ex_3155.into_iter() {
-        ex_3157.push(p_Option { id: ex_3156.id, r#type: ex_3156.r#type, r#fn: ex_3156.r#fn, self_: ex_3156.self_, class: ex_3156.class, def: ex_3156.def, lambda: ex_3156.lambda, echo: ex_3156.echo, err: ex_3156.err, ctx: ex_3156.ctx, _row: ex_3153.clone() });
+    let ex_3185 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3187 = litedbmodel_runtime::generated::query::<super::data::p_Option>("SELECT * FROM func WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_35_FIELDS, _bc_read_35).map_err(bc_leaf_failure)?;
+    let mut ex_3189 = Vec::with_capacity(ex_3187.len());
+    for ex_3188 in ex_3187.into_iter() {
+        ex_3189.push(p_Option { id: ex_3188.id, r#type: ex_3188.r#type, r#fn: ex_3188.r#fn, self_: ex_3188.self_, class: ex_3188.class, def: ex_3188.def, lambda: ex_3188.lambda, echo: ex_3188.echo, err: ex_3188.err, ctx: ex_3188.ctx, _row: ex_3185.clone() });
     }
-    let ex_3159 = litedbmodel_runtime::generated::joined::<p_Option>(ex_3157, "id,type,fn").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3159)
+    let ex_3191 = litedbmodel_runtime::generated::joined::<p_Option>(ex_3189, "id,type,fn").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3191)
 }
 
 #[rustfmt::skip]
 pub fn _optionMatch(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, String>>,
 ) -> Result<Vec<p_Result>, BehaviorError> {
-    let ex_3161 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3163 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3164 = litedbmodel_runtime::generated::query::<super::data::p_Result>("SELECT * FROM impl WHERE (fn, nil) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3163)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_36_FIELDS, _bc_read_36).map_err(bc_leaf_failure)?;
-    let mut ex_3166 = Vec::with_capacity(ex_3164.len());
-    for ex_3165 in ex_3164.into_iter() {
-        ex_3166.push(p_Result { id: ex_3165.id, r#fn: ex_3165.r#fn, nil: ex_3165.nil, super_: ex_3165.super_, this: ex_3165.this, params: ex_3165.params, _row: ex_3161.clone() });
+    let ex_3193 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3195 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3196 = litedbmodel_runtime::generated::query::<super::data::p_Result>("SELECT * FROM impl WHERE (fn, nil) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3195)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_36_FIELDS, _bc_read_36).map_err(bc_leaf_failure)?;
+    let mut ex_3198 = Vec::with_capacity(ex_3196.len());
+    for ex_3197 in ex_3196.into_iter() {
+        ex_3198.push(p_Result { id: ex_3197.id, r#fn: ex_3197.r#fn, nil: ex_3197.nil, super_: ex_3197.super_, this: ex_3197.this, params: ex_3197.params, _row: ex_3193.clone() });
     }
-    let ex_3168 = litedbmodel_runtime::generated::joined::<p_Result>(ex_3166, "fn").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3168)
+    let ex_3200 = litedbmodel_runtime::generated::joined::<p_Result>(ex_3198, "fn").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3200)
 }
 
 #[rustfmt::skip]
 pub fn _optionMatchEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<i64, String>>>, BehaviorError> {
-    let ex_3169 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3170 = litedbmodel_runtime::generated::query::<ResultKeyFnNil>("SELECT _keys.key + 1 AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN json_each(?) _keys ON impl.fn = json_extract(_keys.value, '$[0]') AND impl.nil = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, impl.fn, impl.nil COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3169)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_176_FIELDS, _bc_read_176).map_err(bc_leaf_failure)?;
-    let mut ex_3172 = Vec::with_capacity(ex_3170.len());
-    for ex_3171 in ex_3170.into_iter() {
-        ex_3172.push(_bc_Pair_int_N19__bc_Pair_int_string { a: ex_3171._lm_n, b: _bc_Pair_int_string { a: ex_3171.r#fn, b: ex_3171.nil } });
+    let ex_3201 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3202 = litedbmodel_runtime::generated::query::<ResultKeyFnNil>("SELECT _keys.key + 1 AS _lm_n, impl.fn AS fn, MIN(impl.nil) AS nil FROM impl JOIN json_each(?) _keys ON impl.fn = json_extract(_keys.value, '$[0]') AND impl.nil = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, impl.fn, impl.nil COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3201)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_174_FIELDS, _bc_read_174).map_err(bc_leaf_failure)?;
+    let mut ex_3204 = Vec::with_capacity(ex_3202.len());
+    for ex_3203 in ex_3202.into_iter() {
+        ex_3204.push(_bc_Pair_int_N19__bc_Pair_int_string { a: ex_3203._lm_n, b: _bc_Pair_int_string { a: ex_3203.r#fn, b: ex_3203.nil } });
     }
-    Ok(ex_3172)
+    Ok(ex_3204)
 }
 
 #[rustfmt::skip]
 pub fn _optionAsync(
     keys: Vec<i64>,
 ) -> Result<Vec<p_Result>, BehaviorError> {
-    let ex_3175 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3177 = litedbmodel_runtime::generated::query::<super::data::p_Result>("SELECT * FROM impl WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_36_FIELDS, _bc_read_36).map_err(bc_leaf_failure)?;
-    let mut ex_3179 = Vec::with_capacity(ex_3177.len());
-    for ex_3178 in ex_3177.into_iter() {
-        ex_3179.push(p_Result { id: ex_3178.id, r#fn: ex_3178.r#fn, nil: ex_3178.nil, super_: ex_3178.super_, this: ex_3178.this, params: ex_3178.params, _row: ex_3175.clone() });
+    let ex_3207 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3209 = litedbmodel_runtime::generated::query::<super::data::p_Result>("SELECT * FROM impl WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_36_FIELDS, _bc_read_36).map_err(bc_leaf_failure)?;
+    let mut ex_3211 = Vec::with_capacity(ex_3209.len());
+    for ex_3210 in ex_3209.into_iter() {
+        ex_3211.push(p_Result { id: ex_3210.id, r#fn: ex_3210.r#fn, nil: ex_3210.nil, super_: ex_3210.super_, this: ex_3210.this, params: ex_3210.params, _row: ex_3207.clone() });
     }
-    let ex_3181 = litedbmodel_runtime::generated::joined::<p_Result>(ex_3179, "fn").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3181)
+    let ex_3213 = litedbmodel_runtime::generated::joined::<p_Result>(ex_3211, "fn").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3213)
 }
 
 #[rustfmt::skip]
 pub fn _vecImport(
     keys: Vec<String>,
 ) -> Result<Vec<List>, BehaviorError> {
-    let ex_3183 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3185 = litedbmodel_runtime::generated::query::<super::data::List>("SELECT * FROM pass WHERE class IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_39_FIELDS, _bc_read_39).map_err(bc_leaf_failure)?;
-    let mut ex_3187 = Vec::with_capacity(ex_3185.len());
-    for ex_3186 in ex_3185.into_iter() {
-        ex_3187.push(List { id: ex_3186.id, class: ex_3186.class, this: ex_3186.this, _row: ex_3183.clone() });
+    let ex_3215 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3217 = litedbmodel_runtime::generated::query::<super::data::List>("SELECT * FROM pass WHERE class IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_39_FIELDS, _bc_read_39).map_err(bc_leaf_failure)?;
+    let mut ex_3219 = Vec::with_capacity(ex_3217.len());
+    for ex_3218 in ex_3217.into_iter() {
+        ex_3219.push(List { id: ex_3218.id, class: ex_3218.class, this: ex_3218.this, _row: ex_3215.clone() });
     }
-    let ex_3189 = litedbmodel_runtime::generated::joined::<List>(ex_3187, "class").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3189)
+    let ex_3221 = litedbmodel_runtime::generated::joined::<List>(ex_3219, "class").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3221)
 }
 
 #[rustfmt::skip]
 pub fn _vecImportEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3190 = litedbmodel_runtime::generated::query::<ListKeyClass>("SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class FROM pass JOIN json_each(?) _keys ON pass.class = +_keys.value GROUP BY _keys.key + 1, pass.class COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_177_FIELDS, _bc_read_177).map_err(bc_leaf_failure)?;
-    let mut ex_3192 = Vec::with_capacity(ex_3190.len());
-    for ex_3191 in ex_3190.into_iter() {
-        ex_3192.push(_bc_Pair_int_string { a: ex_3191._lm_n, b: ex_3191.class });
+    let ex_3222 = litedbmodel_runtime::generated::query::<ListKeyClass>("SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class FROM pass JOIN json_each(?) _keys ON pass.class = +_keys.value GROUP BY _keys.key + 1, pass.class COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_175_FIELDS, _bc_read_175).map_err(bc_leaf_failure)?;
+    let mut ex_3224 = Vec::with_capacity(ex_3222.len());
+    for ex_3223 in ex_3222.into_iter() {
+        ex_3224.push(_bc_Pair_int_string { a: ex_3223._lm_n, b: ex_3223.class });
     }
-    Ok(ex_3192)
+    Ok(ex_3224)
 }
 
 #[rustfmt::skip]
 pub fn _listIs(
     keys: Vec<String>,
 ) -> Result<Vec<p_Vec>, BehaviorError> {
-    let ex_3195 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3197 = litedbmodel_runtime::generated::query::<super::data::p_Vec>("SELECT * FROM trait WHERE class IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_37_FIELDS, _bc_read_37).map_err(bc_leaf_failure)?;
-    let mut ex_3199 = Vec::with_capacity(ex_3197.len());
-    for ex_3198 in ex_3197.into_iter() {
-        ex_3199.push(p_Vec { class: ex_3198.class, class_: ex_3198.class_, class__: ex_3198.class__, input: ex_3198.input, handlers: ex_3198.handlers, global: ex_3198.global, property: ex_3198.property, _row: ex_3195.clone() });
+    let ex_3227 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3229 = litedbmodel_runtime::generated::query::<super::data::p_Vec>("SELECT * FROM trait WHERE class IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_37_FIELDS, _bc_read_37).map_err(bc_leaf_failure)?;
+    let mut ex_3231 = Vec::with_capacity(ex_3229.len());
+    for ex_3230 in ex_3229.into_iter() {
+        ex_3231.push(p_Vec { class: ex_3230.class, class_: ex_3230.class_, class__: ex_3230.class__, input: ex_3230.input, handlers: ex_3230.handlers, global: ex_3230.global, property: ex_3230.property, _row: ex_3227.clone() });
     }
-    let ex_3201 = litedbmodel_runtime::generated::joined::<p_Vec>(ex_3199, "class,class_").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3201)
+    let ex_3233 = litedbmodel_runtime::generated::joined::<p_Vec>(ex_3231, "class,class_").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3233)
 }
 
 #[rustfmt::skip]
 pub fn _listIsEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3202 = litedbmodel_runtime::generated::query::<VecKeyClass>("SELECT _keys.key + 1 AS _lm_n, MIN(trait.class) AS class FROM trait JOIN json_each(?) _keys ON trait.class = +_keys.value GROUP BY _keys.key + 1, trait.class COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_178_FIELDS, _bc_read_178).map_err(bc_leaf_failure)?;
-    let mut ex_3204 = Vec::with_capacity(ex_3202.len());
-    for ex_3203 in ex_3202.into_iter() {
-        ex_3204.push(_bc_Pair_int_string { a: ex_3203._lm_n, b: ex_3203.class });
+    let ex_3234 = litedbmodel_runtime::generated::query::<VecKeyClass>("SELECT _keys.key + 1 AS _lm_n, MIN(trait.class) AS class FROM trait JOIN json_each(?) _keys ON trait.class = +_keys.value GROUP BY _keys.key + 1, trait.class COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_176_FIELDS, _bc_read_176).map_err(bc_leaf_failure)?;
+    let mut ex_3236 = Vec::with_capacity(ex_3234.len());
+    for ex_3235 in ex_3234.into_iter() {
+        ex_3236.push(_bc_Pair_int_string { a: ex_3235._lm_n, b: ex_3235.class });
     }
-    Ok(ex_3204)
+    Ok(ex_3236)
 }
 
 #[rustfmt::skip]
 pub fn _vecFrom(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<List>, BehaviorError> {
-    let ex_3207 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3209 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3210 = litedbmodel_runtime::generated::query::<super::data::List>("SELECT * FROM pass WHERE (class, this) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3209)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_39_FIELDS, _bc_read_39).map_err(bc_leaf_failure)?;
-    let mut ex_3212 = Vec::with_capacity(ex_3210.len());
-    for ex_3211 in ex_3210.into_iter() {
-        ex_3212.push(List { id: ex_3211.id, class: ex_3211.class, this: ex_3211.this, _row: ex_3207.clone() });
+    let ex_3239 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3241 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3242 = litedbmodel_runtime::generated::query::<super::data::List>("SELECT * FROM pass WHERE (class, this) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3241)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_39_FIELDS, _bc_read_39).map_err(bc_leaf_failure)?;
+    let mut ex_3244 = Vec::with_capacity(ex_3242.len());
+    for ex_3243 in ex_3242.into_iter() {
+        ex_3244.push(List { id: ex_3243.id, class: ex_3243.class, this: ex_3243.this, _row: ex_3239.clone() });
     }
-    let ex_3214 = litedbmodel_runtime::generated::joined::<List>(ex_3212, "class").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3214)
+    let ex_3246 = litedbmodel_runtime::generated::joined::<List>(ex_3244, "class").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3246)
 }
 
 #[rustfmt::skip]
 pub fn _vecFromEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_3215 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3216 = litedbmodel_runtime::generated::query::<ListKeyClassThis>("SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN json_each(?) _keys ON pass.class = json_extract(_keys.value, '$[0]') AND pass.this = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, pass.class COLLATE BINARY, pass.this COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3215)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_179_FIELDS, _bc_read_179).map_err(bc_leaf_failure)?;
-    let mut ex_3218 = Vec::with_capacity(ex_3216.len());
-    for ex_3217 in ex_3216.into_iter() {
-        ex_3218.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3217._lm_n, b: _bc_Pair_string_string { a: ex_3217.class, b: ex_3217.this } });
+    let ex_3247 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3248 = litedbmodel_runtime::generated::query::<ListKeyClassThis>("SELECT _keys.key + 1 AS _lm_n, MIN(pass.class) AS class, MIN(pass.this) AS this FROM pass JOIN json_each(?) _keys ON pass.class = json_extract(_keys.value, '$[0]') AND pass.this = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, pass.class COLLATE BINARY, pass.this COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3247)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_177_FIELDS, _bc_read_177).map_err(bc_leaf_failure)?;
+    let mut ex_3250 = Vec::with_capacity(ex_3248.len());
+    for ex_3249 in ex_3248.into_iter() {
+        ex_3250.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_3249._lm_n, b: _bc_Pair_string_string { a: ex_3249.class, b: ex_3249.this } });
     }
-    Ok(ex_3218)
+    Ok(ex_3250)
 }
 
 #[rustfmt::skip]
 pub fn _confWriterNewPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfWriterNewPostsConfNewPost>, BehaviorError> {
-    let ex_3221 = litedbmodel_runtime::generated::query::<ConfWriterNewPostsConfNewPost>("SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_46_FIELDS, _bc_read_46).map_err(bc_leaf_failure)?;
-    Ok(ex_3221)
+    let ex_3253 = litedbmodel_runtime::generated::query::<ConfWriterNewPostsConfNewPost>("SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_46_FIELDS, _bc_read_46).map_err(bc_leaf_failure)?;
+    Ok(ex_3253)
 }
 
 #[rustfmt::skip]
 pub fn _confWriterOldPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfWriterOldPostsConfNewPost>, BehaviorError> {
-    let ex_3223 = litedbmodel_runtime::generated::query::<ConfWriterOldPostsConfNewPost>("SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_180_FIELDS, _bc_read_180).map_err(bc_leaf_failure)?;
-    Ok(ex_3223)
+    let ex_3255 = litedbmodel_runtime::generated::query::<ConfWriterOldPostsConfNewPost>("SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_178_FIELDS, _bc_read_178).map_err(bc_leaf_failure)?;
+    Ok(ex_3255)
 }
 
 #[rustfmt::skip]
 pub fn _confWriterFirstPost(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfWriterFirstPostConfNewPost>, BehaviorError> {
-    let ex_3225 = litedbmodel_runtime::generated::query::<ConfWriterFirstPostConfNewPost>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT id, author_id FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_181_FIELDS, _bc_read_181).map_err(bc_leaf_failure)?;
-    Ok(ex_3225)
+    let ex_3257 = litedbmodel_runtime::generated::query::<ConfWriterFirstPostConfNewPost>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _lm_rn FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?))) SELECT id, author_id FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_179_FIELDS, _bc_read_179).map_err(bc_leaf_failure)?;
+    Ok(ex_3257)
 }
 
 #[rustfmt::skip]
 pub fn _confWriterNewPost(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfWriterNewPostConfNewPost>, BehaviorError> {
-    let ex_3227 = litedbmodel_runtime::generated::query::<ConfWriterNewPostConfNewPost>("SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_182_FIELDS, _bc_read_182).map_err(bc_leaf_failure)?;
-    Ok(ex_3227)
+    let ex_3259 = litedbmodel_runtime::generated::query::<ConfWriterNewPostConfNewPost>("SELECT id, author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY created_at DESC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_180_FIELDS, _bc_read_180).map_err(bc_leaf_failure)?;
+    Ok(ex_3259)
 }
 
 #[rustfmt::skip]
 pub fn _confWriterAsAuthor(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfPostAuthor>, BehaviorError> {
-    let ex_3229 = litedbmodel_runtime::generated::query::<ConfPostAuthor>("SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_47_FIELDS, _bc_read_47).map_err(bc_leaf_failure)?;
-    Ok(ex_3229)
+    let ex_3261 = litedbmodel_runtime::generated::query::<ConfPostAuthor>("SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_47_FIELDS, _bc_read_47).map_err(bc_leaf_failure)?;
+    Ok(ex_3261)
 }
 
 #[rustfmt::skip]
 pub fn _confWriterAsLastAuthor(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfPostAuthor>, BehaviorError> {
-    let ex_3231 = litedbmodel_runtime::generated::query::<ConfPostAuthor>("SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id DESC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_47_FIELDS, _bc_read_47).map_err(bc_leaf_failure)?;
-    Ok(ex_3231)
+    let ex_3263 = litedbmodel_runtime::generated::query::<ConfPostAuthor>("SELECT author_id FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) GROUP BY author_id ORDER BY author_id DESC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_47_FIELDS, _bc_read_47).map_err(bc_leaf_failure)?;
+    Ok(ex_3263)
 }
 
 #[rustfmt::skip]
 pub fn _confShelfLabels(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfTag>, BehaviorError> {
-    let ex_3233 = litedbmodel_runtime::generated::query::<ConfTag>("SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_30_FIELDS, _bc_read_30).map_err(bc_leaf_failure)?;
-    Ok(ex_3233)
+    let ex_3265 = litedbmodel_runtime::generated::query::<ConfTag>("SELECT * FROM conf_tags WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_30_FIELDS, _bc_read_30).map_err(bc_leaf_failure)?;
+    Ok(ex_3265)
 }
 
 #[rustfmt::skip]
 pub fn _confMatePals(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfMate>, BehaviorError> {
-    let ex_3235 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3237 = litedbmodel_runtime::generated::query::<super::data::ConfMate>("SELECT * FROM conf_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_42_FIELDS, _bc_read_42).map_err(bc_leaf_failure)?;
-    let mut ex_3239 = Vec::with_capacity(ex_3237.len());
-    for ex_3238 in ex_3237.into_iter() {
-        ex_3239.push(ConfMate { id: ex_3238.id, team: ex_3238.team, _row: ex_3235.clone() });
+    let ex_3267 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3269 = litedbmodel_runtime::generated::query::<super::data::ConfMate>("SELECT * FROM conf_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_42_FIELDS, _bc_read_42).map_err(bc_leaf_failure)?;
+    let mut ex_3271 = Vec::with_capacity(ex_3269.len());
+    for ex_3270 in ex_3269.into_iter() {
+        ex_3271.push(ConfMate { id: ex_3270.id, team: ex_3270.team, _row: ex_3267.clone() });
     }
-    let ex_3241 = litedbmodel_runtime::generated::joined::<ConfMate>(ex_3239, "team").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3241)
+    let ex_3273 = litedbmodel_runtime::generated::joined::<ConfMate>(ex_3271, "team").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3273)
 }
 
 #[rustfmt::skip]
 pub fn _confOldMatePals(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfOldMate>, BehaviorError> {
-    let ex_3243 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3245 = litedbmodel_runtime::generated::query::<super::data::ConfOldMate>("SELECT * FROM conf_old_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_43_FIELDS, _bc_read_43).map_err(bc_leaf_failure)?;
-    let mut ex_3247 = Vec::with_capacity(ex_3245.len());
-    for ex_3246 in ex_3245.into_iter() {
-        ex_3247.push(ConfOldMate { id: ex_3246.id, team: ex_3246.team, _row: ex_3243.clone() });
+    let ex_3275 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3277 = litedbmodel_runtime::generated::query::<super::data::ConfOldMate>("SELECT * FROM conf_old_mates WHERE team IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_43_FIELDS, _bc_read_43).map_err(bc_leaf_failure)?;
+    let mut ex_3279 = Vec::with_capacity(ex_3277.len());
+    for ex_3278 in ex_3277.into_iter() {
+        ex_3279.push(ConfOldMate { id: ex_3278.id, team: ex_3278.team, _row: ex_3275.clone() });
     }
-    let ex_3249 = litedbmodel_runtime::generated::joined::<ConfOldMate>(ex_3247, "team").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3249)
+    let ex_3281 = litedbmodel_runtime::generated::joined::<ConfOldMate>(ex_3279, "team").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3281)
 }
 
 #[rustfmt::skip]
 pub fn _confTokenTokenUses(
     keys: Vec<String>,
 ) -> Result<Vec<ConfTokenUse>, BehaviorError> {
-    let ex_3251 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let mut ex_3254 = Vec::with_capacity(keys.len());
-    for ex_3253 in keys.into_iter() {
-        let ex_3255 = litedbmodel_runtime::generated::hex_text(&(ex_3253)).map_err(BehaviorError::op_failed)?;
-        ex_3254.push(litedbmodel_runtime::generated::Param::from(ex_3255));
+    let ex_3283 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let mut ex_3286 = Vec::with_capacity(keys.len());
+    for ex_3285 in keys.into_iter() {
+        let ex_3287 = litedbmodel_runtime::generated::hex_text(&(ex_3285)).map_err(BehaviorError::op_failed)?;
+        ex_3286.push(litedbmodel_runtime::generated::Param::from(ex_3287));
     }
-    let ex_3257 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("SELECT * FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3254)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
-    let mut ex_3259 = Vec::with_capacity(ex_3257.len());
-    for ex_3258 in ex_3257.into_iter() {
-        ex_3259.push(ConfTokenUse { id: ex_3258.id, token: ex_3258.token, part: ex_3258.part, _row: ex_3251.clone() });
+    let ex_3289 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("SELECT * FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3286)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
+    let mut ex_3291 = Vec::with_capacity(ex_3289.len());
+    for ex_3290 in ex_3289.into_iter() {
+        ex_3291.push(ConfTokenUse { id: ex_3290.id, token: ex_3290.token, part: ex_3290.part, _row: ex_3283.clone() });
     }
-    let ex_3261 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3259, "token").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3261)
+    let ex_3293 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3291, "token").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3293)
 }
 
 #[rustfmt::skip]
 pub fn _confTokenUseTokenOf(
     keys: Vec<String>,
 ) -> Result<Vec<ConfToken>, BehaviorError> {
-    let ex_3263 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let mut ex_3266 = Vec::with_capacity(keys.len());
-    for ex_3265 in keys.into_iter() {
-        let ex_3267 = litedbmodel_runtime::generated::hex_text(&(ex_3265)).map_err(BehaviorError::op_failed)?;
-        ex_3266.push(litedbmodel_runtime::generated::Param::from(ex_3267));
+    let ex_3295 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let mut ex_3298 = Vec::with_capacity(keys.len());
+    for ex_3297 in keys.into_iter() {
+        let ex_3299 = litedbmodel_runtime::generated::hex_text(&(ex_3297)).map_err(BehaviorError::op_failed)?;
+        ex_3298.push(litedbmodel_runtime::generated::Param::from(ex_3299));
     }
-    let ex_3269 = litedbmodel_runtime::generated::query::<super::data::ConfToken>("SELECT * FROM conf_tokens WHERE token IN (SELECT unhex(value) FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3266)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_44_FIELDS, _bc_read_44).map_err(bc_leaf_failure)?;
-    let mut ex_3271 = Vec::with_capacity(ex_3269.len());
-    for ex_3270 in ex_3269.into_iter() {
-        ex_3271.push(ConfToken { id: ex_3270.id, token: ex_3270.token, part: ex_3270.part, _row: ex_3263.clone() });
+    let ex_3301 = litedbmodel_runtime::generated::query::<super::data::ConfToken>("SELECT * FROM conf_tokens WHERE token IN (SELECT unhex(value) FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3298)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_44_FIELDS, _bc_read_44).map_err(bc_leaf_failure)?;
+    let mut ex_3303 = Vec::with_capacity(ex_3301.len());
+    for ex_3302 in ex_3301.into_iter() {
+        ex_3303.push(ConfToken { id: ex_3302.id, token: ex_3302.token, part: ex_3302.part, _row: ex_3295.clone() });
     }
-    let ex_3273 = litedbmodel_runtime::generated::joined::<ConfToken>(ex_3271, "token,part").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3273)
+    let ex_3305 = litedbmodel_runtime::generated::joined::<ConfToken>(ex_3303, "token,part").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3305)
 }
 
 #[rustfmt::skip]
 pub fn _confTokenLastTokenUse(
     keys: Vec<String>,
 ) -> Result<Vec<ConfTokenUse>, BehaviorError> {
-    let ex_3275 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let mut ex_3278 = Vec::with_capacity(keys.len());
-    for ex_3277 in keys.into_iter() {
-        let ex_3279 = litedbmodel_runtime::generated::hex_text(&(ex_3277)).map_err(BehaviorError::op_failed)?;
-        ex_3278.push(litedbmodel_runtime::generated::Param::from(ex_3279));
+    let ex_3307 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let mut ex_3310 = Vec::with_capacity(keys.len());
+    for ex_3309 in keys.into_iter() {
+        let ex_3311 = litedbmodel_runtime::generated::hex_text(&(ex_3309)).map_err(BehaviorError::op_failed)?;
+        ex_3310.push(litedbmodel_runtime::generated::Param::from(ex_3311));
     }
-    let ex_3281 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3278)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
-    let mut ex_3283 = Vec::with_capacity(ex_3281.len());
-    for ex_3282 in ex_3281.into_iter() {
-        ex_3283.push(ConfTokenUse { id: ex_3282.id, token: ex_3282.token, part: ex_3282.part, _row: ex_3275.clone() });
+    let ex_3313 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE token IN (SELECT unhex(value) FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3310)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
+    let mut ex_3315 = Vec::with_capacity(ex_3313.len());
+    for ex_3314 in ex_3313.into_iter() {
+        ex_3315.push(ConfTokenUse { id: ex_3314.id, token: ex_3314.token, part: ex_3314.part, _row: ex_3307.clone() });
     }
-    let ex_3285 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3283, "token").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3285)
+    let ex_3317 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3315, "token").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3317)
 }
 
 #[rustfmt::skip]
 pub fn _confTokenPartUses(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, i64>>,
 ) -> Result<Vec<ConfTokenUse>, BehaviorError> {
-    let ex_3287 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let mut ex_3290 = Vec::with_capacity(keys.len());
-    for ex_3289 in keys.into_iter() {
-        let ex_3291 = litedbmodel_runtime::generated::hex_text(&(ex_3289.a)).map_err(BehaviorError::op_failed)?;
-        ex_3290.push(_bc_Pair_string_int { a: ex_3291, b: ex_3289.b });
+    let ex_3319 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let mut ex_3322 = Vec::with_capacity(keys.len());
+    for ex_3321 in keys.into_iter() {
+        let ex_3323 = litedbmodel_runtime::generated::hex_text(&(ex_3321.a)).map_err(BehaviorError::op_failed)?;
+        ex_3322.push(_bc_Pair_string_int { a: ex_3323, b: ex_3321.b });
     }
-    let ex_3293 = litedbmodel_runtime::generated::tuples::<String, i64>(ex_3290).map_err(BehaviorError::op_failed)?;
-    let ex_3294 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("SELECT * FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3293)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
-    let mut ex_3296 = Vec::with_capacity(ex_3294.len());
-    for ex_3295 in ex_3294.into_iter() {
-        ex_3296.push(ConfTokenUse { id: ex_3295.id, token: ex_3295.token, part: ex_3295.part, _row: ex_3287.clone() });
+    let ex_3325 = litedbmodel_runtime::generated::tuples::<String, i64>(ex_3322).map_err(BehaviorError::op_failed)?;
+    let ex_3326 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("SELECT * FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3325)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
+    let mut ex_3328 = Vec::with_capacity(ex_3326.len());
+    for ex_3327 in ex_3326.into_iter() {
+        ex_3328.push(ConfTokenUse { id: ex_3327.id, token: ex_3327.token, part: ex_3327.part, _row: ex_3319.clone() });
     }
-    let ex_3298 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3296, "token").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3298)
+    let ex_3330 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3328, "token").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3330)
 }
 
 #[rustfmt::skip]
 pub fn _confTokenLastPartUse(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, i64>>,
 ) -> Result<Vec<ConfTokenUse>, BehaviorError> {
-    let ex_3300 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let mut ex_3303 = Vec::with_capacity(keys.len());
-    for ex_3302 in keys.into_iter() {
-        let ex_3304 = litedbmodel_runtime::generated::hex_text(&(ex_3302.a)).map_err(BehaviorError::op_failed)?;
-        ex_3303.push(_bc_Pair_string_int { a: ex_3304, b: ex_3302.b });
+    let ex_3332 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let mut ex_3335 = Vec::with_capacity(keys.len());
+    for ex_3334 in keys.into_iter() {
+        let ex_3336 = litedbmodel_runtime::generated::hex_text(&(ex_3334.a)).map_err(BehaviorError::op_failed)?;
+        ex_3335.push(_bc_Pair_string_int { a: ex_3336, b: ex_3334.b });
     }
-    let ex_3306 = litedbmodel_runtime::generated::tuples::<String, i64>(ex_3303).map_err(BehaviorError::op_failed)?;
-    let ex_3307 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token, part ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3306)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
-    let mut ex_3309 = Vec::with_capacity(ex_3307.len());
-    for ex_3308 in ex_3307.into_iter() {
-        ex_3309.push(ConfTokenUse { id: ex_3308.id, token: ex_3308.token, part: ex_3308.part, _row: ex_3300.clone() });
+    let ex_3338 = litedbmodel_runtime::generated::tuples::<String, i64>(ex_3335).map_err(BehaviorError::op_failed)?;
+    let ex_3339 = litedbmodel_runtime::generated::query::<super::data::ConfTokenUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY token, part ORDER BY id DESC) AS _lm_rn FROM conf_token_uses WHERE (token, part) IN (SELECT unhex(json_extract(value, '$[0]')), json_extract(value, '$[1]') FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3338)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Option::<Vec<String>>::None, passthrough: Some({ let __v: Vec<String> = vec!["token".to_string()]; __v }) }) }), _BC_READ_45_FIELDS, _bc_read_45).map_err(bc_leaf_failure)?;
+    let mut ex_3341 = Vec::with_capacity(ex_3339.len());
+    for ex_3340 in ex_3339.into_iter() {
+        ex_3341.push(ConfTokenUse { id: ex_3340.id, token: ex_3340.token, part: ex_3340.part, _row: ex_3332.clone() });
     }
-    let ex_3311 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3309, "token").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3311)
+    let ex_3343 = litedbmodel_runtime::generated::joined::<ConfTokenUse>(ex_3341, "token").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3343)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByAmount(
     keys: Vec<String>,
 ) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3313 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3315 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE amount IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3317 = Vec::with_capacity(ex_3315.len());
-    for ex_3316 in ex_3315.into_iter() {
-        ex_3317.push(ConfPayment { id: ex_3316.id, amount: ex_3316.amount, at: ex_3316.at, code: ex_3316.code, uid: ex_3316.uid, word: ex_3316.word, exact: ex_3316.exact, part: ex_3316.part, _row: ex_3313.clone() });
+    let ex_3345 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3347 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE amount IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3349 = Vec::with_capacity(ex_3347.len());
+    for ex_3348 in ex_3347.into_iter() {
+        ex_3349.push(ConfPayment { id: ex_3348.id, amount: ex_3348.amount, at: ex_3348.at, code: ex_3348.code, uid: ex_3348.uid, word: ex_3348.word, exact: ex_3348.exact, part: ex_3348.part, _row: ex_3345.clone() });
     }
-    let ex_3319 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3317, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3319)
+    let ex_3351 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3349, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3351)
 }
 
 #[rustfmt::skip]
 pub fn _confPaymentPayerByWord(
     keys: Vec<String>,
 ) -> Result<Vec<ConfPayer>, BehaviorError> {
-    let ex_3321 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3323 = litedbmodel_runtime::generated::query::<super::data::ConfPayer>("SELECT * FROM conf_payers WHERE word IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_48_FIELDS, _bc_read_48).map_err(bc_leaf_failure)?;
-    let mut ex_3325 = Vec::with_capacity(ex_3323.len());
-    for ex_3324 in ex_3323.into_iter() {
-        ex_3325.push(ConfPayer { id: ex_3324.id, amount: ex_3324.amount, at: ex_3324.at, code: ex_3324.code, uid: ex_3324.uid, word: ex_3324.word, exact: ex_3324.exact, part: ex_3324.part, _row: ex_3321.clone() });
+    let ex_3353 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3355 = litedbmodel_runtime::generated::query::<super::data::ConfPayer>("SELECT * FROM conf_payers WHERE word IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_48_FIELDS, _bc_read_48).map_err(bc_leaf_failure)?;
+    let mut ex_3357 = Vec::with_capacity(ex_3355.len());
+    for ex_3356 in ex_3355.into_iter() {
+        ex_3357.push(ConfPayer { id: ex_3356.id, amount: ex_3356.amount, at: ex_3356.at, code: ex_3356.code, uid: ex_3356.uid, word: ex_3356.word, exact: ex_3356.exact, part: ex_3356.part, _row: ex_3353.clone() });
     }
-    let ex_3327 = litedbmodel_runtime::generated::joined::<ConfPayer>(ex_3325, "amount,at,code,uid,word,exact,part").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3327)
+    let ex_3359 = litedbmodel_runtime::generated::joined::<ConfPayer>(ex_3357, "amount,at,code,uid,word,exact,part").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3359)
 }
 
 #[rustfmt::skip]
 pub fn _confPaymentPayerByWordEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3328 = litedbmodel_runtime::generated::query::<ConfPayerKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payers.word) AS word FROM conf_payers JOIN json_each(?) _keys ON conf_payers.word = +_keys.value GROUP BY _keys.key + 1, conf_payers.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_51_FIELDS, _bc_read_51).map_err(bc_leaf_failure)?;
-    let mut ex_3330 = Vec::with_capacity(ex_3328.len());
-    for ex_3329 in ex_3328.into_iter() {
-        ex_3330.push(_bc_Pair_int_string { a: ex_3329._lm_n, b: ex_3329.word });
+    let ex_3360 = litedbmodel_runtime::generated::query::<ConfPayerKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payers.word) AS word FROM conf_payers JOIN json_each(?) _keys ON conf_payers.word = +_keys.value GROUP BY _keys.key + 1, conf_payers.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_51_FIELDS, _bc_read_51).map_err(bc_leaf_failure)?;
+    let mut ex_3362 = Vec::with_capacity(ex_3360.len());
+    for ex_3361 in ex_3360.into_iter() {
+        ex_3362.push(_bc_Pair_int_string { a: ex_3361._lm_n, b: ex_3361.word });
     }
-    Ok(ex_3330)
+    Ok(ex_3362)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByAt(
     keys: Vec<String>,
 ) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3333 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3335 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3337 = Vec::with_capacity(ex_3335.len());
-    for ex_3336 in ex_3335.into_iter() {
-        ex_3337.push(ConfPayment { id: ex_3336.id, amount: ex_3336.amount, at: ex_3336.at, code: ex_3336.code, uid: ex_3336.uid, word: ex_3336.word, exact: ex_3336.exact, part: ex_3336.part, _row: ex_3333.clone() });
-    }
-    let ex_3339 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3337, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3339)
-}
-
-#[rustfmt::skip]
-pub fn _confPayerPaidByCode(
-    keys: Vec<String>,
-) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3341 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3343 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE code IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3345 = Vec::with_capacity(ex_3343.len());
-    for ex_3344 in ex_3343.into_iter() {
-        ex_3345.push(ConfPayment { id: ex_3344.id, amount: ex_3344.amount, at: ex_3344.at, code: ex_3344.code, uid: ex_3344.uid, word: ex_3344.word, exact: ex_3344.exact, part: ex_3344.part, _row: ex_3341.clone() });
-    }
-    let ex_3347 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3345, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3347)
-}
-
-#[rustfmt::skip]
-pub fn _confPayerPaidByCodeEqual(
-    keys: Vec<String>,
-) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3348 = litedbmodel_runtime::generated::query::<ConfPaymentKeyCode>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN json_each(?) _keys ON conf_payments.code = +_keys.value GROUP BY _keys.key + 1, conf_payments.code COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_183_FIELDS, _bc_read_183).map_err(bc_leaf_failure)?;
-    let mut ex_3350 = Vec::with_capacity(ex_3348.len());
-    for ex_3349 in ex_3348.into_iter() {
-        ex_3350.push(_bc_Pair_int_string { a: ex_3349._lm_n, b: ex_3349.code });
-    }
-    Ok(ex_3350)
-}
-
-#[rustfmt::skip]
-pub fn _confPayerPaidByUid(
-    keys: Vec<String>,
-) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3353 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3355 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE uid IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3357 = Vec::with_capacity(ex_3355.len());
-    for ex_3356 in ex_3355.into_iter() {
-        ex_3357.push(ConfPayment { id: ex_3356.id, amount: ex_3356.amount, at: ex_3356.at, code: ex_3356.code, uid: ex_3356.uid, word: ex_3356.word, exact: ex_3356.exact, part: ex_3356.part, _row: ex_3353.clone() });
-    }
-    let ex_3359 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3357, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3359)
-}
-
-#[rustfmt::skip]
-pub fn _confPayerPaidByUidEqual(
-    keys: Vec<String>,
-) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3360 = litedbmodel_runtime::generated::query::<ConfPaymentKeyUid>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.uid) AS uid FROM conf_payments JOIN json_each(?) _keys ON conf_payments.uid = +_keys.value GROUP BY _keys.key + 1, conf_payments.uid COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_184_FIELDS, _bc_read_184).map_err(bc_leaf_failure)?;
-    let mut ex_3362 = Vec::with_capacity(ex_3360.len());
-    for ex_3361 in ex_3360.into_iter() {
-        ex_3362.push(_bc_Pair_int_string { a: ex_3361._lm_n, b: ex_3361.uid });
-    }
-    Ok(ex_3362)
-}
-
-#[rustfmt::skip]
-pub fn _confPayerPaidByWord(
-    keys: Vec<String>,
-) -> Result<Vec<ConfPayment>, BehaviorError> {
     let ex_3365 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3367 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let ex_3367 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE at IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
     let mut ex_3369 = Vec::with_capacity(ex_3367.len());
     for ex_3368 in ex_3367.into_iter() {
         ex_3369.push(ConfPayment { id: ex_3368.id, amount: ex_3368.amount, at: ex_3368.at, code: ex_3368.code, uid: ex_3368.uid, word: ex_3368.word, exact: ex_3368.exact, part: ex_3368.part, _row: ex_3365.clone() });
@@ -10225,256 +10153,322 @@ pub fn _confPayerPaidByWord(
 }
 
 #[rustfmt::skip]
+pub fn _confPayerPaidByCode(
+    keys: Vec<String>,
+) -> Result<Vec<ConfPayment>, BehaviorError> {
+    let ex_3373 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3375 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE code IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3377 = Vec::with_capacity(ex_3375.len());
+    for ex_3376 in ex_3375.into_iter() {
+        ex_3377.push(ConfPayment { id: ex_3376.id, amount: ex_3376.amount, at: ex_3376.at, code: ex_3376.code, uid: ex_3376.uid, word: ex_3376.word, exact: ex_3376.exact, part: ex_3376.part, _row: ex_3373.clone() });
+    }
+    let ex_3379 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3377, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3379)
+}
+
+#[rustfmt::skip]
+pub fn _confPayerPaidByCodeEqual(
+    keys: Vec<String>,
+) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
+    let ex_3380 = litedbmodel_runtime::generated::query::<ConfPaymentKeyCode>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.code) AS code FROM conf_payments JOIN json_each(?) _keys ON conf_payments.code = +_keys.value GROUP BY _keys.key + 1, conf_payments.code COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_181_FIELDS, _bc_read_181).map_err(bc_leaf_failure)?;
+    let mut ex_3382 = Vec::with_capacity(ex_3380.len());
+    for ex_3381 in ex_3380.into_iter() {
+        ex_3382.push(_bc_Pair_int_string { a: ex_3381._lm_n, b: ex_3381.code });
+    }
+    Ok(ex_3382)
+}
+
+#[rustfmt::skip]
+pub fn _confPayerPaidByUid(
+    keys: Vec<String>,
+) -> Result<Vec<ConfPayment>, BehaviorError> {
+    let ex_3385 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3387 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE uid IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3389 = Vec::with_capacity(ex_3387.len());
+    for ex_3388 in ex_3387.into_iter() {
+        ex_3389.push(ConfPayment { id: ex_3388.id, amount: ex_3388.amount, at: ex_3388.at, code: ex_3388.code, uid: ex_3388.uid, word: ex_3388.word, exact: ex_3388.exact, part: ex_3388.part, _row: ex_3385.clone() });
+    }
+    let ex_3391 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3389, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3391)
+}
+
+#[rustfmt::skip]
+pub fn _confPayerPaidByUidEqual(
+    keys: Vec<String>,
+) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
+    let ex_3392 = litedbmodel_runtime::generated::query::<ConfPaymentKeyUid>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.uid) AS uid FROM conf_payments JOIN json_each(?) _keys ON conf_payments.uid = +_keys.value GROUP BY _keys.key + 1, conf_payments.uid COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_182_FIELDS, _bc_read_182).map_err(bc_leaf_failure)?;
+    let mut ex_3394 = Vec::with_capacity(ex_3392.len());
+    for ex_3393 in ex_3392.into_iter() {
+        ex_3394.push(_bc_Pair_int_string { a: ex_3393._lm_n, b: ex_3393.uid });
+    }
+    Ok(ex_3394)
+}
+
+#[rustfmt::skip]
+pub fn _confPayerPaidByWord(
+    keys: Vec<String>,
+) -> Result<Vec<ConfPayment>, BehaviorError> {
+    let ex_3397 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3399 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3401 = Vec::with_capacity(ex_3399.len());
+    for ex_3400 in ex_3399.into_iter() {
+        ex_3401.push(ConfPayment { id: ex_3400.id, amount: ex_3400.amount, at: ex_3400.at, code: ex_3400.code, uid: ex_3400.uid, word: ex_3400.word, exact: ex_3400.exact, part: ex_3400.part, _row: ex_3397.clone() });
+    }
+    let ex_3403 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3401, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3403)
+}
+
+#[rustfmt::skip]
 pub fn _confPayerPaidByWordEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3372 = litedbmodel_runtime::generated::query::<ConfPaymentKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_50_FIELDS, _bc_read_50).map_err(bc_leaf_failure)?;
-    let mut ex_3374 = Vec::with_capacity(ex_3372.len());
-    for ex_3373 in ex_3372.into_iter() {
-        ex_3374.push(_bc_Pair_int_string { a: ex_3373._lm_n, b: ex_3373.word });
+    let ex_3404 = litedbmodel_runtime::generated::query::<ConfPaymentKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_50_FIELDS, _bc_read_50).map_err(bc_leaf_failure)?;
+    let mut ex_3406 = Vec::with_capacity(ex_3404.len());
+    for ex_3405 in ex_3404.into_iter() {
+        ex_3406.push(_bc_Pair_int_string { a: ex_3405._lm_n, b: ex_3405.word });
     }
-    Ok(ex_3374)
+    Ok(ex_3406)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByExact(
     keys: Vec<String>,
 ) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3377 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3379 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE exact IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3381 = Vec::with_capacity(ex_3379.len());
-    for ex_3380 in ex_3379.into_iter() {
-        ex_3381.push(ConfPayment { id: ex_3380.id, amount: ex_3380.amount, at: ex_3380.at, code: ex_3380.code, uid: ex_3380.uid, word: ex_3380.word, exact: ex_3380.exact, part: ex_3380.part, _row: ex_3377.clone() });
+    let ex_3409 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3411 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE exact IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3413 = Vec::with_capacity(ex_3411.len());
+    for ex_3412 in ex_3411.into_iter() {
+        ex_3413.push(ConfPayment { id: ex_3412.id, amount: ex_3412.amount, at: ex_3412.at, code: ex_3412.code, uid: ex_3412.uid, word: ex_3412.word, exact: ex_3412.exact, part: ex_3412.part, _row: ex_3409.clone() });
     }
-    let ex_3383 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3381, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3383)
+    let ex_3415 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3413, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3415)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByExactEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3384 = litedbmodel_runtime::generated::query::<ConfPaymentKeyExact>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN json_each(?) _keys ON conf_payments.exact = +_keys.value GROUP BY _keys.key + 1, conf_payments.exact COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_185_FIELDS, _bc_read_185).map_err(bc_leaf_failure)?;
-    let mut ex_3386 = Vec::with_capacity(ex_3384.len());
-    for ex_3385 in ex_3384.into_iter() {
-        ex_3386.push(_bc_Pair_int_string { a: ex_3385._lm_n, b: ex_3385.exact });
+    let ex_3416 = litedbmodel_runtime::generated::query::<ConfPaymentKeyExact>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.exact) AS exact FROM conf_payments JOIN json_each(?) _keys ON conf_payments.exact = +_keys.value GROUP BY _keys.key + 1, conf_payments.exact COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_183_FIELDS, _bc_read_183).map_err(bc_leaf_failure)?;
+    let mut ex_3418 = Vec::with_capacity(ex_3416.len());
+    for ex_3417 in ex_3416.into_iter() {
+        ex_3418.push(_bc_Pair_int_string { a: ex_3417._lm_n, b: ex_3417.exact });
     }
-    Ok(ex_3386)
+    Ok(ex_3418)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByAmountAndAt(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3389 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3391 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3392 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE (amount, at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3391)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3394 = Vec::with_capacity(ex_3392.len());
-    for ex_3393 in ex_3392.into_iter() {
-        ex_3394.push(ConfPayment { id: ex_3393.id, amount: ex_3393.amount, at: ex_3393.at, code: ex_3393.code, uid: ex_3393.uid, word: ex_3393.word, exact: ex_3393.exact, part: ex_3393.part, _row: ex_3389.clone() });
+    let ex_3421 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3423 = litedbmodel_runtime::generated::tuples::<String, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3424 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE (amount, at) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3423)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3426 = Vec::with_capacity(ex_3424.len());
+    for ex_3425 in ex_3424.into_iter() {
+        ex_3426.push(ConfPayment { id: ex_3425.id, amount: ex_3425.amount, at: ex_3425.at, code: ex_3425.code, uid: ex_3425.uid, word: ex_3425.word, exact: ex_3425.exact, part: ex_3425.part, _row: ex_3421.clone() });
     }
-    let ex_3396 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3394, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3396)
+    let ex_3428 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3426, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3428)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByPartAndWord(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, String>>,
 ) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3398 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3400 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3401 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE (part, word) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3400)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3403 = Vec::with_capacity(ex_3401.len());
-    for ex_3402 in ex_3401.into_iter() {
-        ex_3403.push(ConfPayment { id: ex_3402.id, amount: ex_3402.amount, at: ex_3402.at, code: ex_3402.code, uid: ex_3402.uid, word: ex_3402.word, exact: ex_3402.exact, part: ex_3402.part, _row: ex_3398.clone() });
+    let ex_3430 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3432 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3433 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("SELECT * FROM conf_payments WHERE (part, word) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3432)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3435 = Vec::with_capacity(ex_3433.len());
+    for ex_3434 in ex_3433.into_iter() {
+        ex_3435.push(ConfPayment { id: ex_3434.id, amount: ex_3434.amount, at: ex_3434.at, code: ex_3434.code, uid: ex_3434.uid, word: ex_3434.word, exact: ex_3434.exact, part: ex_3434.part, _row: ex_3430.clone() });
     }
-    let ex_3405 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3403, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3405)
+    let ex_3437 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3435, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3437)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerPaidByPartAndWordEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<i64, String>>>, BehaviorError> {
-    let ex_3406 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3407 = litedbmodel_runtime::generated::query::<ConfPaymentKeyPartWord>("SELECT _keys.key + 1 AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.part = json_extract(_keys.value, '$[0]') AND conf_payments.word = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_payments.part, conf_payments.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3406)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_186_FIELDS, _bc_read_186).map_err(bc_leaf_failure)?;
-    let mut ex_3409 = Vec::with_capacity(ex_3407.len());
-    for ex_3408 in ex_3407.into_iter() {
-        ex_3409.push(_bc_Pair_int_N19__bc_Pair_int_string { a: ex_3408._lm_n, b: _bc_Pair_int_string { a: ex_3408.part, b: ex_3408.word } });
+    let ex_3438 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3439 = litedbmodel_runtime::generated::query::<ConfPaymentKeyPartWord>("SELECT _keys.key + 1 AS _lm_n, conf_payments.part AS part, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.part = json_extract(_keys.value, '$[0]') AND conf_payments.word = json_extract(_keys.value, '$[1]') GROUP BY _keys.key + 1, conf_payments.part, conf_payments.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3438)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_184_FIELDS, _bc_read_184).map_err(bc_leaf_failure)?;
+    let mut ex_3441 = Vec::with_capacity(ex_3439.len());
+    for ex_3440 in ex_3439.into_iter() {
+        ex_3441.push(_bc_Pair_int_N19__bc_Pair_int_string { a: ex_3440._lm_n, b: _bc_Pair_int_string { a: ex_3440.part, b: ex_3440.word } });
     }
-    Ok(ex_3409)
+    Ok(ex_3441)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerLastPaidByWord(
     keys: Vec<String>,
 ) -> Result<Vec<ConfPayment>, BehaviorError> {
-    let ex_3412 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3414 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY word ORDER BY id DESC) AS _lm_rn FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
-    let mut ex_3416 = Vec::with_capacity(ex_3414.len());
-    for ex_3415 in ex_3414.into_iter() {
-        ex_3416.push(ConfPayment { id: ex_3415.id, amount: ex_3415.amount, at: ex_3415.at, code: ex_3415.code, uid: ex_3415.uid, word: ex_3415.word, exact: ex_3415.exact, part: ex_3415.part, _row: ex_3412.clone() });
+    let ex_3444 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3446 = litedbmodel_runtime::generated::query::<super::data::ConfPayment>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY word ORDER BY id DESC) AS _lm_rn FROM conf_payments WHERE word IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_49_FIELDS, _bc_read_49).map_err(bc_leaf_failure)?;
+    let mut ex_3448 = Vec::with_capacity(ex_3446.len());
+    for ex_3447 in ex_3446.into_iter() {
+        ex_3448.push(ConfPayment { id: ex_3447.id, amount: ex_3447.amount, at: ex_3447.at, code: ex_3447.code, uid: ex_3447.uid, word: ex_3447.word, exact: ex_3447.exact, part: ex_3447.part, _row: ex_3444.clone() });
     }
-    let ex_3418 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3416, "word").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3418)
+    let ex_3450 = litedbmodel_runtime::generated::joined::<ConfPayment>(ex_3448, "word").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3450)
 }
 
 #[rustfmt::skip]
 pub fn _confPayerLastPaidByWordEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3419 = litedbmodel_runtime::generated::query::<ConfPaymentKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_50_FIELDS, _bc_read_50).map_err(bc_leaf_failure)?;
-    let mut ex_3421 = Vec::with_capacity(ex_3419.len());
-    for ex_3420 in ex_3419.into_iter() {
-        ex_3421.push(_bc_Pair_int_string { a: ex_3420._lm_n, b: ex_3420.word });
+    let ex_3451 = litedbmodel_runtime::generated::query::<ConfPaymentKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_payments.word) AS word FROM conf_payments JOIN json_each(?) _keys ON conf_payments.word = +_keys.value GROUP BY _keys.key + 1, conf_payments.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["amount".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_50_FIELDS, _bc_read_50).map_err(bc_leaf_failure)?;
+    let mut ex_3453 = Vec::with_capacity(ex_3451.len());
+    for ex_3452 in ex_3451.into_iter() {
+        ex_3453.push(_bc_Pair_int_string { a: ex_3452._lm_n, b: ex_3452.word });
     }
-    Ok(ex_3421)
+    Ok(ex_3453)
 }
 
 #[rustfmt::skip]
 pub fn _confBoxOwner(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfOwner>, BehaviorError> {
-    let ex_3424 = litedbmodel_runtime::generated::query::<ConfOwner>("SELECT * FROM conf_owners WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_128_FIELDS, _bc_read_128).map_err(bc_leaf_failure)?;
-    Ok(ex_3424)
+    let ex_3456 = litedbmodel_runtime::generated::query::<ConfOwner>("SELECT * FROM conf_owners WHERE id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_128_FIELDS, _bc_read_128).map_err(bc_leaf_failure)?;
+    Ok(ex_3456)
 }
 
 #[rustfmt::skip]
 pub fn _confBoxPlace(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfPlace>, BehaviorError> {
-    let ex_3426 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3427 = litedbmodel_runtime::generated::query::<ConfPlace>("SELECT * FROM conf_places WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3426)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_129_FIELDS, _bc_read_129).map_err(bc_leaf_failure)?;
-    Ok(ex_3427)
+    let ex_3458 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3459 = litedbmodel_runtime::generated::query::<ConfPlace>("SELECT * FROM conf_places WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3458)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_129_FIELDS, _bc_read_129).map_err(bc_leaf_failure)?;
+    Ok(ex_3459)
 }
 
 #[rustfmt::skip]
 pub fn _confBoxOwnerSeal(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfSeal>, BehaviorError> {
-    let ex_3429 = litedbmodel_runtime::generated::query::<ConfSeal>("SELECT * FROM conf_seals WHERE owner_id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_130_FIELDS, _bc_read_130).map_err(bc_leaf_failure)?;
-    Ok(ex_3429)
+    let ex_3461 = litedbmodel_runtime::generated::query::<ConfSeal>("SELECT * FROM conf_seals WHERE owner_id IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_130_FIELDS, _bc_read_130).map_err(bc_leaf_failure)?;
+    Ok(ex_3461)
 }
 
 #[rustfmt::skip]
 pub fn _confBoxPlaceSeal(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfSeal>, BehaviorError> {
-    let ex_3431 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3432 = litedbmodel_runtime::generated::query::<ConfSeal>("SELECT * FROM conf_seals WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3431)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_130_FIELDS, _bc_read_130).map_err(bc_leaf_failure)?;
-    Ok(ex_3432)
+    let ex_3463 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3464 = litedbmodel_runtime::generated::query::<ConfSeal>("SELECT * FROM conf_seals WHERE (room, spot) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3463)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_130_FIELDS, _bc_read_130).map_err(bc_leaf_failure)?;
+    Ok(ex_3464)
 }
 
 #[rustfmt::skip]
 pub fn _confBoxOwnerNotes(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_3434 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    Ok(ex_3434)
+    let ex_3466 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    Ok(ex_3466)
 }
 
 #[rustfmt::skip]
 pub fn _confBoxPlaceLines(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<ConfLine>, BehaviorError> {
-    let ex_3436 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3437 = litedbmodel_runtime::generated::query::<ConfLine>("SELECT * FROM conf_lines WHERE (order_id, line_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY line_no ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3436)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_116_FIELDS, _bc_read_116).map_err(bc_leaf_failure)?;
-    Ok(ex_3437)
+    let ex_3468 = litedbmodel_runtime::generated::tuples::<i64, i64>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3469 = litedbmodel_runtime::generated::query::<ConfLine>("SELECT * FROM conf_lines WHERE (order_id, line_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY line_no ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3468)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_116_FIELDS, _bc_read_116).map_err(bc_leaf_failure)?;
+    Ok(ex_3469)
 }
 
 #[rustfmt::skip]
 pub fn _confWordUses(
     keys: Vec<String>,
 ) -> Result<Vec<ConfWordUse>, BehaviorError> {
-    let ex_3439 = litedbmodel_runtime::generated::query::<ConfWordUse>("SELECT * FROM conf_word_uses WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_133_FIELDS, _bc_read_133).map_err(bc_leaf_failure)?;
-    Ok(ex_3439)
+    let ex_3471 = litedbmodel_runtime::generated::query::<ConfWordUse>("SELECT * FROM conf_word_uses WHERE word IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_133_FIELDS, _bc_read_133).map_err(bc_leaf_failure)?;
+    Ok(ex_3471)
 }
 
 #[rustfmt::skip]
 pub fn _confWordUsesEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3440 = litedbmodel_runtime::generated::query::<ConfWordUseKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_word_uses.word) AS word FROM conf_word_uses JOIN json_each(?) _keys ON conf_word_uses.word = +_keys.value GROUP BY _keys.key + 1, conf_word_uses.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_134_FIELDS, _bc_read_134).map_err(bc_leaf_failure)?;
-    let mut ex_3442 = Vec::with_capacity(ex_3440.len());
-    for ex_3441 in ex_3440.into_iter() {
-        ex_3442.push(_bc_Pair_int_string { a: ex_3441._lm_n, b: ex_3441.word });
+    let ex_3472 = litedbmodel_runtime::generated::query::<ConfWordUseKeyWord>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_word_uses.word) AS word FROM conf_word_uses JOIN json_each(?) _keys ON conf_word_uses.word = +_keys.value GROUP BY _keys.key + 1, conf_word_uses.word COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_134_FIELDS, _bc_read_134).map_err(bc_leaf_failure)?;
+    let mut ex_3474 = Vec::with_capacity(ex_3472.len());
+    for ex_3473 in ex_3472.into_iter() {
+        ex_3474.push(_bc_Pair_int_string { a: ex_3473._lm_n, b: ex_3473.word });
     }
-    Ok(ex_3442)
+    Ok(ex_3474)
 }
 
 #[rustfmt::skip]
 pub fn _confLinkUser(
     keys: Vec<String>,
 ) -> Result<Vec<ConfUser>, BehaviorError> {
-    let ex_3445 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3447 = litedbmodel_runtime::generated::query::<super::data::ConfUser>("SELECT * FROM conf_users WHERE name IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_26_FIELDS, _bc_read_26).map_err(bc_leaf_failure)?;
-    let mut ex_3449 = Vec::with_capacity(ex_3447.len());
-    for ex_3448 in ex_3447.into_iter() {
-        ex_3449.push(ConfUser { id: ex_3448.id, name: ex_3448.name, post_count: ex_3448.post_count, _row: ex_3445.clone() });
+    let ex_3477 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_3479 = litedbmodel_runtime::generated::query::<super::data::ConfUser>("SELECT * FROM conf_users WHERE name IN (SELECT +value FROM json_each(?))", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_26_FIELDS, _bc_read_26).map_err(bc_leaf_failure)?;
+    let mut ex_3481 = Vec::with_capacity(ex_3479.len());
+    for ex_3480 in ex_3479.into_iter() {
+        ex_3481.push(ConfUser { id: ex_3480.id, name: ex_3480.name, post_count: ex_3480.post_count, _row: ex_3477.clone() });
     }
-    let ex_3451 = litedbmodel_runtime::generated::joined::<ConfUser>(ex_3449, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_3451)
+    let ex_3483 = litedbmodel_runtime::generated::joined::<ConfUser>(ex_3481, "id").map_err(BehaviorError::op_failed)?;
+    Ok(ex_3483)
 }
 
 #[rustfmt::skip]
 pub fn _confLinkUserEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_3452 = litedbmodel_runtime::generated::query::<ConfUserKeyName>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_users.name) AS name FROM conf_users JOIN json_each(?) _keys ON conf_users.name = +_keys.value GROUP BY _keys.key + 1, conf_users.name COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_138_FIELDS, _bc_read_138).map_err(bc_leaf_failure)?;
-    let mut ex_3454 = Vec::with_capacity(ex_3452.len());
-    for ex_3453 in ex_3452.into_iter() {
-        ex_3454.push(_bc_Pair_int_string { a: ex_3453._lm_n, b: ex_3453.name });
+    let ex_3484 = litedbmodel_runtime::generated::query::<ConfUserKeyName>("SELECT _keys.key + 1 AS _lm_n, MIN(conf_users.name) AS name FROM conf_users JOIN json_each(?) _keys ON conf_users.name = +_keys.value GROUP BY _keys.key + 1, conf_users.name COLLATE BINARY", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_138_FIELDS, _bc_read_138).map_err(bc_leaf_failure)?;
+    let mut ex_3486 = Vec::with_capacity(ex_3484.len());
+    for ex_3485 in ex_3484.into_iter() {
+        ex_3486.push(_bc_Pair_int_string { a: ex_3485._lm_n, b: ex_3485.name });
     }
-    Ok(ex_3454)
+    Ok(ex_3486)
 }
 
 #[rustfmt::skip]
 pub fn _confReaderSameNote(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_3457 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    Ok(ex_3457)
+    let ex_3489 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    Ok(ex_3489)
 }
 
 #[rustfmt::skip]
 pub fn _confReaderOwnNote(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_3459 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    Ok(ex_3459)
+    let ex_3491 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    Ok(ex_3491)
 }
 
 #[rustfmt::skip]
 pub fn _confReaderOwnNotes(
     keys: Vec<i64>,
 ) -> Result<Vec<ConfNote>, BehaviorError> {
-    let ex_3461 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
-    Ok(ex_3461)
+    let ex_3493 = litedbmodel_runtime::generated::query::<ConfNote>("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys), litedbmodel_runtime::generated::Param::from(0i64)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_12_FIELDS, _bc_read_12).map_err(bc_leaf_failure)?;
+    Ok(ex_3493)
 }
 
 #[rustfmt::skip]
 pub fn _confRateUses(
     keys: Vec<String>,
 ) -> Result<Vec<ConfRateUse>, BehaviorError> {
-    let ex_3463 = litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)?;
-    Ok(ex_3463)
+    let ex_3495 = litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)?;
+    Ok(ex_3495)
 }
 
 #[rustfmt::skip]
 pub fn _confRateGroupUses(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, String>>,
 ) -> Result<Vec<ConfRateUse>, BehaviorError> {
-    let ex_3465 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
-    let ex_3466 = litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3465)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)?;
-    Ok(ex_3466)
+    let ex_3497 = litedbmodel_runtime::generated::tuples::<i64, String>(keys).map_err(BehaviorError::op_failed)?;
+    let ex_3498 = litedbmodel_runtime::generated::query::<ConfRateUse>("SELECT * FROM conf_rate_uses WHERE (g, rate_k) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_3497)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)?;
+    Ok(ex_3498)
 }
 
 #[rustfmt::skip]
 pub fn _confRateLastUse(
     keys: Vec<String>,
 ) -> Result<Vec<ConfRateUse>, BehaviorError> {
-    let ex_3468 = litedbmodel_runtime::generated::query::<ConfRateUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)?;
-    Ok(ex_3468)
+    let ex_3500 = litedbmodel_runtime::generated::query::<ConfRateUse>("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY rate_k ORDER BY id DESC) AS _lm_rn FROM conf_rate_uses WHERE rate_k IN (SELECT +value FROM json_each(?))) SELECT * FROM ranked WHERE _lm_rn <= 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Option::<Vec<String>>::None, text: Some({ let __v: Vec<String> = vec!["rate_k".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_159_FIELDS, _bc_read_159).map_err(bc_leaf_failure)?;
+    Ok(ex_3500)
 }
 
 #[rustfmt::skip]
@@ -10493,4 +10487,4 @@ fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (St
 }
 
 #[rustfmt::skip]
-pub const COMPONENT_NAMES_NATIVE_RAW: [&str; 425] = ["posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "renameUnpublished", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsOfNumber", "labelsOfNumbers", "labelsOfFraction", "labelsKeyed", "labelsCast", "labelsOfFlag", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByUidEqual", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse"];
+pub const COMPONENT_NAMES_NATIVE_RAW: [&str; 420] = ["posts", "postsForUpdate", "postsByIdsForUpdate", "postsForShare", "postsTop", "postsFrom", "page", "pageGiven", "selectUpper", "selectRenamed", "selectCoalesced", "selectDistinct", "selectTableStar", "selectSpaced", "selectJoined", "postsByIds", "postsByIdsJoined", "pageOfAuthors", "lastOfStatuses", "firstNotesOf", "feed", "pagedFeed", "optionalOnlyFeed", "eitherFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersPosted", "usersNotPosted", "usersWithPost", "usersWithoutPost", "someUsersPosted", "postsOfQuery", "usersWithNarrowedPosts", "retitlePosts", "retitlePostsOfEither", "renameUsersPosted", "renameUsersWithoutPost", "removePosts", "removePostsOfEither", "removeUsersNotPosted", "removeUsersWithPost", "usersOfParts", "usersOfPosts", "changeUser", "createCountedUsers", "usersWithPosts", "postsRead", "members", "plainMembers", "usersIn", "userOf", "postsIn", "membersIn", "slotsIn", "switchesIn", "match", "yield", "lambda", "move", "print", "import", "global", "del", "is", "except", "exec", "raise", "writersIn", "shelvesIn", "matesIn", "oldMatesIn", "matesRead", "tokensIn", "tokenUsesIn", "tokensRead", "writersRead", "payersIn", "paymentsIn", "payersRead", "paymentsRead", "createLamp", "createLamps", "relevelLamps", "switchLampsOfLevels", "switchLampsAt", "removeLampsAt", "lampsAt", "lampsAtLevels", "lampsOfKeys", "itemsIn", "profilesIn", "biosRead", "authorsRead", "userWithPosts", "postOfAuthor", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "membersOf", "itemsOf", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "typedRows", "stampsAt", "stampsIn", "slotsWithBookings", "createPost", "renamePost", "renamePostInTransaction", "renameUnpublished", "removePost", "createTags", "createTagsLabelled", "shiftTags", "createFile", "createFiles", "replaceFiles", "removeTags", "renameNote", "removeNote", "removeNotes", "renameNotes", "renameNotesReturning", "moveNotes", "moveTags", "createStamps", "moveStamps", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "createDoc", "createLine", "createTagsReturning", "createNewTagsReturning", "relabelTagsReturning", "removeTagsReturning", "accountOf", "renameAccount", "saveAccount", "matchingParts", "partsByHelpers", "postsTagged", "newestTaggedOf", "phrasesWith", "eitherPage", "stampsWrittenAt", "stampsWrittenAfter", "newestPostOf", "postsOfIds", "postsOfIdOrSql", "postsOfTitleOrSql", "postsOfNeitherTitle", "filesOfBodies", "filesNotOfBodies", "removeFilesOfBodies", "removeFilesNotOfBodies", "blobsOfKeys", "bookingsOfKeys", "blobsOfSomeKeys", "noteBlobs", "noteBlobsReturning", "postsInSql", "postsNotInSql", "removeTagsInSql", "removeTagsNotInSql", "countPosts", "firstTwoPage", "authorReport", "firstTwoKeyed", "reportKeyed", "countReported", "messageStats", "messageStatsOf", "readStats", "messageBounds", "rawPostCounts", "postCountsOfView", "usersBySubqueries", "usersWithoutNote", "partsBetween", "partsOfKindPage", "partsOfHeightPage", "partsNamedLikePage", "partsOfDepthPage", "partsNotGonePage", "usersWithPostOfStatusPage", "rawNotes", "usersWithAnyNote", "namesOf", "entries", "writeEntries", "postAuthors", "createArchivedNote", "saveNote", "stampNow", "createTwoTags", "relabelTwoTags", "writeByLists", "relabelTagsInSlices", "relabelTagsGiven", "relabelTagsGivenInSlices", "saveAccountsInSlices", "createTagsAndRemove", "writtenTags", "writtenByDdl", "linesOf", "postsOfStatuses", "relineLines", "removeLines", "relineBySkus", "removeBySkus", "linesBySkus", "removePickedLines", "viewedLines", "writeCards", "keepPapers", "keepPaperText", "createNewDoc", "createNewTagDrafts", "saveAccountReturning", "saveTagsReturning", "linesOfKeys", "cappedPostsOf", "cappedPage", "usersWithLimitedPosts", "usersWithRelationLimits", "queryOfAuthor", "authorTotals", "createDefaultSetting", "createDefaultSettings", "createSetting", "createSettings", "createNotedSettings", "changeSetting", "changeSettings", "settingsOf", "settingsOfEither", "countSettings", "changeSettingsOf", "removeSettingsOf", "boxesWithAll", "boxesAlone", "plainBoxes", "wordsLike", "wordsWithUses", "wordsByTemplate", "writeWord", "writeWords", "postsByCasts", "relationUsers", "plainUsers", "usersWithPostCount", "linksWithUser", "memberRelations", "itemsWithMember", "declaredPosts", "postsWithAuthorCount", "usersWithTableTitle", "usersWithModelSubtitle", "usersWithPostsByIds", "roundTripColumns", "createArrays", "changeArrays", "roundTripKeys", "postsByTuples", "postsByMixedBounds", "countByMixedBounds", "updateByMixedBounds", "deleteByMixedBounds", "matchingPartsPage", "usersBySubqueriesPage", "bigOf", "bigsOfIds", "bigsOfN", "bigsOfNs", "createBig", "createBigs", "changeBig", "changeBigs", "removeBig", "removeBigs", "countNotesOf", "newestNoteOf", "notesOfIds", "entriesInOrder", "readersWithNotes", "readerWithNotes", "ratesWithUses", "ratesOfKeys", "addRates", "addRatesOnce", "renameRates", "removeRates", "sumsOf", "sumsNotOf", "renameSums", "removeSums", "lotsOfCodes", "lotsNotOfDays", "lotsOfTimes", "lotsNotOfFlags", "lotsOfAny", "lotsJoinedByCodes", "lotsJoinedByTimes", "lotsJoinedNotByTimes", "lotsJoinedButOf", "lotNotesEither", "lotNotesEitherNot", "removeLotNotesEither", "lotsKeyedByCode", "lotsKeyedByDay", "recodeLots", "removeLotsNotOfDays", "removeLotsOfTimes", "labelsCast", "_confPostTags", "_confPostAuthor", "_confUserPosts", "_confUserCappedPosts", "_confUserUncappedPosts", "_confUserTopPosts", "_confUserLivePosts", "_confUserNotes", "_confUserLatestNote", "_confUserLimitedPosts", "_confUserFreedPosts", "_confUserFittingPosts", "_confUserPerParentPosts", "_confUserUnnarrowedPosts", "_confUserNamedPosts", "_confUserPostCount", "_confUserTableTitlePosts", "_confUserModelSubtitlePosts", "_confMemberItems", "_confItemMember", "_confMemberProfile", "_confProfileMentor", "_confMemberItem", "_confMemberLastItems", "_confMemberBadges", "_confMemberOtherItems", "_confSlotBookings", "_confSlotRoomBookings", "_confSlotRoomBookingsEqual", "_confSlotKeptBookings", "_confSlotKeptBookingsEqual", "_confSlotQueriedById", "_confSlotQueriedByAt", "_confSlotQueriedByRoom", "_confSlotQueriedByRoomEqual", "_confSlotLastQueriedByAt", "_confSlotLastQueriedByRoom", "_confSlotLastQueriedByRoomEqual", "_confSwitchLampsByLit", "_confSwitchLampsByLevel", "_confSwitchLampsByBoth", "_confSwitchLastLampByBoth", "_optionReturn", "_resultYield", "_optionMatch", "_optionMatchEqual", "_optionAsync", "_vecImport", "_vecImportEqual", "_listIs", "_listIsEqual", "_vecFrom", "_vecFromEqual", "_confWriterNewPosts", "_confWriterOldPosts", "_confWriterFirstPost", "_confWriterNewPost", "_confWriterAsAuthor", "_confWriterAsLastAuthor", "_confShelfLabels", "_confMatePals", "_confOldMatePals", "_confTokenTokenUses", "_confTokenUseTokenOf", "_confTokenLastTokenUse", "_confTokenPartUses", "_confTokenLastPartUse", "_confPayerPaidByAmount", "_confPaymentPayerByWord", "_confPaymentPayerByWordEqual", "_confPayerPaidByAt", "_confPayerPaidByCode", "_confPayerPaidByCodeEqual", "_confPayerPaidByUid", "_confPayerPaidByUidEqual", "_confPayerPaidByWord", "_confPayerPaidByWordEqual", "_confPayerPaidByExact", "_confPayerPaidByExactEqual", "_confPayerPaidByAmountAndAt", "_confPayerPaidByPartAndWord", "_confPayerPaidByPartAndWordEqual", "_confPayerLastPaidByWord", "_confPayerLastPaidByWordEqual", "_confBoxOwner", "_confBoxPlace", "_confBoxOwnerSeal", "_confBoxPlaceSeal", "_confBoxOwnerNotes", "_confBoxPlaceLines", "_confWordUses", "_confWordUsesEqual", "_confLinkUser", "_confLinkUserEqual", "_confReaderSameNote", "_confReaderOwnNote", "_confReaderOwnNotes", "_confRateUses", "_confRateGroupUses", "_confRateLastUse"];

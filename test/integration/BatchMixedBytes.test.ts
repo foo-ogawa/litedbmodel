@@ -1,6 +1,6 @@
 /**
- * A batch write of a passthrough column of bytes, some records of which give text or a number: each is stored as it is when
- * no record gives bytes.
+ * A batch write of a passthrough column of bytes, some records of which give a text: each is stored as it is when no record
+ * gives bytes. A value of another type fails, and nothing is written.
  *
  * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
  */
@@ -19,9 +19,9 @@ describe.each(DIALECTS)('bytes and other values of one column on %s', (dialect) 
     @column.passthrough() raw?: unknown;
   }
   const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
-  const given = [BYTES, 'abc', '0a0b', 7, null];
+  const given = [BYTES, 'abc', '0a0b', '7', null];
   const want = {
-    sqlite: [['blob', '0102'], ['text', 'abc'], ['text', '0a0b'], ['real', '7.0'], ['null', null]],
+    sqlite: [['blob', '0102'], ['text', 'abc'], ['text', '0a0b'], ['text', '7'], ['null', null]],
     mysql: [['0102'], ['616263'], ['30613062'], ['37'], [null]],
     postgres: [['0102'], ['616263'], ['30613062'], ['37'], [null]],
   }[dialect];
@@ -55,18 +55,12 @@ describe.each(DIALECTS)('bytes and other values of one column on %s', (dialect) 
     expect(await stored()).toEqual(want);
   });
 
-  if (dialect === 'mysql') {
-    it('a document beside bytes is stored as the document a row written alone stores', async () => {
-      const document = { n: 10n, b: new Uint8Array([3]) };
-      await DBModel.transaction(() => Row.create([[Row.id, 1n], [Row.raw, document]]));
-      await DBModel.transaction(() => Row.createMany([[[Row.id, 2n], [Row.raw, BYTES]], [[Row.id, 3n], [Row.raw, document]]]));
-      await DBModel.transaction(() => Row.create([[Row.id, 4n], [Row.raw, null]]));
-      await DBModel.transaction(() => Row.updateMany([[[Row.id, 4n], [Row.raw, document]], [[Row.id, 2n], [Row.raw, BYTES]]], { keyColumns: Row.id }));
-      // Beside bytes the document is made bytes before the server reads it, so its spacing is not the server's.
-      const [alone, , made, updated] = (await stored()).map(([hex]) => (hex === null ? null : String(Buffer.from(hex as string, 'hex')))).map((t) => (t?.startsWith('{') ? JSON.parse(t) : t));
-      expect([made, updated]).toEqual([alone, alone]);
-    });
-  }
+  it.each([7, 7n, true, new Date(0), { n: 10n }, [1]])('%s is no value of the column, and no row is written', async (value) => {
+    const refused = (write: () => Promise<unknown>) => expect(DBModel.transaction(write)).rejects.toThrow("(in 'raw')");
+    await refused(() => Row.create([[Row.id, 1n], [Row.raw, value]]));
+    await refused(() => Row.createMany([[[Row.id, 1n], [Row.raw, BYTES]], [[Row.id, 2n], [Row.raw, value]]]));
+    expect(await stored()).toEqual([]);
+  });
 
   it('updateMany stores each value', async () => {
     await DBModel.execute('INSERT INTO mixed_bytes_rows (id) VALUES (1), (2), (3), (4), (5)');

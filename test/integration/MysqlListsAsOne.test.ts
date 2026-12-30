@@ -76,6 +76,17 @@ const CASES: Readonly<Record<string, readonly [readonly string[], readonly (read
   'DECIMAL(65,0)': [['7', `1${'0'.repeat(39)}`, `1${'0'.repeat(38)}1`], [[`1${'0'.repeat(38)}1`, '7'], [`1${'0'.repeat(38)}1`, '0.0000000000000000000000000001']]],
 };
 
+/** `v` as a value of a column declared `declared`; `undefined` where it has none. A text is one of the numbers of a column that holds them. */
+const ofType = (declared: string, type: string, v: unknown): unknown => {
+  const number = typeof v === 'string' && type.startsWith(declared === 'float' ? 'DOUBLE' : 'BIGINT') && /^-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(v);
+  if (v === null) return v;
+  if (declared === 'decimal') return typeof v === 'bigint' || (typeof v === 'string' && /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(v)) ? v : undefined;
+  if (declared === 'bigint') return typeof v === 'bigint' ? v : number && /^-?\d+$/.test(v as string) ? BigInt(v as string) : undefined;
+  if (declared === 'float') return typeof v === 'number' ? v : number ? Number(v) : undefined;
+  if (declared === 'boolean') return typeof v === 'boolean' ? v : undefined;
+  return typeof v === 'string' ? v : undefined;
+};
+
 // @verifies FR-002-01, FR-002-03, FR-028-03, SQL-2, COL-3
 describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values name one by one', () => {
   let indexed = false;
@@ -114,9 +125,12 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
       const T = DECLARED[declared];
       const [rows, lists] = CASES[type];
       const all = rows.map((_, i) => i);
-      for (const list of lists) {
-        // The values of a column declared a text are texts, and those of a float no `bigint`.
-        if (list.some((v) => (declared === 'text' ? typeof v !== 'string' && v !== null : declared === 'float' && typeof v === 'bigint'))) continue;
+      for (const given of lists) {
+        const list = given.map((v) => ofType(declared, type, v));
+        if (list.includes(undefined)) {
+          await expect(T.find([[T.k, given]] as never), `${declared} ${String(given)}`).rejects.toThrow("(in 'k')");
+          continue;
+        }
         // Not so: a DECIMAL declared a text, whose neighbours of 16 digits a list of texts finds; and of a column of texts declared a number,
         // 70 digits and a text that is no number, where a write fails.
         if (declared === 'text' ? type.startsWith('DECIMAL') : type.startsWith('VAR') && (list.includes('9'.repeat(70)) || list.includes('abc'))) continue;
@@ -153,9 +167,9 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
 
   it('and NOT IN the others', async () => {
     for (const [type, declared, list] of [
-      ['BIGINT', 'bigint', ['7', FAR[1]]], ['DECIMAL(65,30)', 'decimal', ['12345678901234567.1', '1']], ['DECIMAL(65,0)', 'decimal', [`1${'0'.repeat(38)}1`, '0.0000000000000000000000000001']],
+      ['BIGINT', 'bigint', [7n, BigInt(FAR[1])]], ['DECIMAL(65,30)', 'decimal', ['12345678901234567.1', '1']], ['DECIMAL(65,0)', 'decimal', [`1${'0'.repeat(38)}1`, '0.0000000000000000000000000001']],
       ['DECIMAL(65,30)', 'decimal', ['1.0000000000000000000000000000001', '1.5']], ['VARCHAR(80)', 'text', ['9'.repeat(70), FAR[1], '001']],
-      ['DOUBLE', 'float', ['1234567890123456789', '1e-31']], ['DECIMAL(65,0)', 'decimal', ['1e-31']], ['BIGINT', 'bigint', ['0.0000000000000000000000000000001']], ['DATE', 'decimal', ['240104', '2024-01-05']], ['DATETIME', 'bigint', ['240104', '2024-01-06']],
+      ['DOUBLE', 'float', [Number('1234567890123456789'), 1e-31]], ['DECIMAL(65,0)', 'decimal', ['1e-31']], ['DATE', 'decimal', ['240104', '240105']], ['DATETIME', 'bigint', [240104n, 240106n]],
     ] as const) {
       const T = DECLARED[declared];
       const names = await named(type, T, list);
@@ -172,17 +186,23 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
   });
 
   it('in a parameter for each of its values, whatever they are', async () => {
+    const [day, next] = ['2024-01-04', '2024-01-05'];
+    const LISTS: Record<string, unknown[][]> = {
+      decimal: [[FAR[1], '2'], ['1e-31', '1'.repeat(66)], ['1'.repeat(40), '0.5', null]], bigint: [[BigInt(FAR[1]), 2n], [1n, 2n, null]], float: [[1.5, 2]], boolean: [[true, false]],
+      text: [[FAR[1], 'abc'], ['a', null]], date: [[day, next]], datetime: [[day, next, null]],
+    };
     const sent: [string, readonly unknown[]][] = [];
     const Spy = DBModel.createMiddleware({ execute(next, text, params) { sent.push([text, params ?? []]); return next(text, params); } });
     await fill('DECIMAL(65,30)');
     const off = DBModel.use(Spy);
     try {
-      for (const T of Object.values(DECLARED)) {
-        for (const list of [[FAR[1], 2], [FAR[1], 'abc'], ['1e-31', '1'.repeat(66)], ['1'.repeat(40), '0.5', null]]) {
+      for (const [declared, lists] of Object.entries(LISTS)) {
+        const T = DECLARED[declared];
+        for (const list of lists) {
           for (const condition of ['k IN (?)', 'k NOT IN (?)']) {
             sent.length = 0;
             await T.find([[condition, list]] as never, { select: 'n' });
-            expect(sent, `${condition} ${JSON.stringify(list)}`).toHaveLength(1);
+            expect(sent, `${condition} ${String(list)}`).toHaveLength(1);
             // The texts of numbers are there once more, to be compared exactly.
             expect(sent[0][1].filter((v) => v === list[0]).length, condition).toBeLessThanOrEqual(2);
             expect([sent[0][0].includes('JSON_TABLE'), sent[0][1].length >= list.length]).toEqual([false, true]);
@@ -197,7 +217,6 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
   it('and nothing else where the list is one of a calculation, or beside other conditions', async () => {
     const T = DECLARED.decimal;
     const list = ['12345678901234567.1', '1'];
-    const time = new Date(2026, 5, 1);
     await fill('DECIMAL(65,30)');
     for (const [condition, values, as] of [
       ['n + k IN (?) AND n = ?', [['1', '2.5'], 1], "n + k IN ('1', '2.5') AND n = 1"], ['n - k IN (?) AND n >= ?', [['-1', '-0.5'], 0], "n - k IN ('-1', '-0.5') AND n >= 0"],
@@ -205,7 +224,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
       ['n >= 0 AND k IN (?)', [list], 'n IN (0, 4)'], ['n >= 1 AND k IN (?)', [list], 'n = 4'], ['n = 0 OR k IN (?)', [[list[0]]], 'n IN (0, 4)'], ['NOT k IN (?)', [list], 'n NOT IN (0, 4)'],
       ['k IN (?) IS NULL', [list], '1 = 0'], ['k NOT IN (?) IS NULL AND n >= ?', [list, 0], '1 = 0'], ['(k IN (?) AND n > ?) IS FALSE', [list, 0], 'n <> 4'], ['ABS(k) IN (?) AND n >= ?', [['1'], 0], 'n = 0'],
       ['k BETWEEN ? AND ? + 1', ['0', '0.5'], 'k BETWEEN 0 AND 1.5'], ['n + k BETWEEN ? AND ?', ['1', '3'], "n + k BETWEEN '1' AND '3'"], ["note <> 'k IN (?)' OR k IN (?) AND n >= ?", [list, 0], 'n IN (0, 4)'],
-      ['n >= 0 AND note IN (?)', [[time]], '1 = 0'], ['note || k IN (?) AND n >= ?', [['1', '2.5'], 0], "note || k IN ('1', '2.5') AND n >= 0"],
+      ['note || k IN (?) AND n >= ?', [['1', '2.5'], 0], "note || k IN ('1', '2.5') AND n >= 0"],
     ] as const) {
       const given = (values as readonly unknown[]).length === 1 ? values[0] : values;
       expect((await T.find([[condition, given]] as never, { select: 'n', order: 'n' })).map((row) => Number(row.n)), condition).toEqual(await rowsWhere(as));
@@ -214,13 +233,13 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
 
   it.each([false, true])('beside fixed numbers, and a value compared with columns, indexed: %s', async (index) => {
     indexed = index;
-    for (const [type, declared, near] of [['DECIMAL(65,30)', 'decimal', '12345678901234567.1'], ['BIGINT', 'bigint', FAR[1]]] as const) {
+    for (const [type, declared, near, far] of [['DECIMAL(65,30)', 'decimal', '12345678901234567.1', '7.5'], ['BIGINT', 'bigint', BigInt(FAR[1]), 75n]] as const) {
       const T = DECLARED[declared];
-      const at = CASES[type][0].indexOf(near);
+      const at = CASES[type][0].indexOf(String(near));
       const one = CASES[type][0].indexOf('1');
       const all = CASES[type][0].map((_, i) => i);
       for (const [condition, given, want] of [
-        ['k IN (?, ?, 1)', [near, '7.5'], [one, at]], ['k IN (1, ?)', [near], [one, at]], ['k IN (?, 1)', [[near, '7.5']], [one, at]], ['k IN ( ? , -1, 1.0 )', [near], [one, at]],
+        ['k IN (?, ?, 1)', [near, far], [one, at]], ['k IN (1, ?)', [near], [one, at]], ['k IN (?, 1)', [[near, far]], [one, at]], ['k IN ( ? , -1, 1.0 )', [near], [one, at]],
         ['n >= 0 AND k IN (?, 1)', [near], [one, at]], ['k NOT IN (?, 1)', [near], all.filter((n) => n !== one && n !== at)], ['NOT k IN (?, 1)', [near], all.filter((n) => n !== one && n !== at)],
         ['? IN (k, note)', [near], [at]], ['n < ? AND ? IN (k)', [99, near], [at]], ['? NOT IN (k)', [near], all.filter((n) => n !== at)], ['? IN (k) OR ? IN (n, k)', [near, '1'], [...new Set([at, 1, one])]],
       ] as const) {
@@ -233,7 +252,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
 
   it('and BETWEEN what >= and <= of each bound name', async () => {
     for (const [type, declared, bounds] of [
-      ['BIGINT', 'bigint', [FAR[1], BigInt(FAR[1])]], ['BIGINT', 'bigint', [BigInt(FAR[1]), FAR[1]]], ['BIGINT', 'text', [FAR[1], FAR[1]]], ['VARCHAR(80)', 'text', [FAR[1], FAR[1]]],
+      ['BIGINT', 'bigint', [BigInt(FAR[1]), BigInt(FAR[1])]], ['BIGINT', 'text', [FAR[1], FAR[1]]], ['VARCHAR(80)', 'text', [FAR[1], FAR[1]]],
       ['DECIMAL(65,30)', 'decimal', ['12345678901234567.1', '12345678901234567.1']], ['DECIMAL(65,30)', 'decimal', ['0', '1']],
     ] as const) {
       const T = DECLARED[declared];
