@@ -61,6 +61,7 @@ type corpusT struct {
 	CorpusVersion int      `json:"corpusVersion"`
 	Schema        []string `json:"schema"`
 	// What a database applies after them.
+	Reset     map[string][]string `json:"reset"`
 	OwnSchema map[string][]string `json:"ownSchema"`
 	Vectors   []vecT              `json:"vectors"`
 }
@@ -876,17 +877,20 @@ func runLeg(dialect string, db *sql.DB, corpus corpusT) tally {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "\nlivedb-%s — %d vectors (real %s)\n", dialect, len(vectors), dialect)
+	seed := append(slices.Clone(corpus.Schema), corpus.OwnSchema[dialect]...)
 	for _, v := range vectors {
-		// Every vector starts from the SAME seeded state the TS leg captured from (raw, OFF the seam).
-		seed := append(slices.Clone(corpus.Schema), corpus.OwnSchema[dialect]...)
+		statements := seed
 		if dialect == "sqlite" {
 			// One transaction: a commit of a database file is a sync to disk.
-			seed = []string{strings.Join(append(append([]string{"BEGIN"}, seed...), "COMMIT"), ";")}
+			statements = []string{strings.Join(append(append([]string{"BEGIN"}, seed...), "COMMIT"), ";")}
 		}
-		if err := applySchema(db, seed); err != nil {
+		if err := applySchema(db, statements); err != nil {
 			t.Fail++
 			fmt.Fprintf(os.Stderr, "  XX  %s\n      seed: %v\n", v.Name, err)
 			continue
+		}
+		if reset := corpus.Reset[dialect]; reset != nil {
+			seed = reset
 		}
 		var ok bool
 		var detail string
@@ -1055,7 +1059,11 @@ func run() int {
 	suites["livedb-mysql"] = runLeg("mysql", mydb, corpus)
 
 	totalPass, totalFail := 0, 0
-	for _, t := range suites {
+	for name, t := range suites {
+		if t.Pass == 0 {
+			fmt.Fprintf(os.Stderr, "%s: no passing vector\n", name)
+			return 1
+		}
 		totalPass += t.Pass
 		totalFail += t.Fail
 	}

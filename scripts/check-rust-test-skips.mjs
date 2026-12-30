@@ -685,7 +685,10 @@ if (liveUnlisted.length > 0) {
 // The legs of SQLite, which end their name with `_sqlite`, need no server; every other one panics on a refused connection.
 // @implements CI-1
 if (problems.length === 0) {
-  for (const unit of ran.filter((u) => u.live && u.verdicts.length > 0)) {
+  // No shared live database in phase 2. Overlap independent binaries' connection
+  // refusals, keeping tests that share a process or a fixture strictly serial.
+  const pending = ran.filter((u) => u.live && u.verdicts.length > 0);
+  const checkRefusal = async (unit) => {
     const run = mustHaveStarted(
       await runOwned('cargo', ['test', '--locked', '-p', unit.pkg, ...unit.features, ...unit.selector, '--', '--test-threads=1'], {
         cwd: RUST_DIR,
@@ -709,7 +712,10 @@ if (problems.length === 0) {
         `${noVerdict.length} live-DB test(s) reported no verdict from ${unit.label} against an unreachable database, so nothing was learned about them:\n` + named(noVerdict),
       );
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, async () => {
+    while (pending.length) await checkRefusal(pending.pop());
+  }));
 }
 
 // @implements CI-1

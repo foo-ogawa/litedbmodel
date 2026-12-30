@@ -221,10 +221,8 @@ const RUNNERS = [
  * The runner invocations in a workflow that are NOT a suite run, as the exact argv each reduces to.
  * Every other one is red wherever it appears.
  *
- * Both entries drive a vitest project that is not the test suite: the live-DB CORPUS, generated and
- * drift-checked by `conformance/vitest.livedb.config.ts`, and the corpus drift gate + TS reference
- * runner, a single named file. Neither claims to run the suite, and `npm run ts:test` runs it in the
- * same workflow.
+ * Only the live-DB corpus generator uses its own Vitest project. The TS reference
+ * runner is covered by the full test suite.
  *
  * BIDIRECTIONAL: an entry that matches no command in any workflow is stale and red, so this cannot
  * quietly become a licence for a narrowing nobody runs any more.
@@ -232,7 +230,6 @@ const RUNNERS = [
 // @implements CI-1
 const NOT_A_SUITE_RUN = [
   'vitest run --config conformance/vitest.livedb.config.ts',
-  'vitest run test/scp/conformance-vectors.test.ts',
 ];
 
 /**
