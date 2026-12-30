@@ -12,7 +12,7 @@
 ORMユーザ  : ライブラリのデコレータでモデル＋宣言エンドポイントを書くだけ（SQLは書かない）
    ↓ litedbmodel が lowering: デコレータ/メタ → SCP制限TS
      （@behavior static メソッド、本体は @leaf static 呼び出し、方言SQLは makesql で焼き込み済み）
-   ↓ bc generate --from がそのTSを読む → IR → go/rust/py/php/ts ネイティブ
+   ↓ bc generate --from がそのTSを読む → IR → go/rust/ts ネイティブ
      リーフへの配線は BC が自動生成する
 ```
 
@@ -57,10 +57,10 @@ ORMユーザ  : ライブラリのデコレータでモデル＋宣言エンド�
 > 「リーフノードのハンドラを手書きする分には問題ない。問題なのは、**本来BCでコンパイル・ファイル生成すべき部分まで手書きで捏造すること**」
 
 - **方言は TS の authoring で一度だけ解決**され、方言別生成物として各言語へ降りる。
-  **言語側に方言分岐を書くな。** 各言語ランタイムは pg/mysql 接続を既に保有:
-  rust `livedb.rs` / go `livedb.go`+`pool_factory.go` / python `driver.py` / php `LiveDb.php`。
+  **言語側に方言分岐を書くな。** 各言語ランタイムは pg 接続を既に保有:
+  rust `livedb.rs` / go `livedb.go`+`pool_factory.go`。
 - リーフ（言語別ネイティブ実装）は**言語ごとに1度だけ**手書き。これは sanctioned。
-- 「go に pq を、php に pgsql を」と言語ごとに配線を書き足すのは**直交分解の破壊＝不正**。
+- 「go に pq を」と言語ごとに配線を書き足すのは**直交分解の破壊＝不正**。
 
 ### 3.1 生成物の呼び方（bc typed-native）— 迷ったら bc の docs と完動サンプルを読め
 
@@ -68,21 +68,13 @@ ORMユーザ  : ライブラリのデコレータでモデル＋宣言エンド�
 transport / wire の配線は `--leaf-transport-import` / `--shared-types-import` で generate 時に焼き込まれ、
 呼び出し側にランタイム注入は無い。ハーネスは「シグネチャで直呼びするだけ」。** go だけは先頭に呼び出し側の
 `context.Context` を取る（ゴルーチンローカルが無いので、要求ごとの ExecutionContext は
-`litedbmodel_runtime.BindLeafTransport` が返す context に乗って届く）。python / php（`python-native` /
-`php-native`）は、呼び出しを `with_leaf_transport` / `Leaves::withTransport` で囲んで ExecutionContext を
-束縛する（rust の `with_ambient_context` と同じ形）。
+`litedbmodel_runtime.BindLeafTransport` が返す context に乗って届く）。
 
 ```go
 rows, err := userrepo.FindByEmail(ctx, "a@b.c")   // go — ctx = BindLeafTransport(execCtx, dialect)
 ```
 ```rust
 let rows = findByEmail("a@b.c".to_string())?; // rust
-```
-```python
-rows = with_leaf_transport(exec_ctx, dialect, lambda: userrepo.find_by_email(email="a@b.c"))  # python
-```
-```php
-$rows = Leaves::withTransport($execCtx, $dialect, static fn () => $userrepo::findByEmail('a@b.c')); // php
 ```
 
 一次ソース: `behavior-contracts/README.md` §「3. Call the generated entry point」。
@@ -91,9 +83,8 @@ $rows = Leaves::withTransport($execCtx, $dialect, static fn () => $userrepo::fin
 
 - **typed-native に「名前引きエントリ（`bind` 相当）」を要求するな。** ランタイム辞書 lookup を生成物に
   持ち込むことになり、「codegen 出力は静的に端まで追える直呼びのみ」に反する。`bind(handlers)` を出すのは
-  literal エミッタ（`typescript` / `python` / `php`）だけで、それは interpreter レグの実行モデルだから。
-  go / rust に literal エミッタは無い（登録エミッタ9種）。litedbmodel の python / php は native エミッタ
-  （`python-native` / `php-native`）の生成物を使い、literal エミッタは使わない。
+  literal エミッタだけで、それは interpreter レグの実行モデルだから。
+  go / rust に literal エミッタは無い（登録エミッタ9種）。
 - **conformance / bench の runner は「ハーネス」。生成メソッドをシグネチャ直呼びする `switch` は §3 が
   認めている形**（`go/lm_bench/lm_orm_native/main.go` の `op()` が既にその形）。
   これを「per-endpoint の手書き＝不正コード」と誤判定して bc に機能要求を投げた事故がある
