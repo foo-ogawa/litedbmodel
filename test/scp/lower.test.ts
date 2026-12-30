@@ -718,6 +718,11 @@ describe('a list where one value is taken', () => {
     await expect(lower('postgres', 'SqlAsAValue', './lower-failures.ts')).rejects.toThrow('SqlAsAValue.one: what sql makes is no value');
   });
 
+  // @verifies COL-4-03, FR-024-07
+  it('takes a value beside a name of the model that stands for something else', async () => {
+    await expect(lower('postgres', 'NamesOfOthers', './lower-failures.ts')).resolves.toBeDefined();
+  });
+
   it('is the list of the condition where the column is named by a text', async () => {
     await expect(lower('sqlite', 'NamedByText', './lower-failures.ts')).resolves.toBeDefined();
   });

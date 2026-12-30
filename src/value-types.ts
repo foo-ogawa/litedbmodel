@@ -70,7 +70,7 @@ export const TAKEN_AS_THEY_ARE = Object.fromEntries((Object.entries(VALUE_TYPES)
 const NOT_HELD: Readonly<Record<string, readonly ValueKind[]>> = { mysql: ['infinite', 'nan'], sqlite: ['nan'] };
 
 const NAMES: Readonly<Record<ValueKind, string>> = {
-  text: 'a text', numeral: 'a text of a number', integer: 'a bigint', whole: 'a number', number: 'a number that is no integer below 2^53', infinite: 'an infinite number',
+  text: 'a text', numeral: 'a text of a number', integer: 'a bigint', whole: 'a number', number: 'a number with a fraction, or past 2^53,', infinite: 'an infinite number',
   nan: 'NaN', boolean: 'a boolean', time: 'a Date', noTime: 'an invalid Date', bytes: 'bytes', object: 'an object', list: 'a list',
 };
 const USES: Readonly<Record<Use, string>> = {

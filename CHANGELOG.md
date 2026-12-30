@@ -17,11 +17,15 @@ TypeScript（`DBModel` と、生成したコードのもとになるメソッド
 |---|---|
 | 文字の列（`text()`・`uuid()`）に、数・`bigint`・真偽値を渡す | `String(n)` で文字にして渡す |
 | 整数・小数・真偽値の列（`bigint()`・`float()`・`boolean()`）に、文字を渡す（`[User.id, '7']`） | 数・`bigint`・真偽値にして渡す |
+| `bigint()`・`float()`・`decimal()` の列に、真偽値を渡す | 数（`flag ? 1 : 0`。`decimal()` は `'1'` か `1n`）にして渡す |
 | `boolean()` の列に、`1`・`0` を渡す | `true`・`false` を渡す |
 | `bigint()` の列に小数か 2^53 を超える `number` を、`float()` の列に `bigint` を渡す | `bigint` の列には `bigint`、`float()` の列には `number` を渡す |
 | `decimal()` の列に `number` か、数でない文字を渡す | 数を書いた文字（`'1.5'`）か `bigint` を渡す |
 | `date()` の列に `Date` を渡す | `formatLocalDate(d)` か `formatUTCDate(d)` を渡す |
+| `datetime()`・`date()` の列に、数を渡す | `Date`（`datetime()` だけ）か、日時の文字を渡す |
 | `passthrough()` の列に、数・真偽値・`Date`・オブジェクト・一覧を渡す | 文字かバイト列で渡す。JSON の列は `json()` と宣言する |
+| `json()` の列に、`Date` かバイト列をそのまま書く | `Date` は `toISOString()` の文字、バイト列は base64 などの文字にして渡す（文書の中の `Date` は、これまでどおり日時の文字になる） |
+| 配列の列に、要素の型の違う一覧を書く（`intArray()` に `['1']`、`stringArray()` に `[1]`） | 要素を、宣言した型にして渡す |
 | 無効な `Date`（`new Date(NaN)`）を渡す | 渡す前に確かめる（前は、MySQL で `NULL` を書く場合があった） |
 | `json()` の列を、`=`・一覧・範囲・`updateMany` と `findById` の鍵で比べる | 文書の中の値で比べる（MySQL は `["doc->>'$.a' = ?", value]`、PostgreSQL は `["doc->>'a' = ?", value]`） |
 | `json()` の列を、関連の鍵にする（生成したコードと `inSubquery`・`parentRef` も）。2.3.17 では、MySQL の `JSON` の列に文字が入った鍵と、PostgreSQL の `TEXT` の列を `json()` と宣言した鍵の関連が、`DBModel` で読めた | `VARCHAR`・`TEXT` の列は `text()` と宣言する。`JSON`・`JSONB` の列は、鍵の値を別の列（`VARCHAR` など）に持つ |

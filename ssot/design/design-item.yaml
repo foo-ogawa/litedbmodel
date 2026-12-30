@@ -145,6 +145,8 @@ statement: >-
   names the column, its family and the type given, and not the value.
   A value the caller converts (`dbCast()`, `dbUuid()`), SQL the caller writes (`dbRaw()`, `dbDynamic()`, `execute()`, `query()`), and a value
   that the text of a condition compares with no one column, such as `COUNT(*) > ?`, are the caller's, and are bound as they are.
+  A name in such a text is a column of the model where it stands for one: in a subquery a name without a table is a column of what the
+  subquery reads, and after a `::` stands a type; a value with a cast behind it (`?::bigint`) is one the caller converts.
   At compile time a value has the type its column reads; a column read as a string takes a `Date` and a `bigint` too, as the type of a
   property does not say which family declares it. A value typed `unknown` or `any` passes there. Conditions for a model that is not known yet
   are typed `CondsOf<typeof DBModel>`; conditions typed by a base class the application declares itself do not pass to `find`.

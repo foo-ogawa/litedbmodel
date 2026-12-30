@@ -164,3 +164,57 @@ describe.each(['Asia/Tokyo', 'UTC'])('in %s', (zone) => {
     }));
   });
 });
+
+// Names that are both columns of the model and something else in its conditions: a column of another table in a subquery, a type.
+@model('jc_people')
+class PersonModel extends DBModel {
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() status?: bigint;
+  @column.bigint() n?: bigint;
+  @column.datetime() at?: string;
+  @column.bigint() date?: bigint;
+  @column.bigint() text?: bigint;
+}
+const Person = PersonModel as typeof PersonModel & ColumnsOf<PersonModel>;
+
+// @verifies COL-4-02, FR-024-07
+describe.each(DIALECTS)('a name of the model that stands for something else in a condition on %s', (dialect) => {
+  const config = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } as const }[dialect];
+  const inRequest = (run: () => Promise<void>) => () => Middleware.run(async () => {
+    DBModel.setConfig(config);
+    const drop = async (): Promise<void> => { for (const table of ['jc_people', 'jc_paid']) await DBModel.execute(`DROP TABLE IF EXISTS ${table}`); };
+    await DBModel.transaction(async () => {
+      await drop();
+      await DBModel.execute(`CREATE TABLE jc_people (id INT PRIMARY KEY, status BIGINT, n BIGINT, at ${dialect === 'postgres' ? 'TIMESTAMP' : 'DATETIME'}, date BIGINT, text BIGINT)`);
+      await DBModel.execute('CREATE TABLE jc_paid (user_id INT, status VARCHAR(8))');
+      await DBModel.execute("INSERT INTO jc_people VALUES (1, 5, 7, '2026-01-02 03:04:05', 0, 0), (2, 5, 8, '2026-01-03 03:04:05', 0, 0)");
+      await DBModel.execute("INSERT INTO jc_paid VALUES (1, 'paid'), (2, 'open')");
+    });
+    try { await run(); } finally { await DBModel.transaction(drop); }
+  });
+  const found = async (where: unknown): Promise<unknown[]> => (await Person.find([where] as never, { order: 'id' })).map(({ id }) => id);
+
+  const SUBQUERIES = ['id IN (SELECT user_id FROM jc_paid WHERE status = ?)', 'EXISTS (SELECT 1 FROM jc_paid p WHERE p.user_id = jc_people.id AND status = ?)', 'id IN (SELECT user_id FROM jc_paid WHERE (status = ? OR 1 = 0))'];
+  it('is a column of the other table in a subquery, in a read, an update and a delete', inRequest(async () => {
+    for (const condition of SUBQUERIES) {
+      expect(await found([condition, 'paid']), condition).toEqual([1n]);
+      await expect(DBModel.transaction(async () => {
+        await Person.update([[condition, 'paid']] as never, [[Person.n, 70n]]);
+        expect(await found([Person.n, 70n])).toEqual([1n]);
+        await Person.delete([[condition, 'paid']] as never);
+        expect(await found(['id > ?', 0])).toEqual([2n]);
+        throw new Error('back');
+      })).rejects.toThrow('back');
+    }
+    await expect(found(['id IN (SELECT user_id FROM jc_paid) AND status = ?', 'paid'])).rejects.toThrow("(in 'status')");
+    await expect(found(['id IN (SELECT user_id FROM jc_paid WHERE jc_people.status = ?)', 'paid'])).rejects.toThrow("(in 'status')");
+  }));
+
+  if (dialect === 'postgres') it('is a type after ::', inRequest(async () => {
+    expect(await found(['at::date = ?', '2026-01-02'])).toEqual([1n]);
+    expect(await found(['n::text = ?', '7'])).toEqual([1n]);
+    expect(await found(['n = ?::bigint', '7'])).toEqual([1n]);
+    expect(await found(['n IN (?::bigint, ?::bigint)', ['7', '9']])).toEqual([1n]);
+    await expect(found(['n = ?', '7'])).rejects.toThrow("(in 'n')");
+  }));
+});

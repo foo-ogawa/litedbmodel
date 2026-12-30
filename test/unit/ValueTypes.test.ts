@@ -179,3 +179,27 @@ it.each(['bigint + id = ?', 'id - bigint IN (?)', 'bigint = ? + 1', '? = bigint 
 it.each(['bigint = ?', '(bigint = ?)', 'NOT bigint = ?', 'every_family.bigint = ?', '`bigint` = ?', 'id = 1 AND bigint IN (?)', '? = bigint', 'id > 0 OR ? <= bigint'])('checks the value of %s', async (condition) => {
   expect(await isSent(named('bigint'), () => Every.find([[condition, 'a']] as never))).toBe(false);
 });
+
+// A name without a table is, in a subquery, a column of what the subquery reads; one after a `::` is a type.
+// @verifies COL-4-02, FR-024-07
+it.each([
+  'id IN (SELECT user_id FROM orders WHERE text = ?)', 'EXISTS (SELECT 1 FROM orders o WHERE o.user_id = every_family.id AND (bigint = ? OR o.n = 1))', "decimal = ')' AND id IN ( select 1 FROM orders WHERE bigint = ?)",
+  'id IN (WITH o AS (SELECT 1) SELECT 1 FROM o WHERE bigint IN (?))', '(SELECT 1 FROM orders WHERE ? = bigint) = 1',
+  'id::text = ?', 'id::bigint = ?', 'id::date = ?', 'id :: text = ?', 'bigint = ?::bigint', 'bigint = ? ::bigint', 'bigint IN (?::bigint)', '?::bigint = bigint', '? = id::text', "? = date '2026-01-02'",
+])('leaves the value of %s to the caller', async (condition) => {
+  expect(await isSent(named('bigint', 'text', 'decimal', 'date'), () => Every.find([[condition, true]] as never))).toBe(true);
+});
+
+// @verifies COL-4-02
+it.each(['id IN (SELECT user_id FROM orders WHERE every_family.bigint = ?)', 'id IN (SELECT user_id FROM orders) AND bigint = ?', "text = '(select' AND bigint = ?", 'bigint = ? AND id IN (SELECT user_id FROM orders)', 'id::text = text AND bigint = ?'])('checks the value of %s', async (condition) => {
+  expect(await isSent(named('bigint'), () => Every.find([[condition, 'a']] as never))).toBe(false);
+});
+
+// @verifies COL-4-02
+it('checks each value of a list, but one that is cast', async () => {
+  const sent = (condition: string, values: unknown[]): Promise<boolean> => isSent(named('bigint'), () => Every.find([[condition, values]] as never));
+  expect(await sent('bigint IN (?, ?)', [1, 'a'])).toBe(false);
+  expect(await sent('bigint IN (?, ?::bigint)', [1, 'a'])).toBe(true);
+  expect(await sent('bigint BETWEEN ? AND ?', [1, 'a'])).toBe(false);
+  expect(await sent('bigint BETWEEN ? AND ?::bigint', [1, 'a'])).toBe(true);
+});

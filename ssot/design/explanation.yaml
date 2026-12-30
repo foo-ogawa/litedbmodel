@@ -817,7 +817,8 @@ text: |-
   The two columns of a relation, of `inSubquery` and of `parentRef` are declared by the same function. To compare or write a value of
   another type, convert it (`String(n)`), or say the type with `dbCast(value, type)`.
 
-  The type of a value compared with an expression (`COUNT(*) > ?`, `TRIM(code) = ?`), and of those of `execute()` and `query()`, is
+  The type of a value compared with an expression (`COUNT(*) > ?`, `TRIM(code) = ?`), with a column of another table in a subquery, or
+  with a cast behind it (`n = ?::bigint`), and of those of `execute()` and `query()`, is
   not checked: they are sent as they are, and the type is yours to choose. On MySQL, an expression that gives a text and a number are
   compared as numbers, so that `['TRIM(code) = ?', 7]` finds the row of `'7abc'` too: give a text (`'7'`), or say the type
   (`dbCast(7, 'char')`).

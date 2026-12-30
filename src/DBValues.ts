@@ -304,17 +304,34 @@ const COLUMN_BEFORE = /((?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*)[`"]?([\p{L}_][
 // @implements COND-2, COND-12
 const COLUMN_AFTER = /^\s*(?:(<=>|<>|!=|=)|<=|>=|<|>)\s*((?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*)[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
 
-/** An operator that binds before a comparison does, at the end of the text before a column or a value, and at the start of the one after it. */
+/**
+ * What binds before a comparison does, at the end of the text before a column or a value, and at the start of the one after it: an
+ * operator, a cast of PostgreSQL (`?::bigint`), whose `::` a type follows, which is no column (`at::date`, `n::character varying`),
+ * and what makes the name before it a function or a type (`now()`, `date '2026-01-02'`).
+ */
 // @implements COND-2, COND-12
-const OPERATOR_BEFORE = /(?:[-+*/%|&^~#@]|::\w+|\b(?:DIV|MOD))\s*$/i;
+const OPERATOR_BEFORE = /(?:[-+*/%|&^~#@]|::(?:\s*(?:bit|character|double|national|time|timestamp|with|without)\b)*|\b(?:DIV|MOD))\s*$/i;
 // @implements COND-2, COND-12
-const OPERATOR_AFTER = /^\s*(?:[-+*/%|&^#@]|\b(?:DIV|MOD)\b|[(])/i;
+const OPERATOR_AFTER = /^\s*(?:[-+*/%|&^#@(']|::|\b(?:DIV|MOD)\b)/i;
 
 /** The `?`s of a condition: how many there are, and what is compared with those up to `end`, and how, where the text says it. */
 export interface Compared {
   readonly count: number;
   readonly runs: readonly { readonly name: string | undefined; /** What qualifies the name, with its `.`. */ readonly of: string; readonly use: Use; readonly end: number }[];
 }
+
+/** Is the place `at` of `text` in a subquery? A name without a table is there a column of what the subquery reads. */
+// @implements COND-2, COL-4
+function inSubquery(text: string, at: number): boolean {
+  let depth = 0;
+  for (let i = at - 1; i >= 0; i--) {
+    if (text[i] === ')') depth++;
+    else if (text[i] === '(' && depth > 0) depth--;
+    else if (text[i] === '(' && SUBQUERY.test(text.slice(i, i + 40))) return true;
+  }
+  return false;
+}
+const SUBQUERY = /\(\s*(?:SELECT|WITH)\b/i;
 
 /** What was read of the short texts. An application has few of these; the oldest go first. */
 // @implements COND-2, COND-12
@@ -329,30 +346,34 @@ export function comparedWith(text: string): Compared {
   const mark = /['"`$]|--|\/\*/.test(text) ? '\0' : '?';
   const read = mark === '?' ? text : replacePlaceholders(text, () => mark);
   const runs: { name: string | undefined; of: string; use: Use; end: number }[] = [];
+  // Without what is in quotes, which can hold a parenthesis
+  const nested = SUBQUERY.test(read) ? read.replace(/'(?:[^']|'')*'|"[^"]*"|`[^`]*`/g, (quoted) => ' '.repeat(quoted.length)) : undefined;
   let count = 0;
   let between = false;
   for (let start = 0, at = read.indexOf(mark); at >= 0; start = at + 1, at = read.indexOf(mark, start)) {
     const last = runs[runs.length - 1];
     count++;
+    const rest = read[at + 1] === ',' || read[at + 1] === ')' ? '' : read.slice(at + 1, at + 200);
+    const cast = rest !== '' && OPERATOR_AFTER.test(rest);
     // The next one of a list is of the column of the one before it: `, ` is how sql() writes one
-    if (last !== undefined && at - start === 2 && read.startsWith(', ', start)) {
+    if (last !== undefined && !cast && at - start === 2 && read.startsWith(', ', start)) {
       last.end = count;
       continue;
     }
     const before = read.slice(Math.max(start, at - 200), at);
-    if (last !== undefined && (between ? /^\s*AND\s*$/i : /^\s*,\s*$/).test(before)) {
+    if (last !== undefined && !cast && (between ? /^\s*AND\s*$/i : /^\s*,\s*$/).test(before)) {
       last.end = count;
       between = false;
       continue;
     }
     const found = COLUMN_BEFORE.exec(before);
     between = found?.[5] !== undefined;
-    const rest = read.slice(at + 1, at + 200);
     const after = found === null ? COLUMN_AFTER.exec(rest) : null;
     const use = found?.[4] !== undefined ? 'like' : found?.[6] !== undefined ? 'list' : (found?.[3] ?? after?.[1]) !== undefined ? 'equal' : 'range';
     // A column or a value that an operator takes first is a part of what is compared
-    const alone = found !== null ? !OPERATOR_BEFORE.test(before.slice(0, found.index)) && !OPERATOR_AFTER.test(rest) : after !== null && !OPERATOR_BEFORE.test(before) && !OPERATOR_AFTER.test(rest.slice(after[0].length));
-    runs.push({ name: alone ? (found?.[2] ?? after?.[3]) : undefined, of: (found?.[1] ?? after?.[2] ?? '').replace(/[`"]/g, ''), use, end: count });
+    const alone = found !== null ? !cast && !OPERATOR_BEFORE.test(before.slice(0, found.index)) : after !== null && !OPERATOR_BEFORE.test(before) && !OPERATOR_AFTER.test(rest.slice(after[0].length));
+    const of = (found?.[1] ?? after?.[2] ?? '').replace(/[`"]/g, '');
+    runs.push({ name: alone && (of !== '' || nested === undefined || !inSubquery(nested, at)) ? (found?.[2] ?? after?.[3]) : undefined, of, use, end: count });
   }
   const compared = { count, runs };
   if (text.length > 300) return compared;
