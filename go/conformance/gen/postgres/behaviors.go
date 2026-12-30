@@ -10538,19 +10538,19 @@ func PageOfAuthors(ctx context.Context, authorIds []int64, limit int64, offset i
 		return nil, bcOpFailed(ex_4)
 	}
 	ex_5 := []F__StatementPart{F__StatementPart{
-		Lead:       " AND ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " AND ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (status == nil),
 			Sql:     "status = ?",
 			Params:  []any{ex_0},
 		}},
-		Tail:       " ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?",
+		Tail: " ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?",
 		TailParams: []any{
 			ex_1,
 			ex_3,
 		},
-		Needed:     false,
+		Needed: false,
 	}}
 	ex_6 := F__ExecOptions{
 		Db:    nil,
@@ -10606,9 +10606,9 @@ func Feed(ctx context.Context, authorId int64, status *string, since *string) ([
 		ex_1 = (*since)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " AND ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " AND ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (status == nil),
 				Sql:     "status = ?",
@@ -10658,9 +10658,9 @@ func PagedFeed(ctx context.Context, authorId int64, limit int64, offset int64, m
 		return nil, bcOpFailed(ex_5)
 	}
 	ex_6 := []F__StatementPart{F__StatementPart{
-		Lead:       " AND ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " AND ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (minId == nil),
 				Sql:     "id >= ?",
@@ -10672,12 +10672,12 @@ func PagedFeed(ctx context.Context, authorId int64, limit int64, offset int64, m
 				Params:  []any{ex_1},
 			},
 		},
-		Tail:       " ORDER BY id ASC LIMIT ? OFFSET ?",
+		Tail: " ORDER BY id ASC LIMIT ? OFFSET ?",
 		TailParams: []any{
 			ex_2,
 			ex_4,
 		},
-		Needed:     false,
+		Needed: false,
 	}}
 	ex_7 := F__ExecOptions{
 		Db:    nil,
@@ -10705,9 +10705,9 @@ func OptionalOnlyFeed(ctx context.Context, authorId *int64, status *string) ([]m
 		ex_1 = (*status)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (authorId == nil),
 				Sql:     "author_id = ?",
@@ -10789,13 +10789,13 @@ func EitherFeed(ctx context.Context, authorId *int64, status *string, title *str
 		ex_11 = (*authorId)
 	}
 	ex_12 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (!(((!(authorId == nil)) && (!(status == nil))) && (!(title == nil)))),
 				Sql:     "((author_id = ?) OR (status = ? AND title = ?))",
-				Params:  []any{
+				Params: []any{
 					ex_0,
 					ex_1,
 					ex_2,
@@ -10804,7 +10804,7 @@ func EitherFeed(ctx context.Context, authorId *int64, status *string, title *str
 			F__PartItem{
 				Skipped: (!(((authorId == nil) && (!(status == nil))) && (!(title == nil)))),
 				Sql:     "((status = ? AND title = ?))",
-				Params:  []any{
+				Params: []any{
 					ex_3,
 					ex_4,
 				},
@@ -10812,7 +10812,7 @@ func EitherFeed(ctx context.Context, authorId *int64, status *string, title *str
 			F__PartItem{
 				Skipped: (!(((!(authorId == nil)) && (status == nil)) && (!(title == nil)))),
 				Sql:     "((author_id = ?) OR (title = ?))",
-				Params:  []any{
+				Params: []any{
 					ex_5,
 					ex_6,
 				},
@@ -10825,7 +10825,7 @@ func EitherFeed(ctx context.Context, authorId *int64, status *string, title *str
 			F__PartItem{
 				Skipped: (!(((!(authorId == nil)) && (!(status == nil))) && (title == nil))),
 				Sql:     "((author_id = ?) OR (status = ?))",
-				Params:  []any{
+				Params: []any{
 					ex_8,
 					ex_9,
 				},
@@ -10871,9 +10871,9 @@ func QuotedOrderFeed(ctx context.Context, authorId int64, limit int64, minId *in
 		return nil, bcOpFailed(ex_2)
 	}
 	ex_3 := []F__StatementPart{F__StatementPart{
-		Lead:       " AND ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " AND ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (minId == nil),
 			Sql:     "id >= ?",
 			Params:  []any{ex_0},
@@ -10904,9 +10904,9 @@ func QuotedWhereOrderFeed(ctx context.Context, status *string) ([]models.QuotedW
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (status == nil),
 			Sql:     "status = ?",
 			Params:  []any{ex_0},
@@ -10937,9 +10937,9 @@ func ViewFeed(ctx context.Context, status *string) ([]models.ConfFirstTwo, error
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (status == nil),
 			Sql:     "status = ?",
 			Params:  []any{ex_0},
@@ -10974,9 +10974,9 @@ func UsersPosted(ctx context.Context, status *string, title *string) ([]models.U
 		ex_1 = (*title)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE 1 = 1",
@@ -11028,9 +11028,9 @@ func UsersNotPosted(ctx context.Context, status *string, title *string) ([]model
 		ex_1 = (*title)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_users.id NOT IN (SELECT conf_posts.author_id FROM conf_posts WHERE 1 = 1",
@@ -11082,9 +11082,9 @@ func UsersWithPost(ctx context.Context, status *string, title *string) ([]models
 		ex_1 = (*title)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "EXISTS (SELECT 1 FROM conf_posts WHERE conf_posts.author_id = conf_users.id",
@@ -11136,9 +11136,9 @@ func UsersWithoutPost(ctx context.Context, status *string, title *string) ([]mod
 		ex_1 = (*title)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "NOT EXISTS (SELECT 1 FROM conf_posts WHERE conf_posts.author_id = conf_users.id",
@@ -11194,9 +11194,9 @@ func SomeUsersPosted(ctx context.Context, minId int64, limit int64, name *string
 		return nil, bcOpFailed(ex_3)
 	}
 	ex_4 := []F__StatementPart{F__StatementPart{
-		Lead:       " AND ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " AND ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (name == nil),
 				Sql:     "name = ?",
@@ -11248,9 +11248,9 @@ func PostsOfQuery(ctx context.Context, authorId int64, limit int64, title *strin
 		return nil, bcOpFailed(ex_2)
 	}
 	ex_3 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (title == nil),
 			Sql:     "title = ?",
 			Params:  []any{ex_0},
@@ -11354,9 +11354,9 @@ func RetitlePosts(ctx context.Context, ids []int64, to string, status *string) (
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "id = ANY(?)",
@@ -11403,9 +11403,9 @@ func RetitlePostsOfEither(ctx context.Context, ids []int64, to string, authorId 
 		ex_3 = (*authorId)
 	}
 	ex_4 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "id = ANY(?)",
@@ -11414,7 +11414,7 @@ func RetitlePostsOfEither(ctx context.Context, ids []int64, to string, authorId 
 			F__PartItem{
 				Skipped: (!((!(authorId == nil)) && (!(status == nil)))),
 				Sql:     "((author_id = ?) OR (status = ?))",
-				Params:  []any{
+				Params: []any{
 					ex_0,
 					ex_1,
 				},
@@ -11453,9 +11453,9 @@ func RenameUsersPosted(ctx context.Context, to string, status *string) (*struct{
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE 1 = 1",
@@ -11495,9 +11495,9 @@ func RenameUsersWithoutPost(ctx context.Context, to string, status *string) (*st
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "NOT EXISTS (SELECT 1 FROM conf_posts WHERE conf_posts.author_id = conf_users.id",
@@ -11537,9 +11537,9 @@ func RemovePosts(ctx context.Context, ids []int64, status *string) (*struct{}, e
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "id = ANY(?)",
@@ -11586,9 +11586,9 @@ func RemovePostsOfEither(ctx context.Context, ids []int64, authorId *int64, stat
 		ex_3 = (*authorId)
 	}
 	ex_4 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "id = ANY(?)",
@@ -11597,7 +11597,7 @@ func RemovePostsOfEither(ctx context.Context, ids []int64, authorId *int64, stat
 			F__PartItem{
 				Skipped: (!((!(authorId == nil)) && (!(status == nil)))),
 				Sql:     "((author_id = ?) OR (status = ?))",
-				Params:  []any{
+				Params: []any{
 					ex_0,
 					ex_1,
 				},
@@ -11636,9 +11636,9 @@ func RemoveUsersNotPosted(ctx context.Context, status *string) (*struct{}, error
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_users.id NOT IN (SELECT conf_posts.author_id FROM conf_posts WHERE 1 = 1",
@@ -11678,9 +11678,9 @@ func RemoveUsersWithPost(ctx context.Context, status *string) (*struct{}, error)
 		ex_0 = (*status)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "EXISTS (SELECT 1 FROM conf_posts WHERE conf_posts.author_id = conf_users.id",
@@ -11724,13 +11724,13 @@ func UsersOfParts(ctx context.Context, gone *string, kind *string) ([]models.Use
 		ex_1 = (*kind)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_users.id IN (SELECT conf_parts.id FROM conf_parts WHERE (conf_parts.gone = ? OR (? AND conf_parts.gone IS NULL))",
-				Params:  []any{
+				Params: []any{
 					ex_0,
 					(gone == nil),
 				},
@@ -11776,13 +11776,13 @@ func UsersOfPosts(ctx context.Context, status *string, title *string) ([]models.
 		ex_1 = (*title)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_users.id IN (SELECT conf_posts.author_id FROM conf_posts WHERE (conf_posts.status = ? OR (? AND conf_posts.status IS NULL))",
-				Params:  []any{
+				Params: []any{
 					ex_0,
 					(status == nil),
 				},
@@ -11829,9 +11829,9 @@ func ChangeUser(ctx context.Context, id int64, name *string, post_count *int64) 
 	}
 	ex_2 := []F__StatementPart{
 		F__StatementPart{
-			Lead:       " SET ",
-			Join:       ", ",
-			Items:      []F__PartItem{
+			Lead: " SET ",
+			Join: ", ",
+			Items: []F__PartItem{
 				F__PartItem{
 					Skipped: false,
 					Sql:     "name = ?",
@@ -11848,9 +11848,9 @@ func ChangeUser(ctx context.Context, id int64, name *string, post_count *int64) 
 			Needed:     true,
 		},
 		F__StatementPart{
-			Lead:       " WHERE ",
-			Join:       " AND ",
-			Items:      []F__PartItem{F__PartItem{
+			Lead: " WHERE ",
+			Join: " AND ",
+			Items: []F__PartItem{F__PartItem{
 				Skipped: false,
 				Sql:     "id = ?",
 				Params:  []any{id},
@@ -11928,9 +11928,9 @@ func CreateCountedUsers(ctx context.Context, rows []CountedUser) (*struct{}, err
 		}
 		ex_20 := []F__StatementPart{
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "id",
@@ -11952,9 +11952,9 @@ func CreateCountedUsers(ctx context.Context, rows []CountedUser) (*struct{}, err
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "v.id",
@@ -11976,9 +11976,9 @@ func CreateCountedUsers(ctx context.Context, rows []CountedUser) (*struct{}, err
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "?::bigint[]",
@@ -12000,9 +12000,9 @@ func CreateCountedUsers(ctx context.Context, rows []CountedUser) (*struct{}, err
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "id",
@@ -12284,9 +12284,9 @@ func Lambda(ctx context.Context, p_type string, self *string) ([]models.Option, 
 		ex_0 = (*self)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " AND ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " AND ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (self == nil),
 			Sql:     "self = ?",
 			Params:  []any{ex_0},
@@ -14537,9 +14537,9 @@ func f__m113(ctx context.Context, post models.ConfPost, title string, id int64) 
 		ex_0 = (*ex_1)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "id = ?",
@@ -14612,9 +14612,9 @@ func f__m115(ctx context.Context, renamed models.ConfPost) ([]models.ConfPost, e
 		ex_0 = (*ex_1)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (renamed.Author_id == nil),
 				Sql:     "author_id = ?",
@@ -14688,9 +14688,9 @@ func f__m117(ctx context.Context, post models.ConfPost, title string) ([]models.
 		ex_0 = (*ex_1)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "id = ?",
@@ -15340,7 +15340,7 @@ func CreateLine(ctx context.Context, orderId int64, lineNo int64, sku string) (C
 		}
 	}
 	return ConfLinePkeyResult{
-		Key:    []string{
+		Key: []string{
 			"order_id",
 			"line_no",
 		},
@@ -16066,7 +16066,7 @@ func NoteBlobsReturning(ctx context.Context, rows []NoteBlobsReturningRows) (Con
 		written = ex_7
 	}
 	return ConfBlobPkeyResult{
-		Key:    []string{
+		Key: []string{
 			"data",
 			"part",
 		},
@@ -16906,9 +16906,9 @@ func SaveAccountsInSlices(ctx context.Context, rows []AccountChange) (*struct{},
 		}
 		ex_17 := []F__StatementPart{
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "account_id",
@@ -16930,9 +16930,9 @@ func SaveAccountsInSlices(ctx context.Context, rows []AccountChange) (*struct{},
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "v.account_id",
@@ -16954,9 +16954,9 @@ func SaveAccountsInSlices(ctx context.Context, rows []AccountChange) (*struct{},
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "?::bigint[]",
@@ -16978,9 +16978,9 @@ func SaveAccountsInSlices(ctx context.Context, rows []AccountChange) (*struct{},
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "account_id",
@@ -17002,9 +17002,9 @@ func SaveAccountsInSlices(ctx context.Context, rows []AccountChange) (*struct{},
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       " ON CONFLICT (account_id) DO UPDATE SET ",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: " ON CONFLICT (account_id) DO UPDATE SET ",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: false,
 						Sql:     "account_id = EXCLUDED.account_id",
@@ -17288,12 +17288,12 @@ func LinesBySkus(ctx context.Context, all *string) ([]models.ConfLine, error) {
 		return nil, bcOpFailed(ex_0)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{F__PartItem{
 			Skipped: (!(all == nil)),
 			Sql:     "(order_id, sku) IN (SELECT * FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_lines\").sku])[1:0])))",
-			Params:  []any{
+			Params: []any{
 				[]any{int64(10)},
 				[]any{"SKU-2"},
 			},
@@ -17967,9 +17967,9 @@ func CreateSetting(ctx context.Context, id int64, note *string, label *string, a
 	}
 	ex_3 := []F__StatementPart{
 		F__StatementPart{
-			Lead:       "",
-			Join:       ", ",
-			Items:      []F__PartItem{
+			Lead: "",
+			Join: ", ",
+			Items: []F__PartItem{
 				F__PartItem{
 					Skipped: (amount == nil),
 					Sql:     "amount",
@@ -17996,9 +17996,9 @@ func CreateSetting(ctx context.Context, id int64, note *string, label *string, a
 			Needed:     false,
 		},
 		F__StatementPart{
-			Lead:       "",
-			Join:       ", ",
-			Items:      []F__PartItem{
+			Lead: "",
+			Join: ", ",
+			Items: []F__PartItem{
 				F__PartItem{
 					Skipped: (amount == nil),
 					Sql:     "?",
@@ -18104,9 +18104,9 @@ func CreateSettings(ctx context.Context, rows []SettingRow) (*struct{}, error) {
 		}
 		ex_23 := []F__StatementPart{
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "amount",
@@ -18128,9 +18128,9 @@ func CreateSettings(ctx context.Context, rows []SettingRow) (*struct{}, error) {
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "v.amount",
@@ -18152,9 +18152,9 @@ func CreateSettings(ctx context.Context, rows []SettingRow) (*struct{}, error) {
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "?::bigint[]",
@@ -18176,9 +18176,9 @@ func CreateSettings(ctx context.Context, rows []SettingRow) (*struct{}, error) {
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "amount",
@@ -18292,9 +18292,9 @@ func CreateNotedSettings(ctx context.Context, rows []SettingChange) (*struct{}, 
 		}
 		ex_28 := []F__StatementPart{
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "amount",
@@ -18321,9 +18321,9 @@ func CreateNotedSettings(ctx context.Context, rows []SettingChange) (*struct{}, 
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "v.amount",
@@ -18350,9 +18350,9 @@ func CreateNotedSettings(ctx context.Context, rows []SettingChange) (*struct{}, 
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "?::bigint[]",
@@ -18379,9 +18379,9 @@ func CreateNotedSettings(ctx context.Context, rows []SettingChange) (*struct{}, 
 				Needed:     false,
 			},
 			F__StatementPart{
-				Lead:       "",
-				Join:       ", ",
-				Items:      []F__PartItem{
+				Lead: "",
+				Join: ", ",
+				Items: []F__PartItem{
 					F__PartItem{
 						Skipped: batch.A.F__skip_amount,
 						Sql:     "amount",
@@ -18439,9 +18439,9 @@ func ChangeSetting(ctx context.Context, id int64, note *string, label *string, a
 	}
 	ex_3 := []F__StatementPart{
 		F__StatementPart{
-			Lead:       " SET ",
-			Join:       ", ",
-			Items:      []F__PartItem{
+			Lead: " SET ",
+			Join: ", ",
+			Items: []F__PartItem{
 				F__PartItem{
 					Skipped: false,
 					Sql:     "note = ?",
@@ -18463,9 +18463,9 @@ func ChangeSetting(ctx context.Context, id int64, note *string, label *string, a
 			Needed:     true,
 		},
 		F__StatementPart{
-			Lead:       " WHERE ",
-			Join:       " AND ",
-			Items:      []F__PartItem{F__PartItem{
+			Lead: " WHERE ",
+			Join: " AND ",
+			Items: []F__PartItem{F__PartItem{
 				Skipped: false,
 				Sql:     "id = ?",
 				Params:  []any{id},
@@ -18543,9 +18543,9 @@ func SettingsOf(ctx context.Context, note *string, label *string) ([]models.Conf
 		ex_1 = (*label)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (note == nil),
 				Sql:     "note = ?",
@@ -18612,9 +18612,9 @@ func CountSettings(ctx context.Context, note *string) (int64, error) {
 		ex_0 = (*note)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (note == nil),
 				Sql:     "note = ?",
@@ -18660,9 +18660,9 @@ func ChangeSettingsOf(ctx context.Context, note *string, amount *int64) (*struct
 		ex_1 = (*note)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (note == nil),
 				Sql:     "note = ?",
@@ -18701,9 +18701,9 @@ func RemoveSettingsOf(ctx context.Context, note *string, label *string) (*struct
 		ex_1 = (*label)
 	}
 	ex_2 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (note == nil),
 				Sql:     "note = ?",
@@ -20559,9 +20559,9 @@ func BigsOfN(ctx context.Context, n *int64) ([]models.ConfBig, error) {
 		ex_0 = (*n)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (n == nil),
 				Sql:     "n = ?",
@@ -21263,9 +21263,9 @@ func RenameRates(ctx context.Context, keys []string, to string, g *int64) (ConfR
 		ex_0 = (*g)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "k = ANY(?)",
@@ -21310,9 +21310,9 @@ func RemoveRates(ctx context.Context, keys []string, g *int64) (ConfRatePkeyResu
 		ex_0 = (*g)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "k = ANY(?)",
@@ -21467,9 +21467,9 @@ func LotsOfAny(ctx context.Context, codes *[]string, days *[]string, times *[]st
 		ex_2 = (*times)
 	}
 	ex_3 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: false,
 				Sql:     "conf_lots.id IN (SELECT conf_lot_notes.lot_id FROM conf_lot_notes WHERE 1 = 1",
@@ -21518,9 +21518,9 @@ func LotsOfAny(ctx context.Context, codes *[]string, days *[]string, times *[]st
 
 func LotsJoinedByCodes(ctx context.Context, codes []string) ([]models.ConfLot, error) {
 	ex_0 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (!(int64(len(codes)) == int64(0))),
 				Sql:     "1 = 0",
@@ -21565,9 +21565,9 @@ func LotsJoinedByTimes(ctx context.Context, at string, times []string) ([]models
 		return nil, bcOpFailed(ex_0)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (!(int64(len(times)) == int64(0))),
 				Sql:     "1 = 0",
@@ -21612,9 +21612,9 @@ func LotsJoinedNotByTimes(ctx context.Context, at string, times []string) ([]mod
 		return nil, bcOpFailed(ex_0)
 	}
 	ex_1 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (!(int64(len(times)) == int64(0))),
 				Sql:     "conf_lot_notes.at NOT IN (NULL)",
@@ -21623,7 +21623,7 @@ func LotsJoinedNotByTimes(ctx context.Context, at string, times []string) ([]mod
 			F__PartItem{
 				Skipped: (int64(len(times)) == int64(0)),
 				Sql:     "(conf_lot_notes.at <> ALL(?) AND ?)",
-				Params:  []any{
+				Params: []any{
 					times,
 					(int64(len(times)) > int64(0)),
 				},
@@ -21671,13 +21671,13 @@ func LotsJoinedButOf(ctx context.Context, codes *[]string, times *[]string) ([]m
 		ex_3 = (int64(len((*(times)))) > int64(0))
 	}
 	ex_4 := []F__StatementPart{F__StatementPart{
-		Lead:       " WHERE ",
-		Join:       " AND ",
-		Items:      []F__PartItem{
+		Lead: " WHERE ",
+		Join: " AND ",
+		Items: []F__PartItem{
 			F__PartItem{
 				Skipped: (codes == nil),
 				Sql:     "(conf_lot_notes.code <> ALL(?) AND ?)",
-				Params:  []any{
+				Params: []any{
 					ex_0,
 					ex_1,
 				},
@@ -21685,7 +21685,7 @@ func LotsJoinedButOf(ctx context.Context, codes *[]string, times *[]string) ([]m
 			F__PartItem{
 				Skipped: (times == nil),
 				Sql:     "(conf_lot_notes.at <> ALL(?) AND ?)",
-				Params:  []any{
+				Params: []any{
 					ex_2,
 					ex_3,
 				},

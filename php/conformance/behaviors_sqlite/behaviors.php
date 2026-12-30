@@ -7585,18 +7585,18 @@ namespace {
                 $_bc_v0[] = ($p_r->_skip_post_count ? 1 : 0);
             }
             try {
-                $p_batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 0);
+                $batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 0);
             } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            $p_batches = self::_bc_resultTffg916($p_batches);
+            $batches = self::_bc_resultTffg916($batches);
             try {
                 \LiteDbModel\Runtime\Leaves::writable("ConfUser.createMany:id,name,post_count;id=@,name=@,post_count!@", null);
             } catch (\Exception $_bc_v3) {
                 throw self::opFailed($_bc_v3);
             }
             $_bc_v4 = [];
-            foreach ($p_batches as $batch) {
+            foreach ($batches as $batch) {
                 try {
                     $_bc_v6 = \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_users (", [], "ConfUser.createMany:id,name,post_count;id=@,name=@,post_count!@", "", 0, 0, (object) ["db" => null, "parts" => [(object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => false, "sql" => "id", "params" => []], (object) ["skipped" => false, "sql" => "name", "params" => []], (object) ["skipped" => $batch->a->_skip_post_count, "sql" => "post_count", "params" => []]], "tail" => ") SELECT ", "tailParams" => [], "needed" => false], (object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => false, "sql" => "json_extract(value, '\$.id')", "params" => []], (object) ["skipped" => false, "sql" => "json_extract(value, '\$.name')", "params" => []], (object) ["skipped" => $batch->a->_skip_post_count, "sql" => "json_extract(value, '\$.post_count')", "params" => []]], "tail" => " FROM json_each(?)", "tailParams" => [array_map(static fn($_bc_v5) => (object) ["_skip_post_count" => $_bc_v5->_skip_post_count, "id" => $_bc_v5->id, "name" => $_bc_v5->name, "post_count" => $_bc_v5->post_count], $batch->b)], "needed" => false]], "guard" => null, "cast" => null]);
                 } catch (\Exception $_bc_v7) {
@@ -7632,7 +7632,7 @@ namespace {
             }
             $_bc_v2 = \count($postsKeys);
             if (($_bc_v2 === 0)) {
-                $p_posts = [];
+                $posts = [];
             } else {
                 try {
                     $_bc_v4 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$postsKeys], "", "", 0, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
@@ -7642,10 +7642,10 @@ namespace {
                     }
                     throw self::opFailed($_bc_v5);
                 }
-                $p_posts = $_bc_v4;
+                $posts = $_bc_v4;
             }
             $tagsParentKeys = [];
-            foreach ($p_posts as $p_r) {
+            foreach ($posts as $p_r) {
                 $tagsParentKeys[] = $p_r->id;
             }
             try {
@@ -7672,7 +7672,7 @@ namespace {
                 $_bc_v11[] = $p_p_r->post_id;
             }
             try {
-                $postsWithTags = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_posts, "tags", $tags, $_bc_v11, $tagsKeys);
+                $postsWithTags = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($posts, "tags", $tags, $_bc_v11, $tagsKeys);
             } catch (\Exception $_bc_v12) {
                 throw self::opFailed($_bc_v12);
             }
@@ -7681,11 +7681,11 @@ namespace {
                 $_bc_v13[] = $p_p_p_r->author_id;
             }
             try {
-                $p_usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $postsWithTags, $_bc_v13, $postsKeys);
+                $usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $postsWithTags, $_bc_v13, $postsKeys);
             } catch (\Exception $_bc_v14) {
                 throw self::opFailed($_bc_v14);
             }
-            return $p_usersWithPosts;
+            return $usersWithPosts;
         }
 
         /**
@@ -7713,7 +7713,7 @@ namespace {
             }
             $_bc_v2 = \count($postsKeys);
             if (($_bc_v2 === 0)) {
-                $p_posts = [];
+                $posts = [];
             } else {
                 try {
                     $_bc_v4 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$postsKeys], "", "", 0, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
@@ -7723,19 +7723,19 @@ namespace {
                     }
                     throw self::opFailed($_bc_v5);
                 }
-                $p_posts = $_bc_v4;
+                $posts = $_bc_v4;
             }
             $_bc_v6 = [];
-            foreach ($p_posts as $p_r) {
+            foreach ($posts as $p_r) {
                 $_bc_v6[] = $p_r->author_id;
             }
             try {
-                $p_usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $p_posts, $_bc_v6, $postsKeys);
+                $usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $posts, $_bc_v6, $postsKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
             $_bc_v8 = [];
-            foreach ($p_usersWithPosts as $u) {
+            foreach ($usersWithPosts as $u) {
                 try {
                     $_bc_v9 = \LiteDbModel\Runtime\Leaves::held($u, "posts", $u->id, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
                 } catch (\Exception $_bc_v10) {
@@ -9118,7 +9118,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $p_members = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_members ORDER BY id ASC", [], "ConfMember.find:id,group_id", " WHERE ", 26, 0, null, self::_bc_read_sqlite_ConfMember_fields, self::$_bc_read_sqlite_ConfMember_fn ??= self::_bc_read_sqlite_ConfMember(...));
+                $members = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_members ORDER BY id ASC", [], "ConfMember.find:id,group_id", " WHERE ", 26, 0, null, self::_bc_read_sqlite_ConfMember_fields, self::$_bc_read_sqlite_ConfMember_fn ??= self::_bc_read_sqlite_ConfMember(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -9126,7 +9126,7 @@ namespace {
                 throw self::opFailed($_bc_v0);
             }
             $profileParentKeys = [];
-            foreach ($p_members as $r) {
+            foreach ($members as $r) {
                 $profileParentKeys[] = $r->id;
             }
             try {
@@ -9153,7 +9153,7 @@ namespace {
                 $_bc_v6[] = $p_r->member_id;
             }
             try {
-                $membersWithProfile = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_members, "profile", $profile, $_bc_v6, $profileKeys);
+                $membersWithProfile = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($members, "profile", $profile, $_bc_v6, $profileKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
@@ -9203,7 +9203,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $p_posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts ORDER BY id ASC", [], "ConfPost.find:id,author_id,title,status,created_at", " WHERE ", 24, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
+                $posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts ORDER BY id ASC", [], "ConfPost.find:id,author_id,title,status,created_at", " WHERE ", 24, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -9211,7 +9211,7 @@ namespace {
                 throw self::opFailed($_bc_v0);
             }
             $authorParentKeys = [];
-            foreach ($p_posts as $r) {
+            foreach ($posts as $r) {
                 $authorParentKeys[] = $r->author_id;
             }
             try {
@@ -9238,12 +9238,12 @@ namespace {
                 $_bc_v6[] = $p_r->id;
             }
             try {
-                $p_postsWithAuthor = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_posts, "author", $author, $_bc_v6, $authorKeys);
+                $postsWithAuthor = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($posts, "author", $author, $_bc_v6, $authorKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
             $_bc_v8 = [];
-            foreach ($p_postsWithAuthor as $p) {
+            foreach ($postsWithAuthor as $p) {
                 try {
                     $_bc_v9 = \LiteDbModel\Runtime\Leaves::held($p, "author", $p->author_id, self::_bc_read_sqlite_ConfUser_fields, self::$_bc_read_sqlite_ConfUser_fn ??= self::_bc_read_sqlite_ConfUser(...));
                 } catch (\Exception $_bc_v10) {
@@ -9298,7 +9298,7 @@ namespace {
                 throw self::opFailed($_bc_v1);
             }
             if (($userRow === null)) {
-                $p_posts = [];
+                $posts = [];
             } else {
                 try {
                     $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE author_id = ? ORDER BY id ASC", [$userRow->id], "", "", 0, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
@@ -9308,10 +9308,10 @@ namespace {
                     }
                     throw self::opFailed($_bc_v3);
                 }
-                $p_posts = $_bc_v2;
+                $posts = $_bc_v2;
             }
             $tagsParentKeys = [];
-            foreach ($p_posts as $r) {
+            foreach ($posts as $r) {
                 $tagsParentKeys[] = $r->id;
             }
             try {
@@ -9338,7 +9338,7 @@ namespace {
                 $_bc_v9[] = $p_r->post_id;
             }
             try {
-                $postsWithTags = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_posts, "tags", $tags, $_bc_v9, $tagsKeys);
+                $postsWithTags = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($posts, "tags", $tags, $_bc_v9, $tagsKeys);
             } catch (\Exception $_bc_v10) {
                 throw self::opFailed($_bc_v10);
             }
@@ -9362,7 +9362,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $p_posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE id = ?", [$id], "ConfPost.findById:id,author_id,title,status,created_at", " AND ", 37, 1, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
+                $posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE id = ?", [$id], "ConfPost.findById:id,author_id,title,status,created_at", " AND ", 37, 1, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -9370,7 +9370,7 @@ namespace {
                 throw self::opFailed($_bc_v0);
             }
             try {
-                $postsRow = \LiteDbModel\Runtime\Leaves::first($p_posts);
+                $postsRow = \LiteDbModel\Runtime\Leaves::first($posts);
             } catch (\Exception $_bc_v1) {
                 throw self::opFailed($_bc_v1);
             }
@@ -9394,7 +9394,7 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             if (($authorRow === null)) {
-                $p_notes = [];
+                $notes = [];
             } else {
                 try {
                     $_bc_v5 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_notes WHERE author_id = ? AND (archived = ?) ORDER BY id ASC", [$authorRow->id, 0], "", "", 0, 0, null, self::_bc_read_sqlite_ConfNote_fields, self::$_bc_read_sqlite_ConfNote_fn ??= self::_bc_read_sqlite_ConfNote(...));
@@ -9404,13 +9404,13 @@ namespace {
                     }
                     throw self::opFailed($_bc_v6);
                 }
-                $p_notes = $_bc_v5;
+                $notes = $_bc_v5;
             }
             if (($authorRow === null)) {
                 $authorRowLoaded = null;
             } else {
                 try {
-                    $_bc_v7 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($authorRow, "notes", $p_notes, $authorRow->id);
+                    $_bc_v7 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($authorRow, "notes", $notes, $authorRow->id);
                 } catch (\Exception $_bc_v8) {
                     throw self::opFailed($_bc_v8);
                 }
@@ -9437,7 +9437,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $p_posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts ORDER BY id ASC", [], "ConfPost.find:id,author_id,title,status,created_at", " WHERE ", 24, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
+                $posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts ORDER BY id ASC", [], "ConfPost.find:id,author_id,title,status,created_at", " WHERE ", 24, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -9445,7 +9445,7 @@ namespace {
                 throw self::opFailed($_bc_v0);
             }
             $authorParentKeys = [];
-            foreach ($p_posts as $r) {
+            foreach ($posts as $r) {
                 $authorParentKeys[] = $r->author_id;
             }
             try {
@@ -9472,11 +9472,11 @@ namespace {
                 $_bc_v6[] = $p_r->id;
             }
             try {
-                $p_postsWithAuthor = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_posts, "author", $author, $_bc_v6, $authorKeys);
+                $postsWithAuthor = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($posts, "author", $author, $_bc_v6, $authorKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
-            return $p_postsWithAuthor;
+            return $postsWithAuthor;
         }
 
         /**
@@ -9561,7 +9561,7 @@ namespace {
             }
             $_bc_v7 = \count($notesKeys);
             if (($_bc_v7 === 0)) {
-                $p_notes = [];
+                $notes = [];
             } else {
                 try {
                     $_bc_v9 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_notes WHERE author_id IN (SELECT +value FROM json_each(?)) AND (archived = ?) ORDER BY id ASC", [$notesKeys, 0], "", "", 0, 0, null, self::_bc_read_sqlite_ConfNote_fields, self::$_bc_read_sqlite_ConfNote_fn ??= self::_bc_read_sqlite_ConfNote(...));
@@ -9571,7 +9571,7 @@ namespace {
                     }
                     throw self::opFailed($_bc_v10);
                 }
-                $p_notes = $_bc_v9;
+                $notes = $_bc_v9;
             }
             $latestNoteParentKeys = [];
             foreach ($users as $p_p_r) {
@@ -9606,11 +9606,11 @@ namespace {
                 throw self::opFailed($_bc_v17);
             }
             $_bc_v18 = [];
-            foreach ($p_notes as $p_p_p_p_r) {
+            foreach ($notes as $p_p_p_p_r) {
                 $_bc_v18[] = $p_p_p_p_r->author_id;
             }
             try {
-                $usersWithNotes = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($usersWithLivePosts, "notes", $p_notes, $_bc_v18, $notesKeys);
+                $usersWithNotes = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($usersWithLivePosts, "notes", $notes, $_bc_v18, $notesKeys);
             } catch (\Exception $_bc_v19) {
                 throw self::opFailed($_bc_v19);
             }
@@ -9633,7 +9633,7 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $p_members = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_members WHERE group_id = ? ORDER BY id ASC", [$groupId], "ConfMember.find:id,group_id", " AND ", 45, 1, null, self::_bc_read_sqlite_ConfMember_fields, self::$_bc_read_sqlite_ConfMember_fn ??= self::_bc_read_sqlite_ConfMember(...));
+                $members = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_members WHERE group_id = ? ORDER BY id ASC", [$groupId], "ConfMember.find:id,group_id", " AND ", 45, 1, null, self::_bc_read_sqlite_ConfMember_fields, self::$_bc_read_sqlite_ConfMember_fn ??= self::_bc_read_sqlite_ConfMember(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -9641,7 +9641,7 @@ namespace {
                 throw self::opFailed($_bc_v0);
             }
             $itemsParentKeys = [];
-            foreach ($p_members as $r) {
+            foreach ($members as $r) {
                 $itemsParentKeys[] = (($r->group_id === null) ? null : new \BehaviorContractsNative\Conformance\_Pair($r->group_id, $r->id));
             }
             try {
@@ -9673,7 +9673,7 @@ namespace {
                 $_bc_v8[] = (($p_r->member_id === null) ? null : (($p_r->group_id === null) ? null : new \BehaviorContractsNative\Conformance\_Pair($p_r->group_id, $p_r->member_id)));
             }
             try {
-                $membersWithItems = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_members, "items", $items, $_bc_v8, $itemsKeys);
+                $membersWithItems = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($members, "items", $items, $_bc_v8, $itemsKeys);
             } catch (\Exception $_bc_v10) {
                 throw self::opFailed($_bc_v10);
             }
@@ -9740,11 +9740,11 @@ namespace {
                 $_bc_v6[] = $p_r->author_id;
             }
             try {
-                $p_usersWithCappedPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "cappedPosts", $cappedPosts, $_bc_v6, $cappedPostsKeys);
+                $usersWithCappedPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "cappedPosts", $cappedPosts, $_bc_v6, $cappedPostsKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
-            return $p_usersWithCappedPosts;
+            return $usersWithCappedPosts;
         }
 
         /**
@@ -9789,11 +9789,11 @@ namespace {
                 $_bc_v6[] = $p_r->author_id;
             }
             try {
-                $p_usersWithUncappedPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "uncappedPosts", $uncappedPosts, $_bc_v6, $uncappedPostsKeys);
+                $usersWithUncappedPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "uncappedPosts", $uncappedPosts, $_bc_v6, $uncappedPostsKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
-            return $p_usersWithUncappedPosts;
+            return $usersWithUncappedPosts;
         }
 
         /**
@@ -9838,11 +9838,11 @@ namespace {
                 $_bc_v6[] = $p_r->author_id;
             }
             try {
-                $p_usersWithTopPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "topPosts", $topPosts, $_bc_v6, $topPostsKeys);
+                $usersWithTopPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "topPosts", $topPosts, $_bc_v6, $topPostsKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
-            return $p_usersWithTopPosts;
+            return $usersWithTopPosts;
         }
 
         /**
@@ -10031,12 +10031,12 @@ namespace {
                 $_bc_v28[] = $p_p_p_p_p_p_r->at;
             }
             try {
-                $p_slotsWithBookings = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($slots, "bookings", $bookings, $_bc_v28, $bookingsKeys);
+                $slotsWithBookings = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($slots, "bookings", $bookings, $_bc_v28, $bookingsKeys);
             } catch (\Exception $_bc_v29) {
                 throw self::opFailed($_bc_v29);
             }
             try {
-                $slotsWithRoomBookings = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_slotsWithBookings, "roomBookings", $roomBookingsRows, $roomBookingsRowKeys, $roomBookingsKeys);
+                $slotsWithRoomBookings = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($slotsWithBookings, "roomBookings", $roomBookingsRows, $roomBookingsRowKeys, $roomBookingsKeys);
             } catch (\Exception $_bc_v30) {
                 throw self::opFailed($_bc_v30);
             }
@@ -11073,11 +11073,11 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\StampsWrittenAtConfStamp>
          */
-        public static function stampsWrittenAt(int $p_first, string $at, int $second, string $later): array
+        public static function stampsWrittenAt(int $first, string $at, int $second, string $later): array
         {
             \assert(self::sameShapes());
             try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_stamps (at, id) VALUES (?, ?)", [$at, $p_first], "ConfStamp.create:id,at;at=0,id=1", "", 0, 0, null);
+                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_stamps (at, id) VALUES (?, ?)", [$at, $first], "ConfStamp.create:id,at;at=0,id=1", "", 0, 0, null);
             } catch (\Exception $_bc_v0) {
                 throw self::opFailed($_bc_v0);
             }
@@ -11100,11 +11100,11 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\StampsWrittenAfterConfStamp>
          */
-        public static function stampsWrittenAfter(int $p_first, string $at, int $second, string $later): array
+        public static function stampsWrittenAfter(int $first, string $at, int $second, string $later): array
         {
             \assert(self::sameShapes());
             try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_stamps (at, id) VALUES (?, ?)", [$at, $p_first], "ConfStamp.create:id,at;at=0,id=1", "", 0, 0, null);
+                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_stamps (at, id) VALUES (?, ?)", [$at, $first], "ConfStamp.create:id,at;at=0,id=1", "", 0, 0, null);
             } catch (\Exception $_bc_v0) {
                 throw self::opFailed($_bc_v0);
             }
@@ -11752,10 +11752,10 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\FirstTwoKeyedConfFirstTwo>
          */
-        public static function firstTwoKeyed(int $p_first, int $second, string $title): array
+        public static function firstTwoKeyed(int $first, int $second, string $title): array
         {
             \assert(self::sameShapes());
-            $keys = [new \BehaviorContractsNative\Conformance\_Pair($p_first, $title), new \BehaviorContractsNative\Conformance\_Pair($second, $title)];
+            $keys = [new \BehaviorContractsNative\Conformance\_Pair($first, $title), new \BehaviorContractsNative\Conformance\_Pair($second, $title)];
             try {
                 $_bc_v0 = \LiteDbModel\Runtime\Leaves::tuples($keys);
             } catch (\Exception $_bc_v1) {
@@ -11775,10 +11775,10 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\ReportKeyedConfAuthorReport>
          */
-        public static function reportKeyed(string $since, string $until, int $p_first, int $second, string $author): array
+        public static function reportKeyed(string $since, string $until, int $first, int $second, string $author): array
         {
             \assert(self::sameShapes());
-            $keys = [new \BehaviorContractsNative\Conformance\_Pair($p_first, $author), new \BehaviorContractsNative\Conformance\_Pair($second, $author)];
+            $keys = [new \BehaviorContractsNative\Conformance\_Pair($first, $author), new \BehaviorContractsNative\Conformance\_Pair($second, $author)];
             try {
                 $_bc_v0 = \LiteDbModel\Runtime\Leaves::tuples($keys);
             } catch (\Exception $_bc_v1) {
@@ -11795,10 +11795,10 @@ namespace {
             return $rows;
         }
 
-        public static function countReported(string $since, string $until, int $p_posts): int
+        public static function countReported(string $since, string $until, int $posts): int
         {
             try {
-                $_bc_v0 = \LiteDbModel\Runtime\Leaves::query("WITH author_report AS (\n      SELECT u.id AS author_id, u.name AS author, COUNT(*) AS posts, COUNT(DISTINCT p.status) AS statuses, SUM(c.posts) AS total, MIN(p.created_at) AS first_at\n      FROM conf_users u\n      INNER JOIN conf_posts p ON p.author_id = u.id\n      INNER JOIN conf_post_counts c ON c.author_id = u.id\n      WHERE p.created_at >= ? AND p.created_at < ?\n      GROUP BY u.id, u.name\n    ) SELECT COUNT(*) as count FROM author_report WHERE posts = ?", [$since, $until, $p_posts], "ConfAuthorReport.count:author_id,author,posts,statuses,total,first_at", " AND ", 462, 3, null, self::_bc_read_Count_fields, self::$_bc_read_Count_fn ??= self::_bc_read_Count(...));
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::query("WITH author_report AS (\n      SELECT u.id AS author_id, u.name AS author, COUNT(*) AS posts, COUNT(DISTINCT p.status) AS statuses, SUM(c.posts) AS total, MIN(p.created_at) AS first_at\n      FROM conf_users u\n      INNER JOIN conf_posts p ON p.author_id = u.id\n      INNER JOIN conf_post_counts c ON c.author_id = u.id\n      WHERE p.created_at >= ? AND p.created_at < ?\n      GROUP BY u.id, u.name\n    ) SELECT COUNT(*) as count FROM author_report WHERE posts = ?", [$since, $until, $posts], "ConfAuthorReport.count:author_id,author,posts,statuses,total,first_at", " AND ", 462, 3, null, self::_bc_read_Count_fields, self::$_bc_read_Count_fn ??= self::_bc_read_Count(...));
             } catch (\Exception $_bc_v1) {
                 if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v1;
@@ -11911,11 +11911,11 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\ConfPostCount>
          */
-        public static function postCountsOfView(int $p_posts): array
+        public static function postCountsOfView(int $posts): array
         {
             \assert(self::sameShapes());
             try {
-                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_post_counts WHERE posts = ? ORDER BY author_id ASC", [$p_posts], "ConfPostCount.find:author_id,posts", " AND ", 46, 1, null, self::_bc_read_sqlite_ConfPostCount_fields, self::$_bc_read_sqlite_ConfPostCount_fn ??= self::_bc_read_sqlite_ConfPostCount(...));
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM conf_post_counts WHERE posts = ? ORDER BY author_id ASC", [$posts], "ConfPostCount.find:author_id,posts", " AND ", 46, 1, null, self::_bc_read_sqlite_ConfPostCount_fields, self::$_bc_read_sqlite_ConfPostCount_fn ??= self::_bc_read_sqlite_ConfPostCount(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -11963,11 +11963,11 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\PartsBetweenConfPart>
          */
-        public static function partsBetween(int $p_first, int $end): array
+        public static function partsBetween(int $first, int $end): array
         {
             \assert(self::sameShapes());
             try {
-                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT id FROM conf_parts WHERE id >= ? AND id < ? ORDER BY gone ASC NULLS LAST, seen ASC NULLS FIRST, id ASC", [$p_first, $end], "ConfPart.find:id,width,height,depth,name,kind,gone,seen,active,archived", " AND ", 50, 2, null, self::_bc_read_sqlite_PartsBetweenConfPart_fields, self::$_bc_read_sqlite_PartsBetweenConfPart_fn ??= self::_bc_read_sqlite_PartsBetweenConfPart(...));
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT id FROM conf_parts WHERE id >= ? AND id < ? ORDER BY gone ASC NULLS LAST, seen ASC NULLS FIRST, id ASC", [$first, $end], "ConfPart.find:id,width,height,depth,name,kind,gone,seen,active,archived", " AND ", 50, 2, null, self::_bc_read_sqlite_PartsBetweenConfPart_fields, self::$_bc_read_sqlite_PartsBetweenConfPart_fn ??= self::_bc_read_sqlite_PartsBetweenConfPart(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -12337,13 +12337,13 @@ namespace {
                 $_bc_v0[] = 0;
             }
             try {
-                $p_batches = \LiteDbModel\Runtime\Leaves::batches($rows, $_bc_v0, 2);
+                $batches = \LiteDbModel\Runtime\Leaves::batches($rows, $_bc_v0, 2);
             } catch (\Exception $_bc_v1) {
                 throw self::opFailed($_bc_v1);
             }
-            $p_batches = self::_bc_resultTytylzu($p_batches);
+            $batches = self::_bc_resultTytylzu($batches);
             $_bc_v2 = [];
-            foreach ($p_batches as $batch) {
+            foreach ($batches as $batch) {
                 try {
                     $_bc_v4 = \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE conf_tags SET label = v.label FROM (SELECT json_extract(value, '\$.id') AS id, json_extract(value, '\$.label') AS label FROM json_each(?)) AS v WHERE conf_tags.id = v.id", [array_map(static fn($_bc_v3) => (object) ["id" => $_bc_v3->id, "label" => $_bc_v3->label], $batch->b)], "ConfTag.updateMany:id,post_id,label;id!@,label=@", " AND ", 174, 1, null);
                 } catch (\Exception $_bc_v5) {
@@ -12412,12 +12412,12 @@ namespace {
                 $_bc_v1[] = 0;
             }
             try {
-                $p_batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v1, 2);
+                $batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v1, 2);
             } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            $p_batches = self::_bc_resultT1xwqnlm($p_batches);
-            $_bc_v4 = \count($p_batches);
+            $batches = self::_bc_resultT1xwqnlm($batches);
+            $_bc_v4 = \count($batches);
             if ((!($_bc_v4 === 0))) {
                 try {
                     \LiteDbModel\Runtime\Leaves::writable("ConfTag.updateMany:id,post_id,label;id!@,label!@", null);
@@ -12426,7 +12426,7 @@ namespace {
                 }
             }
             $_bc_v5 = [];
-            foreach ($p_batches as $batch) {
+            foreach ($batches as $batch) {
                 $_bc_v6 = [];
                 foreach ($batch->b as $p_p_r) {
                     $_bc_v6[] = $p_p_r->_sent;
@@ -12466,13 +12466,13 @@ namespace {
                 $_bc_v0[] = ($p_r->_skip_display_name ? 1 : 0);
             }
             try {
-                $p_batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 2);
+                $batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 2);
             } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            $p_batches = self::_bc_resultTr0r0d6($p_batches);
+            $batches = self::_bc_resultTr0r0d6($batches);
             $_bc_v3 = [];
-            foreach ($p_batches as $batch) {
+            foreach ($batches as $batch) {
                 try {
                     $_bc_v5 = \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_accounts (", [], "ConfAccount.createMany:account_id,mail_addr,display_name,constructor;account_id=@,mail_addr=@,display_name!@", "", 0, 0, (object) ["db" => null, "parts" => [(object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => false, "sql" => "account_id", "params" => []], (object) ["skipped" => $batch->a->_skip_display_name, "sql" => "display_name", "params" => []], (object) ["skipped" => false, "sql" => "mail_addr", "params" => []]], "tail" => ") SELECT ", "tailParams" => [], "needed" => false], (object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => false, "sql" => "json_extract(value, '\$.account_id')", "params" => []], (object) ["skipped" => $batch->a->_skip_display_name, "sql" => "json_extract(value, '\$.display_name')", "params" => []], (object) ["skipped" => false, "sql" => "json_extract(value, '\$.mail_addr')", "params" => []]], "tail" => " FROM json_each(?)", "tailParams" => [array_map(static fn($_bc_v4) => (object) ["_skip_display_name" => $_bc_v4->_skip_display_name, "account_id" => $_bc_v4->account_id, "display_name" => $_bc_v4->display_name, "mail_addr" => $_bc_v4->mail_addr], $batch->b)], "needed" => false], (object) ["lead" => " WHERE true ON CONFLICT (account_id) DO UPDATE SET ", "join" => ", ", "items" => [(object) ["skipped" => false, "sql" => "account_id = excluded.account_id", "params" => []], (object) ["skipped" => $batch->a->_skip_display_name, "sql" => "display_name = excluded.display_name", "params" => []], (object) ["skipped" => false, "sql" => "mail_addr = excluded.mail_addr", "params" => []]], "tail" => "", "tailParams" => [], "needed" => false]], "guard" => null, "cast" => null]);
                 } catch (\Exception $_bc_v6) {
@@ -12521,14 +12521,14 @@ namespace {
                 throw self::opFailed($_bc_v8);
             }
             try {
-                $p_posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT id, title FROM conf_posts WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$gone], "ConfPost.find:id,author_id,title,status,created_at", " AND ", 78, 1, null, self::_bc_read_sqlite_CreateTagsAndRemoveConfPost_fields, self::$_bc_read_sqlite_CreateTagsAndRemoveConfPost_fn ??= self::_bc_read_sqlite_CreateTagsAndRemoveConfPost(...));
+                $posts = \LiteDbModel\Runtime\Leaves::queryRows("SELECT id, title FROM conf_posts WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$gone], "ConfPost.find:id,author_id,title,status,created_at", " AND ", 78, 1, null, self::_bc_read_sqlite_CreateTagsAndRemoveConfPost_fields, self::$_bc_read_sqlite_CreateTagsAndRemoveConfPost_fn ??= self::_bc_read_sqlite_CreateTagsAndRemoveConfPost(...));
             } catch (\Exception $_bc_v10) {
                 if ($_bc_v10 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v10;
                 }
                 throw self::opFailed($_bc_v10);
             }
-            return new \BehaviorContractsNative\Conformance\CreateTagsAndRemoveResult($p_posts, $tags);
+            return new \BehaviorContractsNative\Conformance\CreateTagsAndRemoveResult($posts, $tags);
         }
 
         public static function writtenTags(int $id, string $label, int $gone, int $absent): \BehaviorContractsNative\Conformance\WrittenTagsResult
@@ -13092,11 +13092,11 @@ namespace {
                 $_bc_v6[] = $p_r->author_id;
             }
             try {
-                $p_usersWithLimitedPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "limitedPosts", $limitedPosts, $_bc_v6, $limitedPostsKeys);
+                $usersWithLimitedPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "limitedPosts", $limitedPosts, $_bc_v6, $limitedPostsKeys);
             } catch (\Exception $_bc_v7) {
                 throw self::opFailed($_bc_v7);
             }
-            return $p_usersWithLimitedPosts;
+            return $usersWithLimitedPosts;
         }
 
         /**
@@ -13312,18 +13312,18 @@ namespace {
                 $_bc_v0[] = $_bc_v3;
             }
             try {
-                $p_batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 0);
+                $batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 0);
             } catch (\Exception $_bc_v4) {
                 throw self::opFailed($_bc_v4);
             }
-            $p_batches = self::_bc_resultT1auojmi($p_batches);
+            $batches = self::_bc_resultT1auojmi($batches);
             try {
                 \LiteDbModel\Runtime\Leaves::writable("ConfSetting.createMany:id,label,note,amount;id=@,label!@,amount!@", null);
             } catch (\Exception $_bc_v5) {
                 throw self::opFailed($_bc_v5);
             }
             $_bc_v6 = [];
-            foreach ($p_batches as $batch) {
+            foreach ($batches as $batch) {
                 try {
                     $_bc_v8 = \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_settings (", [], "ConfSetting.createMany:id,label,note,amount;id=@,label!@,amount!@", "", 0, 0, (object) ["db" => null, "parts" => [(object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => $batch->a->_skip_amount, "sql" => "amount", "params" => []], (object) ["skipped" => false, "sql" => "id", "params" => []], (object) ["skipped" => $batch->a->_skip_label, "sql" => "label", "params" => []]], "tail" => ") SELECT ", "tailParams" => [], "needed" => false], (object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => $batch->a->_skip_amount, "sql" => "json_extract(value, '\$.amount')", "params" => []], (object) ["skipped" => false, "sql" => "json_extract(value, '\$.id')", "params" => []], (object) ["skipped" => $batch->a->_skip_label, "sql" => "json_extract(value, '\$.label')", "params" => []]], "tail" => " FROM json_each(?)", "tailParams" => [array_map(static fn($_bc_v7) => (object) ["_skip_amount" => $_bc_v7->_skip_amount, "_skip_label" => $_bc_v7->_skip_label, "amount" => $_bc_v7->amount, "id" => $_bc_v7->id, "label" => $_bc_v7->label], $batch->b)], "needed" => false]], "guard" => null, "cast" => null]);
                 } catch (\Exception $_bc_v9) {
@@ -13349,18 +13349,18 @@ namespace {
                 $_bc_v0[] = $_bc_v3;
             }
             try {
-                $p_batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 0);
+                $batches = \LiteDbModel\Runtime\Leaves::batches($records, $_bc_v0, 0);
             } catch (\Exception $_bc_v4) {
                 throw self::opFailed($_bc_v4);
             }
-            $p_batches = self::_bc_resultT1bc8lty($p_batches);
+            $batches = self::_bc_resultT1bc8lty($batches);
             try {
                 \LiteDbModel\Runtime\Leaves::writable("ConfSetting.createMany:id,label,note,amount;id=@,note=@,label!@,amount!@", null);
             } catch (\Exception $_bc_v5) {
                 throw self::opFailed($_bc_v5);
             }
             $_bc_v6 = [];
-            foreach ($p_batches as $batch) {
+            foreach ($batches as $batch) {
                 try {
                     $_bc_v8 = \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO conf_settings (", [], "ConfSetting.createMany:id,label,note,amount;id=@,note=@,label!@,amount!@", "", 0, 0, (object) ["db" => null, "parts" => [(object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => $batch->a->_skip_amount, "sql" => "amount", "params" => []], (object) ["skipped" => false, "sql" => "id", "params" => []], (object) ["skipped" => $batch->a->_skip_label, "sql" => "label", "params" => []], (object) ["skipped" => false, "sql" => "note", "params" => []]], "tail" => ") SELECT ", "tailParams" => [], "needed" => false], (object) ["lead" => "", "join" => ", ", "items" => [(object) ["skipped" => $batch->a->_skip_amount, "sql" => "json_extract(value, '\$.amount')", "params" => []], (object) ["skipped" => false, "sql" => "json_extract(value, '\$.id')", "params" => []], (object) ["skipped" => $batch->a->_skip_label, "sql" => "json_extract(value, '\$.label')", "params" => []], (object) ["skipped" => false, "sql" => "json_extract(value, '\$.note')", "params" => []]], "tail" => " FROM json_each(?)", "tailParams" => [array_map(static fn($_bc_v7) => (object) ["_skip_amount" => $_bc_v7->_skip_amount, "_skip_label" => $_bc_v7->_skip_label, "amount" => $_bc_v7->amount, "id" => $_bc_v7->id, "label" => $_bc_v7->label, "note" => $_bc_v7->note], $batch->b)], "needed" => false]], "guard" => null, "cast" => null]);
                 } catch (\Exception $_bc_v9) {
@@ -14349,7 +14349,7 @@ namespace {
             }
             $_bc_v3 = \count($postsKeys);
             if (($_bc_v3 === 0)) {
-                $p_posts = [];
+                $posts = [];
             } else {
                 try {
                     $_bc_v5 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$postsKeys], "", "", 0, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
@@ -14359,7 +14359,7 @@ namespace {
                     }
                     throw self::opFailed($_bc_v6);
                 }
-                $p_posts = $_bc_v5;
+                $posts = $_bc_v5;
             }
             $livePostsParentKeys = [];
             foreach ($rows as $p_r) {
@@ -14408,11 +14408,11 @@ namespace {
                 $topPosts = $_bc_v15;
             }
             $_bc_v17 = [];
-            foreach ($p_posts as $p_p_p_r) {
+            foreach ($posts as $p_p_p_r) {
                 $_bc_v17[] = $p_p_p_r->author_id;
             }
             try {
-                $rowsWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($rows, "posts", $p_posts, $_bc_v17, $postsKeys);
+                $rowsWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($rows, "posts", $posts, $_bc_v17, $postsKeys);
             } catch (\Exception $_bc_v18) {
                 throw self::opFailed($_bc_v18);
             }
@@ -14643,7 +14643,7 @@ namespace {
             }
             $_bc_v3 = \count($postsKeys);
             if (($_bc_v3 === 0)) {
-                $p_posts = [];
+                $posts = [];
             } else {
                 try {
                     $_bc_v5 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$postsKeys], "", "", 0, 0, null, self::_bc_read_sqlite_ConfPost_fields, self::$_bc_read_sqlite_ConfPost_fn ??= self::_bc_read_sqlite_ConfPost(...));
@@ -14653,18 +14653,18 @@ namespace {
                     }
                     throw self::opFailed($_bc_v6);
                 }
-                $p_posts = $_bc_v5;
+                $posts = $_bc_v5;
             }
             $_bc_v7 = [];
-            foreach ($p_posts as $p_r) {
+            foreach ($posts as $p_r) {
                 $_bc_v7[] = $p_r->author_id;
             }
             try {
-                $p_usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $p_posts, $_bc_v7, $postsKeys);
+                $usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $posts, $_bc_v7, $postsKeys);
             } catch (\Exception $_bc_v8) {
                 throw self::opFailed($_bc_v8);
             }
-            return $p_usersWithPosts;
+            return $usersWithPosts;
         }
 
         /**
@@ -15044,11 +15044,11 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\PostsByTuplesConfPost>
          */
-        public static function postsByTuples(int $p_first, int $end): array
+        public static function postsByTuples(int $first, int $end): array
         {
             \assert(self::sameShapes());
             try {
-                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", [$p_first, $end], "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50, 2, null, self::_bc_read_sqlite_PostsByTuplesConfPost_fields, self::$_bc_read_sqlite_PostsByTuplesConfPost_fn ??= self::_bc_read_sqlite_PostsByTuplesConfPost(...));
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", [$first, $end], "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50, 2, null, self::_bc_read_sqlite_PostsByTuplesConfPost_fields, self::$_bc_read_sqlite_PostsByTuplesConfPost_fn ??= self::_bc_read_sqlite_PostsByTuplesConfPost(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -15061,11 +15061,11 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\PostsByMixedBoundsConfPost>
          */
-        public static function postsByMixedBounds(int $p_first, int $end): array
+        public static function postsByMixedBounds(int $first, int $end): array
         {
             \assert(self::sameShapes());
             try {
-                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", [$p_first, $end], "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50, 2, null, self::_bc_read_sqlite_PostsByMixedBoundsConfPost_fields, self::$_bc_read_sqlite_PostsByMixedBoundsConfPost_fn ??= self::_bc_read_sqlite_PostsByMixedBoundsConfPost(...));
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT id FROM conf_posts WHERE id >= ? AND id < ? ORDER BY id ASC", [$first, $end], "ConfPost.find:id,author_id,title,status,created_at", " AND ", 50, 2, null, self::_bc_read_sqlite_PostsByMixedBoundsConfPost_fields, self::$_bc_read_sqlite_PostsByMixedBoundsConfPost_fn ??= self::_bc_read_sqlite_PostsByMixedBoundsConfPost(...));
             } catch (\Exception $_bc_v0) {
                 if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v0;
@@ -15075,10 +15075,10 @@ namespace {
             return $rows;
         }
 
-        public static function countByMixedBounds(int $p_first, int $end): int
+        public static function countByMixedBounds(int $first, int $end): int
         {
             try {
-                $_bc_v0 = \LiteDbModel\Runtime\Leaves::query("SELECT COUNT(*) as count FROM conf_posts WHERE id >= ? AND id < ?", [$p_first, $end], "ConfPost.count:id,author_id,title,status,created_at", " AND ", 65, 2, null, self::_bc_read_Count_fields, self::$_bc_read_Count_fn ??= self::_bc_read_Count(...));
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::query("SELECT COUNT(*) as count FROM conf_posts WHERE id >= ? AND id < ?", [$first, $end], "ConfPost.count:id,author_id,title,status,created_at", " AND ", 65, 2, null, self::_bc_read_Count_fields, self::$_bc_read_Count_fn ??= self::_bc_read_Count(...));
             } catch (\Exception $_bc_v1) {
                 if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v1;
@@ -15093,20 +15093,20 @@ namespace {
             return $count->count;
         }
 
-        public static function updateByMixedBounds(int $p_first, int $end, string $title)
+        public static function updateByMixedBounds(int $first, int $end, string $title)
         {
             try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE conf_posts SET title = ? WHERE id >= ? AND id < ?", [$title, $p_first, $end], "ConfPost.update:id,author_id,title,status,created_at;title=0", " AND ", 56, 3, null);
+                \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE conf_posts SET title = ? WHERE id >= ? AND id < ?", [$title, $first, $end], "ConfPost.update:id,author_id,title,status,created_at;title=0", " AND ", 56, 3, null);
             } catch (\Exception $_bc_v0) {
                 throw self::opFailed($_bc_v0);
             }
             return null;
         }
 
-        public static function deleteByMixedBounds(int $p_first, int $end)
+        public static function deleteByMixedBounds(int $first, int $end)
         {
             try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("DELETE FROM conf_posts WHERE id >= ? AND id < ?", [$p_first, $end], "ConfPost.delete:id,author_id,title,status,created_at", " AND ", 47, 2, null);
+                \LiteDbModel\Runtime\Leaves::writeSQL("DELETE FROM conf_posts WHERE id >= ? AND id < ?", [$first, $end], "ConfPost.delete:id,author_id,title,status,created_at", " AND ", 47, 2, null);
             } catch (\Exception $_bc_v0) {
                 throw self::opFailed($_bc_v0);
             }
@@ -15688,7 +15688,7 @@ namespace {
                 $_bc_v18[] = $p_p_p_r->rate_k;
             }
             try {
-                $p_ratesWithUses = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($rates, "uses", $uses, $_bc_v18, $usesKeys);
+                $ratesWithUses = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($rates, "uses", $uses, $_bc_v18, $usesKeys);
             } catch (\Exception $_bc_v19) {
                 throw self::opFailed($_bc_v19);
             }
@@ -15697,7 +15697,7 @@ namespace {
                 $_bc_v20[] = (($p_p_p_p_r->rate_k === null) ? null : (($p_p_p_p_r->g === null) ? null : new \BehaviorContractsNative\Conformance\_Pair($p_p_p_p_r->g, $p_p_p_p_r->rate_k)));
             }
             try {
-                $ratesWithGroupUses = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($p_ratesWithUses, "groupUses", $groupUses, $_bc_v20, $groupUsesKeys);
+                $ratesWithGroupUses = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($ratesWithUses, "groupUses", $groupUses, $_bc_v20, $groupUsesKeys);
             } catch (\Exception $_bc_v22) {
                 throw self::opFailed($_bc_v22);
             }
@@ -16238,10 +16238,10 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\ConfLot>
          */
-        public static function lotsKeyedByCode(int $p_first, int $second, string $code): array
+        public static function lotsKeyedByCode(int $first, int $second, string $code): array
         {
             \assert(self::sameShapes());
-            $keys = [new \BehaviorContractsNative\Conformance\_Pair($p_first, $code), new \BehaviorContractsNative\Conformance\_Pair($second, $code)];
+            $keys = [new \BehaviorContractsNative\Conformance\_Pair($first, $code), new \BehaviorContractsNative\Conformance\_Pair($second, $code)];
             try {
                 $_bc_v0 = \LiteDbModel\Runtime\Leaves::tuples($keys);
             } catch (\Exception $_bc_v1) {
@@ -16261,10 +16261,10 @@ namespace {
         /**
          * @return list<\Conformance\sqlite\ConfLot>
          */
-        public static function lotsKeyedByDay(int $p_first, int $second, string $day): array
+        public static function lotsKeyedByDay(int $first, int $second, string $day): array
         {
             \assert(self::sameShapes());
-            $keys = [new \BehaviorContractsNative\Conformance\_Pair($p_first, $day), new \BehaviorContractsNative\Conformance\_Pair($second, $day)];
+            $keys = [new \BehaviorContractsNative\Conformance\_Pair($first, $day), new \BehaviorContractsNative\Conformance\_Pair($second, $day)];
             try {
                 $_bc_v0 = \LiteDbModel\Runtime\Leaves::tuples($keys);
             } catch (\Exception $_bc_v1) {
