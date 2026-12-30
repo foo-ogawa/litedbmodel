@@ -818,7 +818,7 @@ export class DBSubquery extends DBToken {
   /**
    * Compile to SQL with parameter binding
    */
-  compile(params: unknown[], _key?: string): string {
+  compile(params: unknown[], _key?: string, formatter?: SqlCastFormatter): string {
     const whereParts: string[] = [];
 
     for (const cond of this.conditions) {
@@ -828,7 +828,7 @@ export class DBSubquery extends DBToken {
         whereParts.push(`${colRef} = ${cond.value.compile(params)}`);
       } else if (cond.value instanceof DBToken) {
         // Other DBToken types
-        whereParts.push(cond.value.compile(params, colRef));
+        whereParts.push(cond.value.compile(params, colRef, formatter));
       } else if (cond.value === null) {
         whereParts.push(`${colRef} IS NULL`);
       } else if (Array.isArray(cond.value)) {
@@ -836,7 +836,7 @@ export class DBSubquery extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => listItem(v, params));
+          const placeholders = cond.value.map(v => listItem(v, params, '?', formatter));
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
@@ -897,7 +897,7 @@ export class DBExists extends DBToken {
   /**
    * Compile to SQL with parameter binding
    */
-  compile(params: unknown[], _key?: string): string {
+  compile(params: unknown[], _key?: string, formatter?: SqlCastFormatter): string {
     const whereParts: string[] = [];
 
     for (const cond of this.conditions) {
@@ -907,7 +907,7 @@ export class DBExists extends DBToken {
         whereParts.push(`${colRef} = ${cond.value.compile(params)}`);
       } else if (cond.value instanceof DBToken) {
         // Other DBToken types
-        whereParts.push(cond.value.compile(params, colRef));
+        whereParts.push(cond.value.compile(params, colRef, formatter));
       } else if (cond.value === null) {
         whereParts.push(`${colRef} IS NULL`);
       } else if (Array.isArray(cond.value)) {
@@ -915,7 +915,7 @@ export class DBExists extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => listItem(v, params));
+          const placeholders = cond.value.map(v => listItem(v, params, '?', formatter));
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {

@@ -14,7 +14,7 @@ import type {
   SqlBuildResult,
 } from './types';
 import { selectOfPkeys } from './types';
-import { castToJson } from './SqliteHelper';
+import { castToJson, formatSqlCast } from './SqliteHelper';
 import { DBToken } from '../DBValues';
 
 // ============================================
@@ -122,7 +122,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
       for (const col of columns) {
         const val = record[col];
         if (val instanceof DBToken) {
-          rowValues.push(val.compile(params));
+          rowValues.push(val.compile(params, undefined, formatSqlCast));
         } else {
           params.push(val);
           rowValues.push('?');
@@ -197,7 +197,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
         } else {
           const val = record[col];
           if (val instanceof DBToken) {
-            whenClauses.push(`WHEN ${keyCondition} THEN ${val.compile(params)}`);
+            whenClauses.push(`WHEN ${keyCondition} THEN ${val.compile(params, undefined, formatSqlCast)}`);
           } else {
             params.push(val);
             whenClauses.push(`WHEN ${keyCondition} THEN ?`);

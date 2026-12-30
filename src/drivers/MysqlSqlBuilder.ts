@@ -15,7 +15,7 @@ import type {
   SqlBuildResult,
 } from './types';
 import { selectOfPkeys } from './types';
-import { asTimes, castToJson, exactKey, exactKeys, exactList, exactTuples, isExactList } from './MysqlHelper';
+import { asTimes, castToJson, exactKey, exactKeys, exactList, exactTuples, formatSqlCast, isExactList } from './MysqlHelper';
 import { DBToken, DBTupleIn, listAsValue } from '../DBValues';
 
 // ============================================
@@ -125,7 +125,7 @@ function oneValue(column: string, value: unknown): unknown {
 
 /** The text that stands for `value`, which is bound: an SQL value, such as a DECIMAL text, writes its own. */
 function placeholder(value: unknown, params: unknown[]): string {
-  if (value instanceof DBToken) return value.compile(params);
+  if (value instanceof DBToken) return value.compile(params, undefined, formatSqlCast);
   params.push(value);
   return '?';
 }
@@ -177,7 +177,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
       for (const col of columns) {
         const val = record[col];
         if (val instanceof DBToken) {
-          rowValues.push(val.compile(params));
+          rowValues.push(val.compile(params, undefined, formatSqlCast));
         } else {
           params.push(records.length > 1 ? oneValue(col, val) : val);
           rowValues.push('?');
@@ -252,7 +252,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
       for (const col of allColumns) {
         const val = record[col];
         if (val instanceof DBToken) {
-          rowValues.push(val.compile(params));
+          rowValues.push(val.compile(params, undefined, formatSqlCast));
         } else {
           const value = oneValue(col, val);
           params.push(asText.has(col) && isWrittenWithExponent(value) ? String(value) : value);

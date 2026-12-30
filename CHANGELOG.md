@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.34
+
+- Fixed: on MySQL, `update` and `delete` with `returning: true` failed with a syntax error where a condition is on a column declared with `@column.uuid()`, `@column.bigint()` or another type that is written with a cast on PostgreSQL, the primary key among them. The statement that reads the keys of the rows before the write had the cast of PostgreSQL (`?::uuid`).
+- Fixed: on MySQL and SQLite, a condition of `inSubquery`, `notInSubquery`, `exists` or `notExists` on such a column, or with `dbUuid()` or `dbCast()`, failed with a syntax error for the same reason.
+- Fixed: on MySQL and SQLite, `create`, `createMany` and `updateMany` failed with a syntax error for a value given as `dbUuid()` or `dbCast()`.
+- The statements on PostgreSQL are as they were.
+
 ## 1.2.33
 
 - **Declare a key that can be past 9007199254740991 (2^53 - 1) with `@column.bigint()`, on every database.** `@column.number()`, and `@column()` on a property of the type `number` in an application that is compiled with `emitDecoratorMetadata`, round such a value to the one next to it, as a JavaScript number does not hold it. `update()`, `delete()` or a relation by the key of a row that was read then takes **another row**. This version does not change that.
