@@ -51,18 +51,8 @@ const unusedTypes = (s: string) => {
     return !lines.some(line => !own.test(line) && use.test(line));
   });
 };
-// NFR-007-01 は TypeScript・Go・Python で未達。残る使わない型の名前を書き、その一覧と違えば（増えても減っても）失敗する。
-// 生成器の後の版で無くし、その時に一覧を消す。
-const notYet: Partial<Record<GenerateSpec['lang'], { reads: readonly string[]; related: readonly string[] }>> = (() => {
-  const go = ['F__ExecOptions', 'F__CastColumns', 'F__CapGuard', 'F__StatementPart', 'F__PartItem'];
-  return {
-    typescript: { reads: ['_ExecOptions'], related: ['_ExecOptions', '_WrittenKeys'] },
-    go: { reads: go, related: [...go, 'F__WrittenKeys', 'F__KeyRead'] },
-    python: { reads: ['_ExecOptions'], related: ['_ExecOptions', '_WrittenKeys'] },
-  };
-})();
-const noUnusedTypes = (s: string, known: readonly string[] = []) =>
-  check(s, s + '\ntype _Unused = string;', t => unusedTypes(t).sort().join() === [...known].sort().join());
+const noUnusedTypes = (s: string) =>
+  check(s, s + '\ntype _Unused = string;', t => unusedTypes(t).length === 0);
 
 // 破損はメモリ上の写しだけに加え、検査が破損前後を区別できることも確かめる。
 function check(s: string, broken: string, accepts: (value: string) => boolean) {
@@ -147,7 +137,14 @@ describe('要求の生成物の検査', () => {
       it('NFR-001-01 各フィールドを一度だけ取り出して型付き行を作る', () => {
         const conversion = /\b(?:BigInt|Number|String|int|str|intval|strval|parseInt|int64|float|bool|convert|materializeCell)\(\s*\$?(?:v[01]\b|row\[|r\.(?:int|Int|Text|text)\()|\.to_(?:string|owned)\(\)/;
         const once = (s: string) => count(s,idRead) === 1 && count(s,labelRead) === 1 && !conversion.test(s);
-        check(code, code.replace(idRead, 'BigInt(v0) + ' + idRead), once);
+        // PHP は全列の位置がある場合と欠ける場合でループが異なる。
+        // 前者が TypeError になったときの診断も、独立して各列を一度だけ参照する。
+        const paths = lang === 'php' ? code.split(/} catch \(\\TypeError \$e\) \{|return \$out;\s*}\s*foreach \(\$rows as \$row\)/) : [code];
+        expect(paths).toHaveLength(lang === 'php' ? 3 : 1);
+        for (const path of paths) {
+          check(path, path.replace(idRead, 'BigInt(v0) + ' + idRead), once);
+          check(path, path.replace(labelRead, labelRead + ' + ' + labelRead), once);
+        }
         if (lang === 'rust') check(code, code.replace(labelRead, labelRead + '.to_owned()'), once);
       });
 
@@ -171,11 +168,11 @@ describe('要求の生成物の検査', () => {
         }
       });
 
-      it('NFR-007-01 読み取りだけのモジュールに未使用機能を生成しない（TypeScript・Go・Python は未達。残る名前を固定）', () => {
+      it('NFR-007-01 読み取りだけのモジュールに未使用機能を生成しない', () => {
         const unused = /\b(?:write_?sql|write_?returning|run_?sql|run_?in_?transaction|attach_?one|pair_?many|batches|page_?count)\b/i;
         check(code, code + '\nfunction writeReturning() {}', s => !unused.test(s));
-        noUnusedTypes(code, notYet[lang]?.reads);
-        noUnusedTypes(benchModule(lang, dialect).map(read).join('\n'), notYet[lang]?.related);
+        noUnusedTypes(code);
+        noUnusedTypes(benchModule(lang, dialect).map(read).join('\n'));
       });
 
       it('NFR-009-01 読み取りの途中で行集合の複製や再直列化をしない', () => {
@@ -211,8 +208,8 @@ describe('要求の生成物の検査', () => {
         check(binding, binding + '\n  const k = g.keys("ProbeModel");', s => perCall(s).length === 0);
       }, 60000);
 
-      it('NFR-007-01 使わない型を生成しない（TypeScript・Go・Python は未達。残る名前を固定）', () => {
-        noUnusedTypes(code, notYet[lang]?.related);
+      it('NFR-007-01 使わない型を生成しない', () => {
+        noUnusedTypes(code);
       });
 
       it('NFR-009-01 関連の読みで、組の一覧を途中に作らない', () => {
