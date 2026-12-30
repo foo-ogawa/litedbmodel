@@ -4,11 +4,11 @@ import { afterAll, it } from 'vitest';
 import { closeAllPools, DBModel } from '../../../src';
 import { cells, fileOf, short } from '../check-values';
 import { outcome, type Dialect } from '../run-values';
-import { mysqlConfig, pgConfig } from '../../helpers/setup';
+import { pgConfig } from '../../helpers/setup';
 
 afterAll(async () => { await closeAllPools(); });
 it('writes the outcomes', async () => {
-  for (const [dialect, config] of Object.entries({ sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: pgConfig, mysql: mysqlConfig }) as [Dialect, never][]) {
+  for (const [dialect, config] of Object.entries({ sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: pgConfig }) as [Dialect, never][]) {
     DBModel.setConfig(config);
     const made: Record<string, string> = {};
     for (const { name, place, kind } of cells()) {

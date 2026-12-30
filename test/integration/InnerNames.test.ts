@@ -1,7 +1,7 @@
 /**
  * The names a statement gives what it numbers begin with `_lm_`: a column of the application may have any other.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

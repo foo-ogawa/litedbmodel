@@ -169,7 +169,7 @@ export class PageRepo {
   @behavior static async sized(limit: Int, offset?: Int) {
     return await User.find([], { select: 'id, name', order: User.id.asc(), limit, offset });
   }
-  /** With conditions that may be left out as well, and the statement MySQL takes of a list. */
+  /** With conditions that may be left out as well. */
   @behavior static async ofStatuses(statuses: string[], name?: string, limit?: Int) {
     return await User.find([[User.status, statuses], [User.name, name ?? SKIP]], { select: 'id, name', order: User.id.asc(), limit });
   }

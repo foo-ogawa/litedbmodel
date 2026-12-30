@@ -94,9 +94,6 @@ describe('a dialect builder ANDs the filter after its own predicate, qualified b
     const pg = postgresSqlBuilder.buildUpdateMany({ ...base, rawRecords: base.records, sqlCastMap: new Map([['id', 'int'], ['archived', 'int']]) });
     expect(pg.sql).toMatch(/WHERE t\.id = v\.id AND \(t\.archived = \?\)$/);
     expect(pg.params.at(-1)).toBe(0);
-    const my = compileUpdateMany('mysql', base);
-    expect(my.sql).toMatch(/SET t\.archived = v\.archived WHERE \(t\.archived = \?\)$/);
-    expect(my.params.at(-1)).toBe(0);
     const sq = compileUpdateMany('sqlite', base);
     expect(sq.sql).toMatch(/WHERE n\.id = v\.id AND \(n\.archived = \?\)$/);
     expect(sq.params.at(-1)).toBe(0);

@@ -12,7 +12,6 @@ import (
 
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 
-	my "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/mysql"
 	pg "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/postgres"
 	lite "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/sqlite"
 )
@@ -151,31 +150,6 @@ var postgresPapers = func() paperModule {
 	}
 }()
 
-var mysqlPapers = func() paperModule {
-	paper := func(d *paperDoc) *my.Paper {
-		if d == nil {
-			return nil
-		}
-		part := my.PaperPart{Name: d.Part.Name, Notes: my.PaperNotes(d.Part.Notes), Sizes: d.Part.Sizes}
-		return &my.Paper{Title: d.Title, Part: part, Notes: my.PaperNotes(d.Notes), Tags: d.Tags, Size: d.Size, Serial: d.Serial, Shown: d.Shown, Closed: d.Closed, Mark: d.Mark}
-	}
-	row := func(r my.ConfPaper) (int64, *string) { return r.Id, r.Doc }
-	return paperModule{
-		keep: func(ctx context.Context, id int64, doc *paperDoc, docs map[int64]*paperDoc, changedId int64, changed *paperDoc) (map[int64]*string, error) {
-			rows := []my.PaperRow{}
-			for id, doc := range docs {
-				rows = append(rows, my.PaperRow{Id: id, Doc: paper(doc)})
-			}
-			read, err := my.KeepPapers(ctx, id, paper(doc), rows, changedId, paper(changed))
-			return docTexts(read, err, row)
-		},
-		text: func(ctx context.Context, id int64, text string) (map[int64]*string, error) {
-			read, err := my.KeepPaperText(ctx, id, text)
-			return docTexts(read, err, row)
-		},
-	}
-}()
-
 var columnModules = map[string]columnModule{
 	"sqlite": {
 		feed: func(ctx context.Context, author *int64) ([]feedRow, error) {
@@ -229,34 +203,6 @@ var columnModules = map[string]columnModule{
 		subtitles: func(ctx context.Context) ([]subtitleRow, error) {
 			users, err := pg.UsersWithModelSubtitle(ctx)
 			return subtitleRows(ctx, users, err, (*pg.ConfUser).ModelSubtitlePosts, func(p pg.ConfModelSubtitle) subtitleRow {
-				return subtitleRow{p.Id, p.Title, p.Subtitle}
-			})
-		},
-	},
-	"mysql": {
-		feed: func(ctx context.Context, author *int64) ([]feedRow, error) {
-			rows, err := my.OptionalOnlyFeed(ctx, author, nil)
-			return feedRows(rows, err, func(r my.OptionalOnlyFeedConfPost) feedRow { return feedRow{r.Id, r.Status} })
-		},
-		namesOf: func(ctx context.Context, id int64) error { return failureOf(my.NamesOf(ctx, id)) },
-		name: func(ctx context.Context) (*string, error) {
-			user, err := my.UserWithPosts(ctx, 1)
-			if err != nil {
-				return nil, err
-			}
-			return user.Name, nil
-		},
-		bounds: func(ctx context.Context, since int64) (int64, *int64, error) {
-			rows, err := my.MessageBounds(ctx, since)
-			if err != nil || len(rows) != 1 {
-				return -1, nil, err
-			}
-			return rows[0].N, rows[0].First_at, nil
-		},
-		papers: mysqlPapers,
-		subtitles: func(ctx context.Context) ([]subtitleRow, error) {
-			users, err := my.UsersWithModelSubtitle(ctx)
-			return subtitleRows(ctx, users, err, (*my.ConfUser).ModelSubtitlePosts, func(p my.ConfModelSubtitle) subtitleRow {
 				return subtitleRow{p.Id, p.Title, p.Subtitle}
 			})
 		},

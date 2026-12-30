@@ -9,9 +9,7 @@
  *     - `skip?`  — presence condition. When satisfied, the node contributes NOTHING.
  *
  * `= ANY`, `CROSS JOIN LATERAL`, `UNNEST`, cast, subquery and batch shapes are ALL TEXT inside `sql`,
- * never modeled. An array/rows param is ONE value with STATIC text on every dialect
- * (epic #43/#45): PostgreSQL `= ANY(?::t[])` / `UNNEST`, SQLite a single JSON param expanded server-side, MySQL that for the
- * rows of a batch, and a list as a part of the text that is written for each value at the call (`value-lists.ts`).
+ * never modeled.
  */
 
 import { append } from '../../append';

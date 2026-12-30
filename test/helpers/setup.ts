@@ -31,17 +31,6 @@ export const testConfig = pgConfig;
 
 export const testConnectionString = `postgresql://${pgConfig.user}:${pgConfig.password}@${pgConfig.host}:${pgConfig.port}/${pgConfig.database}`;
 
-// MySQL
-export const mysqlConfig: DBConfig = {
-  host: process.env.TEST_MYSQL_HOST || 'localhost',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  mysql2: { allowPublicKeyRetrieval: true }, // MySQL 8 default auth without TLS, against the local test server only
-  driver: 'mysql',
-  max: 5,
-};
 
 // SQLite (in-memory for tests)
 export const sqliteConfig: DBConfig = {
@@ -54,7 +43,7 @@ export const sqliteConfig: DBConfig = {
 // ============================================
 
 let _pgBase: typeof DBModel | null = null;
-let _mysqlBase: typeof DBModel | null = null;
+
 let _sqliteBase: typeof DBModel | null = null;
 
 /**
@@ -67,15 +56,6 @@ export function getPgBase(): typeof DBModel {
   return _pgBase;
 }
 
-/**
- * Get or create MySQL base class
- */
-export function getMysqlBase(): typeof DBModel {
-  if (!_mysqlBase) {
-    _mysqlBase = DBModel.createDBBase(mysqlConfig);
-  }
-  return _mysqlBase;
-}
 
 /**
  * Get or create SQLite base class
@@ -92,7 +72,6 @@ export function getSqliteBase(): typeof DBModel {
  */
 export function resetBases(): void {
   _pgBase = null;
-  _mysqlBase = null;
   _sqliteBase = null;
 }
 

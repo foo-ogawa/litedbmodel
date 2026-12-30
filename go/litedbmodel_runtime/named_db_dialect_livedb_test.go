@@ -2,7 +2,6 @@ package litedbmodel_runtime
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -70,72 +69,5 @@ func TestStatementsOfANamedDatabaseUseItsDialectLive_sqlite(t *testing.T) {
 	}
 	if len(got) != 1 || rowInt(t, got[0], "n") != 2 {
 		t.Fatalf("read on the default database = %v, want n = 2", got)
-	}
-}
-
-// Two databases of different drivers configured through DBModel — a PostgreSQL default one (SetConfig) and a
-// MySQL one (CreateDBBase) — each take a write in a transaction and a read, rendered for their own dialect
-// (`$1` on PostgreSQL, `?` on MySQL).
-// @verifies GEN-6, MDB-1-01, FR-037-01
-func TestDBModelRunsTheStatementsOfEachDatabaseInItsDialectLive_mysql(t *testing.T) {
-	if os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433, MySQL:3307)")
-	}
-	resetDBModel(t)
-	if err := DBModel.SetConfig(pgConfOf(t), DBConfigOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	my, err := DBModel.CreateDBBase(mysqlConfOf(t), DBConfigOptions{Connection: "my"})
-	if err != nil {
-		t.Fatalf("a database of another driver than the default one: %v", err)
-	}
-	opts := func(db string) *wire.WireRow {
-		name := wire.WireNull()
-		if db != "" {
-			name = wire.WireStr(db)
-		}
-		row := wire.WireRowOfFields([]wire.WireField{
-			{Key: "db", Val: name}, {Key: "parts", Val: wire.WireNull()}, {Key: "guard", Val: wire.WireNull()}, {Key: "cast", Val: wire.WireNull()},
-		})
-		return &row
-	}
-	const table = "go_dbmodel_dialect"
-	err = Middleware.Run(context.Background(), func(ctx context.Context) error {
-		for _, db := range []string{"", "my"} {
-			var name *string
-			transaction := DBModel.Transaction
-			if db != "" {
-				name = &db
-				transaction = func(ctx context.Context, fn func(txCtx context.Context) error, _ ...TransactionOptions) error {
-					return my.Transaction(ctx, fn)
-				}
-			}
-			for _, ddl := range []string{"DROP TABLE IF EXISTS " + table, "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, name VARCHAR(20))"} {
-				if _, e := RunSQL(ctx, ddl, nil, name); e != nil {
-					return fmt.Errorf("%q on %q: %w", ddl, db, e)
-				}
-			}
-			if e := transaction(ctx, func(txCtx context.Context) error {
-				_, e := writeSQL(txCtx, "INSERT INTO "+table+" (id, name) VALUES (?, ?)",
-					[]wire.WireValue{wire.WireInt(1), wire.WireStr("row of " + db)}, "", "", 0, 0, opts(db))
-				return e
-			}); e != nil {
-				return fmt.Errorf("write on %q: %w", db, e)
-			}
-			rows, e := executeSQL(ctx, "SELECT name FROM "+table+" WHERE id = ?", []wire.WireValue{wire.WireInt(1)}, "", "", 0, 0, opts(db))
-			if e != nil {
-				return fmt.Errorf("read on %q: %w", db, e)
-			}
-			if len(rows) != 1 || rowStr(t, rows[0], "name") != "row of "+db {
-				t.Errorf("read on %q = %v, want the row written there", db, rows)
-			}
-			if _, e := RunSQL(ctx, "DROP TABLE "+table, nil, name); e != nil {
-				return fmt.Errorf("drop on %q: %w", db, e)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

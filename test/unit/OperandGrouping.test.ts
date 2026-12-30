@@ -66,7 +66,7 @@ describe('an OR inside one condition', () => {
     expect(await Promise.all(tenants.map(async (t) => ids(await t.items)))).toEqual([[1n], [4n, 5n]]);
   });
 
-  it.each(['sqlite', 'mysql', 'postgres'] as const)('is grouped in the WHERE compiled for a generated module (%s)', (dialect) => {
+  it.each(['sqlite',  'postgres'] as const)('is grouped in the WHERE compiled for a generated module (%s)', (dialect) => {
     const where = compileWhere(condsToRecord([[Item.tenant, 1], either()] as never) as never, dialect);
     expect(where.sql).toMatch(/\(age = \? OR age = \?\)/);
   });

@@ -1,5 +1,5 @@
 //! A transaction on a connection the application took ([`DBModel::acquire_connection`]) and
-//! the counts of a pool. PostgreSQL and MySQL are gated like the other live suites:
+//! the counts of a pool. PostgreSQL are gated like the other live suites:
 //!   LITEDBMODEL_LIVEDB=1 cargo test -p litedbmodel_runtime --features livedb --test given_connection
 
 #![cfg(feature = "livedb")]
@@ -38,14 +38,12 @@ fn config(kind: ConfigDialect) -> DBConfig {
         database,
         user: Some(env(&format!("{prefix}_USER"), "testuser")),
         password: Some(env(&format!("{prefix}_PASSWORD"), "testpass")),
-        // Where nothing listens, MySQL is tried until the wait ends: the run gate shortens it.
         timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..DBConfig::default()
     };
     match kind {
         ConfigDialect::Sqlite => sqlite("default"),
         ConfigDialect::Postgres => live("TEST_DB", "5433", env("TEST_DB_NAME", "testdb")),
-        ConfigDialect::Mysql => live("TEST_MYSQL", "3307", env("TEST_MYSQL_DB", "testdb")),
     }
 }
 
@@ -80,7 +78,6 @@ fn session(kind: ConfigDialect) -> Vec<i64> {
     ints(match kind {
         ConfigDialect::Sqlite => "SELECT 1 AS s",
         ConfigDialect::Postgres => "SELECT pg_backend_pid() AS s",
-        ConfigDialect::Mysql => "SELECT CONNECTION_ID() AS s",
     })
 }
 
@@ -164,15 +161,6 @@ fn a_transaction_runs_on_the_connection_acquired_postgres() {
     );
 }
 
-// @verifies TX-7, TX-7-2, FR-033-01, FR-033-02
-#[test]
-fn a_transaction_runs_on_the_connection_acquired_mysql() {
-    on_a_database(
-        ConfigDialect::Mysql,
-        a_transaction_runs_on_the_connection_acquired,
-    );
-}
-
 fn inside_a_transaction_the_connection_is_that_of_the_transaction(_: ConfigDialect) {
     let connection = DBModel::acquire_connection().unwrap();
     let inner = || DBModel::transaction(|| insert(1), on(&connection));
@@ -202,15 +190,6 @@ fn inside_a_transaction_the_connection_is_that_of_the_transaction_postgres() {
     );
 }
 
-// @verifies TX-7-1
-#[test]
-fn inside_a_transaction_the_connection_is_that_of_the_transaction_mysql() {
-    on_a_database(
-        ConfigDialect::Mysql,
-        inside_a_transaction_the_connection_is_that_of_the_transaction,
-    );
-}
-
 fn a_connection_error_on_a_connection_given_is_not_retried(_: ConfigDialect) {
     let connection = DBModel::acquire_connection().unwrap();
     let runs = std::cell::Cell::new(0);
@@ -236,15 +215,6 @@ fn a_connection_error_on_a_connection_given_is_not_retried_sqlite() {
 fn a_connection_error_on_a_connection_given_is_not_retried_postgres() {
     on_a_database(
         ConfigDialect::Postgres,
-        a_connection_error_on_a_connection_given_is_not_retried,
-    );
-}
-
-// @verifies TX-7, TX-11, FR-033-03
-#[test]
-fn a_connection_error_on_a_connection_given_is_not_retried_mysql() {
-    on_a_database(
-        ConfigDialect::Mysql,
         a_connection_error_on_a_connection_given_is_not_retried,
     );
 }
@@ -281,15 +251,6 @@ fn a_connection_of_another_database_is_refused_postgres() {
     );
 }
 
-// @verifies TX-7, TX-7-3, FR-033-04
-#[test]
-fn a_connection_of_another_database_is_refused_mysql() {
-    on_a_database(
-        ConfigDialect::Mysql,
-        a_connection_of_another_database_is_refused,
-    );
-}
-
 fn the_counts_of_the_pool_of_a_database(_: ConfigDialect) {
     ids();
     let status = DBModel::pool_status().unwrap().expect("a pool");
@@ -309,10 +270,4 @@ fn the_counts_of_the_pool_of_a_database_postgres() {
         ConfigDialect::Postgres,
         the_counts_of_the_pool_of_a_database,
     );
-}
-
-// @verifies CONF-14
-#[test]
-fn the_counts_of_the_pool_of_a_database_mysql() {
-    on_a_database(ConfigDialect::Mysql, the_counts_of_the_pool_of_a_database);
 }

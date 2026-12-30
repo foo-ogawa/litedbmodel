@@ -2,7 +2,7 @@
  * The values of a batch write at the ends of their types: `DBModel` sends SQLite each row as the list of its values, and the
  * generated code as a record of them. Both write the same rows, in the same order.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ const schema = (dialect: Dialect): string[] => {
   const [id, at, doc] = {
     sqlite: ['INTEGER PRIMARY KEY AUTOINCREMENT', 'TEXT', 'TEXT'],
     postgres: ['BIGSERIAL PRIMARY KEY', 'TIMESTAMP(3)', 'JSON'],
-    mysql: ['BIGINT PRIMARY KEY AUTO_INCREMENT', 'DATETIME(3)', 'JSON'],
+
   }[dialect];
   return [
     'DROP TABLE IF EXISTS batch_values',

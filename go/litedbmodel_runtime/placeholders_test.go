@@ -27,9 +27,6 @@ func TestPlaceholderVectors(t *testing.T) {
 			if got := renderPlaceholders(text, "postgres"); got != rendered {
 				t.Errorf("postgres render: got %q, want %q", got, rendered)
 			}
-			if got := renderPlaceholders(text, "mysql"); got != text {
-				t.Errorf("mysql render: got %q, want the text unchanged", got)
-			}
 		})
 	}
 }

@@ -30,11 +30,6 @@ describe('#81 isolation level → SQL mapping', () => {
     expect(beginStatements('postgres', 'repeatable read')).toEqual(['BEGIN ISOLATION LEVEL REPEATABLE READ']);
   });
 
-  it('mysql: a SET precedes a bare BEGIN (two statements — SET scopes only the next tx)', () => {
-    expect(beginStatements('mysql')).toEqual(['BEGIN']);
-    expect(beginStatements('mysql', 'repeatable read')).toEqual(['SET TRANSACTION ISOLATION LEVEL REPEATABLE READ', 'BEGIN']);
-  });
-
   it('sqlite: an isolation request is a HARD ERROR (no per-tx level — not silently dropped)', () => {
     expect(beginStatements('sqlite')).toEqual(['BEGIN']); // no isolation ⇒ bare BEGIN, fine
     expect(() => beginStatements('sqlite', 'serializable')).toThrow(/SQLite does not support a per-transaction isolation level/);
@@ -75,27 +70,21 @@ describe('#81 isRetryableTxError classification', () => {
     expect(isRetryableTxError(mkErr('could not serialize access', { code: '40001' }), isConnectionError)).toBe(true);
     expect(isRetryableTxError(mkErr('deadlock detected', { code: '40P01' }), isConnectionError)).toBe(true);
   });
-  it('MySQL deadlock (1213) + lock-wait-timeout (1205) are retryable', () => {
-    expect(isRetryableTxError(mkErr('Deadlock found', { errno: 1213 }), isConnectionError)).toBe(true);
-    expect(isRetryableTxError(mkErr('Lock wait timeout exceeded', { errno: 1205 }), isConnectionError)).toBe(true);
-  });
   it('connection errors are retryable', () => {
     expect(isRetryableTxError(mkErr('read ECONNRESET', { code: 'ECONNRESET' }), isConnectionError)).toBe(true);
   });
   it('a unique/constraint conflict is NOT retryable', () => {
     expect(isRetryableTxError(mkErr('duplicate key value violates unique constraint', { code: '23505' }), isConnectionError)).toBe(false);
   });
-  it('a failure with a number is decided by the number: a MySQL 1062 whose text reads like a deadlock is NOT retryable', () => {
-    const duplicate = mkErr("Duplicate entry 'Deadlock found 1213' for key 'users.email'", { errno: 1062, code: 'ER_DUP_ENTRY' });
-    expect(isRetryableTxError(duplicate, isConnectionError)).toBe(false);
+  it('a PostgreSQL unique violation that mentions a deadlock is not retryable', () => {
     const unique = mkErr('duplicate key value violates unique constraint "u" (deadlock detected)', { code: '23505' });
     expect(isRetryableTxError(unique, isConnectionError)).toBe(false);
   });
   // @verifies TX-8-1
   it('a failure with a number is not a lost connection however its text reads; one without a number is read by its text', () => {
-    expect(isConnectionError(mkErr("Duplicate entry 'Connection lost' for key 'users.email'", { errno: 1062, code: 'ER_DUP_ENTRY' }))).toBe(false);
+    expect(isConnectionError(mkErr("duplicate key: Connection lost", { code: "23505" }))).toBe(false);
     expect(isConnectionError(mkErr('terminating connection due to administrator command', { code: '57P01' }))).toBe(true);
-    expect(isConnectionError(mkErr("Can't add new command when connection is in closed state"))).toBe(true);
+    expect(isConnectionError(mkErr("Connection terminated unexpectedly"))).toBe(true);
   });
   it('a non-Error is not retryable', () => {
     expect(isRetryableTxError('nope', isConnectionError)).toBe(false);

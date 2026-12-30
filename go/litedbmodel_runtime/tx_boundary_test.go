@@ -4,7 +4,7 @@
 // tests. No live DB — a RECORDING sql/driver wraps in-proc SQLite (:memory:) and records every
 // statement it prepares/execs + counts driver-level BeginTx / Commit / Rollback, so a Transaction()
 // boundary's "exactly ONE BeginTx + ONE Commit on ONE *sql.Tx" claim is asserted at the DRIVER layer
-// (the real proof the ambient JOIN opens no second physical tx). The live PG/MySQL multi-op
+// (the real proof the ambient JOIN opens no second physical tx). The live PG multi-op
 // atomicity + guard + isolation + real-contention retry proof lives in tx_boundary_livedb_test.go.
 
 package litedbmodel_runtime
@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
 	sqlited "modernc.org/sqlite"
 )
@@ -168,9 +167,7 @@ func (c *recConn) PrepareContext(ctx context.Context, query string) (driver.Stmt
 // ExecContext / QueryContext forward to the base driver's context Execer/Queryer when it implements
 // them (Phase D / #94): this is REQUIRED so an arg-less statement — notably the runtime's OWN
 // BEGIN/COMMIT/ROLLBACK/SET tx-control, now issued as REAL SQL THROUGH the seam — takes the base
-// driver's TEXT protocol instead of database/sql's Prepare-fallback. MySQL rejects BEGIN/COMMIT/SET
-// through the prepared-statement protocol (Error 1295), so without this forward a wrapped MySQL conn
-// would fail every tx-control. The SQL is recorded first (so txControlCounts observes it). If the base
+// driver's TEXT protocol instead of database/sql's Prepare-fallback. The SQL is recorded first (so txControlCounts observes it). If the base
 // lacks the context Execer/Queryer, returning ErrSkip lets database/sql fall back to Prepare.
 func (c *recConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	c.sink.push(query)
@@ -257,8 +254,6 @@ func TestBeginStatementsPerDialect(t *testing.T) {
 	}{
 		{"postgres", IsolationNone, []string{"BEGIN"}},
 		{"postgres", IsolationSerializable, []string{"BEGIN ISOLATION LEVEL SERIALIZABLE"}},
-		{"mysql", IsolationRepeatableRead, []string{"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", "BEGIN"}},
-		{"mysql", IsolationNone, []string{"BEGIN"}},
 	}
 	for _, c := range cases {
 		got, err := beginStatements(c.dialect, c.iso)
@@ -291,13 +286,6 @@ func TestRetryableClassification(t *testing.T) {
 	if !isRetryableTxError(&pgconn.PgError{Code: "40P01", Message: "deadlock"}) {
 		t.Errorf("PG 40P01 must be retryable")
 	}
-	// Typed MySQL deadlock / lock-wait errno (via *mysql.MySQLError).
-	if !isRetryableTxError(&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}) {
-		t.Errorf("MySQL 1213 must be retryable")
-	}
-	if !isRetryableTxError(&gomysql.MySQLError{Number: 1205, Message: "Lock wait timeout"}) {
-		t.Errorf("MySQL 1205 must be retryable")
-	}
 	// String fallback (a re-surfaced SqlFailure without a number, read by its phrasing).
 	if !isRetryableTxError(&SqlFailure{Kind: KindDriverError, Policy: "fail", Msg: "could not serialize access due to concurrent update (SQLSTATE 40001)"}) {
 		t.Errorf("SQLSTATE-40001 message must be retryable")
@@ -317,48 +305,26 @@ func TestRetryableClassification(t *testing.T) {
 
 // The typed-code path must be REACHABLE through a mapped SqlFailure (mapSqliteError wraps the concrete
 // driver error; SqlFailure.Unwrap() re-exposes it) — the regression guard against the errors.As block
-// silently rotting into dead code. With the string fallback DISABLED, a mapped *pgconn.PgError /
-// *mysql.MySQLError must STILL classify as retryable purely via errors.As on the wrapped error.
+// silently rotting into dead code.
 // @verifies TX-14
 func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 	// mapSqliteError treats a non-SQLite error as a live-DB error and wraps it (wrapped: err).
 	pgMapped := mapSqliteError(&pgconn.PgError{Code: "40001", Message: "could not serialize"})
-	myMapped := mapSqliteError(&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"})
 
 	// errors.As must traverse the mapped SqlFailure → its wrapped concrete driver error.
 	var pg *pgconn.PgError
 	if !errors.As(error(pgMapped), &pg) || pg.Code != "40001" {
 		t.Fatalf("mapped PG failure must expose the concrete *pgconn.PgError via Unwrap(): got %v", pg)
 	}
-	var my *gomysql.MySQLError
-	if !errors.As(error(myMapped), &my) || my.Number != 1213 {
-		t.Fatalf("mapped MySQL failure must expose the concrete *mysql.MySQLError via Unwrap(): got %v", my)
-	}
-
-	// A mapped failure is decided by its number: 40001 / 1213 are retryable, and a 1062 / 23505 is
-	// NOT, even when its text reads like a deadlock (the text is not read for a numbered failure).
 	if !isRetryableTxError(error(pgMapped)) {
 		t.Errorf("mapped PG 40001 must be retryable by its number")
-	}
-	if !isRetryableTxError(error(myMapped)) {
-		t.Errorf("mapped MySQL 1213 must be retryable by its number")
 	}
 	if isRetryableTxError(error(mapSqliteError(&pgconn.PgError{Code: "23505", Message: "unique (deadlock detected)"}))) {
 		t.Errorf("mapped PG 23505 (unique) must NOT be retryable")
 	}
-	dup := mapSqliteError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry 'Deadlock found 1213' for key 'users.email'"})
-	if isRetryableTxError(error(dup)) {
-		t.Errorf("mapped MySQL 1062 must NOT be retryable, whatever its text")
-	}
-	if !IsConnectionError(mapSqliteError(&gomysql.MySQLError{Number: 4031, Message: "The client was disconnected by the server because of inactivity."})) {
-		t.Errorf("MySQL 4031 must be a connection error")
-	}
-	if IsConnectionError(error(mapSqliteError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry 'connection closed'"}))) {
-		t.Errorf("mapped MySQL 1062 must NOT be a connection error, whatever its text")
-	}
 }
 
-// The kind of a PostgreSQL / MySQL failure comes from its number, and its message is the driver's.
+// The kind of a PostgreSQL failure comes from its number, and its message is the driver's.
 // @verifies TX-14
 func TestMapSqliteErrorKindsLiveDbFailuresByNumber(t *testing.T) {
 	cases := []struct {
@@ -369,9 +335,6 @@ func TestMapSqliteErrorKindsLiveDbFailuresByNumber(t *testing.T) {
 		{&pgconn.PgError{Code: "23503", Message: "insert or update violates foreign key constraint"}, KindForeignKeyViolation},
 		{&pgconn.PgError{Code: "40001", Message: "could not serialize access"}, KindRetryable},
 		{&pgconn.PgError{Code: "42P01", Message: "relation does not exist"}, KindDriverError},
-		{&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry '1' for key 'PRIMARY'"}, KindConstraintViolation},
-		{&gomysql.MySQLError{Number: 1452, Message: "Cannot add or update a child row"}, KindForeignKeyViolation},
-		{&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}, KindRetryable},
 	}
 	for _, c := range cases {
 		f := mapSqliteError(c.err)
@@ -489,9 +452,7 @@ func TestTransactionBodyErrorRollsBackTheWholeTx_sqlite(t *testing.T) {
 }
 
 // #347 — a PANICKING body ends the transaction like a body error does: ROLLBACK through the seam, then
-// the panic continues. The tx combinator used to release the owned connection with its BEGIN still
-// open, so the next request on that pooled connection read the panicked request's uncommitted write
-// (and on MySQL its own BEGIN then committed it). Both acquisition paths are covered: the primary db's
+// the panic continues. Both acquisition paths are covered: the primary db's
 // *sql.Conn and a routed [SQLDBPool]. One pooled connection, so "the next request" is that connection.
 // @verifies TX-4, TX-15
 func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing.T) {

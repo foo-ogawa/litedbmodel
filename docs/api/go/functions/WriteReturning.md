@@ -3,13 +3,12 @@
 # Function: WriteReturning()
 
 ```go
-func WriteReturning[T any](ctx context.Context, sql string, params []any, keys *F__WrittenKeys, call string, lead string, at int64, paramsAt int64, declared *F__ExecOptions, fields []Field, read func(*Reader) (T, error)) ([]T, error)
+func WriteReturning[T any](ctx context.Context, sql string, params []any, call string, lead string, at int64, paramsAt int64, declared *F__ExecOptions, fields []Field, read func(*Reader) (T, error)) ([]T, error)
 ```
 
 Defined in: [query.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/query.go)
 
-WriteReturning is the `writeReturning` leaf: it runs the write through the row seam and makes a T of each row it wrote with
-read: those of its RETURNING (keys nil), or, on MySQL, which has no RETURNING, the primary keys keys says.
+WriteReturning runs the write and decodes each row of its RETURNING clause.
 
 ## Type Parameters
 
@@ -24,7 +23,6 @@ read: those of its RETURNING (keys nil), or, on MySQL, which has no RETURNING, t
 | `ctx` | `context.Context` |
 | `sql` | `string` |
 | `params` | `[]any` |
-| `keys` | `*`[`F__WrittenKeys`](../classes/F__WrittenKeys.md) |
 | `call` | `string` |
 | `lead` | `string` |
 | `at` | `int64` |

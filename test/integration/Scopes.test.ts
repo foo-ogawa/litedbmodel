@@ -2,7 +2,7 @@
  * `transaction()` and `withWriter()` written in a `@behavior` method: the generated code opens them where the method does,
  * with the options it gives, and gives and leaves what the method does.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ const SOURCE = 'test/integration/authored/scopes-repo.ts';
 const schema = (dialect: Dialect): string[] => [
   'DROP TABLE IF EXISTS sc_accounts',
   'DROP TABLE IF EXISTS sc_users',
-  `CREATE TABLE sc_users (id ${{ postgres: 'BIGSERIAL PRIMARY KEY', mysql: 'BIGINT AUTO_INCREMENT PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' }[dialect]}, email VARCHAR(40) NOT NULL, name VARCHAR(40))`,
+  `CREATE TABLE sc_users (id ${{ postgres: 'BIGSERIAL PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' }[dialect]}, email VARCHAR(40) NOT NULL, name VARCHAR(40))`,
   'CREATE TABLE sc_accounts (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, balance BIGINT NOT NULL)',
   "INSERT INTO sc_users (email, name) VALUES ('a@x', 'A'), ('b@x', NULL)",
   'INSERT INTO sc_accounts (id, user_id, balance) VALUES (1, 1, 100), (2, 2, 5), (3, 1, 7)',

@@ -31,6 +31,5 @@ Mirrors the TS [`ResolvedConnectionConfig`].
 | <a id="idle_timeout_millis"></a> `idle_timeout_millis` | `u64` |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
 | <a id="search_path"></a> `search_path` | `Option<String>` |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
 | <a id="charset"></a> `charset` | `Option<String>` |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
-| <a id="mysql"></a> `mysql` | `Option<`[`MysqlOptions`](../classes/MysqlOptions.md)`>` |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
 | <a id="postgres"></a> `postgres` | `Option<`[`PostgresOptions`](../classes/PostgresOptions.md)`>` |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
 

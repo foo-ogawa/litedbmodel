@@ -7,7 +7,6 @@
 import { ORM_OP_INPUT } from '../crosslang/contract';
 import { seedTables } from '../crosslang/orm-domain';
 import { bind } from '../crosslang/ts-cell/bench_postgres/behaviors';
-import { bind as bindMysql } from '../crosslang/ts-cell/bench_mysql/behaviors';
 
 // @implements BENCH-2
 type Row = Record<string, unknown>;
@@ -44,9 +43,6 @@ const ANSWERS: Record<string, (Row[] | number)[]> = {
   create: [1],
   createMany: [10],
 };
-/** On MySQL, whose create gives back the insert id: 100. */
-// @implements BENCH-2
-const MYSQL_ANSWERS: typeof ANSWERS = { nestedCreate: [1, 1] };
 // @implements BENCH-2
 const INSERT_ID = 100;
 
@@ -85,4 +81,4 @@ const replayed = (dialect: typeof bind, all: typeof ANSWERS): Record<string, unk
   }),
 );
 // @implements BENCH-2
-process.stdout.write(JSON.stringify({ ops: replayed(bind, ANSWERS), mysql: { insertId: INSERT_ID, ops: replayed(bindMysql as never, MYSQL_ANSWERS) } }) + '\n');
+process.stdout.write(JSON.stringify({ ops: replayed(bind, ANSWERS) }));

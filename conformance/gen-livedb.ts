@@ -10,18 +10,18 @@
  * conformance/declarations.ts       →  lowerSpecFor(dialect)     the ONE declaration
  *   → lowerBehaviors                                            the library's lowering
  *   → tsc --strict                                              bc's authoring requirement
- *   → bc generate --lang python-native | php-native | go-typed-native | rust-typed-native   the real CLI, per live dialect
- *   → <lang> runtime binds the leaf transport to a LIVE pg / mysql connection, or a SQLite database file
+ *   → bc generate --lang go-typed-native | rust-typed-native   the real CLI, per live dialect
+ *   → <lang> runtime binds the leaf transport to a LIVE PostgreSQL connection, or a SQLite database file
  * ```
  *
  * So this module owns exactly two things, and NEITHER of them re-declares a fixture or re-executes
  * a query:
  *
- *  1. {@link generateLanguageModules} — generate the declaration for `sqlite` + `postgres` + `mysql` in every language
+ *  1. {@link generateLanguageModules} — generate the declaration for `sqlite` + `postgres` in every language
  *     but TS, or compare the committed modules with it.
  *  2. {@link buildLivedbCorpus} — PROJECT the frozen `conformance/vectors/exec.json` onto the live
  *     dialects. The expected statements / results / DB state are the ones `harness.ts` already
- *     captured by executing the generated TS module against SQLite, live PostgreSQL and live MySQL; this file
+ *     captured by executing the generated TS module against SQLite and live PostgreSQL; this file
  *     re-captures nothing, so a language leg is byte-compared against the SAME reference the TS leg
  *     is, by construction rather than by a cross-check.
  *
@@ -55,9 +55,9 @@ const EXEC_SUITE = join(HERE, 'vectors', 'exec.json');
 // @implements GEN-2, GEN-15
 const GUARD_SUITE = join(HERE, 'vectors', 'guard.json');
 
-/** The dialects a language leg runs against a REAL database: a SQLite file, a PostgreSQL and a MySQL server. */
+/** The dialects a language leg runs against a REAL database: a SQLite file and a PostgreSQL server. */
 // @implements GEN-1, CONF-1
-const LIVE_DIALECTS: readonly DialectName[] = ['sqlite', 'postgres', 'mysql'] as const;
+const LIVE_DIALECTS: readonly DialectName[] = ['sqlite', 'postgres'] as const;
 
 /** The module of the hand-written `SELECT *` reads (`select-star.ts`), which each language's test runs on SQLite. */
 // @implements GEN-1
@@ -75,9 +75,7 @@ type Extra = typeof SELECT_STAR | typeof TEXT_KEYS;
 
 /** Where a generated module goes, by its language: for one dialect, or for a module of its own. */
 // @implements GEN-1
-const OUT: Readonly<Record<'python' | 'php' | 'go' | 'rust', (module: DialectName | Extra) => string>> = {
-  python: (d) => join(ROOT, 'python', 'conformance', `behaviors_${d}.py`),
-  php: (d) => join(ROOT, 'php', 'conformance', `behaviors_${d}.php`),
+const OUT: Readonly<Record<'go' | 'rust', (module: DialectName | Extra) => string>> = {
   // bc names the package after the class, so each dialect has a directory of its own.
   go: (d) => join(ROOT, 'go', 'conformance', 'gen', d, 'behaviors.go'),
   rust: (d) =>
@@ -85,15 +83,8 @@ const OUT: Readonly<Record<'python' | 'php' | 'go' | 'rust', (module: DialectNam
       ? join(ROOT, 'rust', 'litedbmodel_runtime', 'tests', 'gen', `${d}.rs`)
       : join(ROOT, 'rust', 'livedb_runner', 'src', 'gen', `${d}.rs`),
 };
-/**
- * PHP runs the modules of the three databases in one process: the rows of each are in a namespace of their own. The
- * package of the Python modules has no `__init__.py`.
- */
-// @implements GEN-1, REL-8
-const typesOf = (lang: string, module: DialectName | Extra): { typesIn?: string } => (lang === 'php' ? { typesIn: `Conformance\\${module}` } : lang === 'python' ? { typesIn: 'conformance' } : {});
-
 // @implements GEN-1
-const LANGS = ['python', 'php', 'go', 'rust'] as const;
+const LANGS = ['go', 'rust'] as const;
 
 /**
  * Generate every module of every language, or with `check` compare the committed ones with what is generated now. The wire
@@ -102,10 +93,10 @@ const LANGS = ['python', 'php', 'go', 'rust'] as const;
 // @implements GEN-1
 export async function generateLanguageModules(mode: 'generate' | 'check' = 'generate'): Promise<void> {
   for (const dialect of LIVE_DIALECTS) {
-    for (const lang of LANGS) await generateModule({ ...lowerSpecFor(dialect), lang, ...typesOf(lang, dialect) }, OUT[lang](dialect), { check: mode === 'check' });
+    for (const lang of LANGS) await generateModule({ ...lowerSpecFor(dialect), lang }, OUT[lang](dialect), { check: mode === 'check' });
   }
   const textKeys = { source: join(HERE, 'text-keys.ts'), behavior: 'TextKeys', dialect: 'postgres' as const, leafImport: join(HERE, '../src/scp/leaf-transport.js') };
-  for (const lang of LANGS) await generateModule({ ...textKeys, lang, ...typesOf(lang, TEXT_KEYS) }, OUT[lang](TEXT_KEYS), { check: mode === 'check' });
+  for (const lang of LANGS) await generateModule({ ...textKeys, lang }, OUT[lang](TEXT_KEYS), { check: mode === 'check' });
   const source = join(HERE, 'select-star.ts');
   for (const lang of LANGS) await bc(source, [mode, '--from', source, '--behavior', 'SelectStar', '--out', OUT[lang](SELECT_STAR), ...bcOptions(lang)]);
 }
@@ -127,8 +118,7 @@ export interface LivedbVector {
   readonly entry: string;
   readonly input: EncodedValue;
   /**
-   * Every statement the leaf transport handed the driver, in order, in the driver-bound form. None where the relations of the given
-   * rows are read on MySQL: the reference reads those by `DBModel`, which writes a statement there by its values.
+   * Every statement the leaf transport handed the driver, in order, in the driver-bound form.
    */
   readonly expectedStatements?: readonly EncodedStatement[];
   /** The FULL materialized result — nested relation children and their field VALUES included. */
@@ -183,7 +173,7 @@ export function buildLivedbCorpus(): LivedbSuite {
       dialect: v.dialect,
       entry: v.entry,
       input: v.input,
-      ...(v.dialect === 'mysql' && v.uses !== undefined ? {} : { expectedStatements: v.expectedStatements }),
+      expectedStatements: v.expectedStatements,
       expectedResult: v.expectedResult,
       ...(v.expectedDbState !== undefined ? { expectedDbState: v.expectedDbState } : {}),
       ...(v.verifies !== undefined ? { verifies: v.verifies } : {}),
@@ -204,13 +194,13 @@ export function buildLivedbCorpus(): LivedbSuite {
     corpusVersion: CORPUS_VERSION,
     note:
       "The methods of conformance/declarations.ts, executed by each language runtime's OWN " +
-      'bc-generated module against a SQLite file and live PostgreSQL + MySQL. Every expected field is the one the TS ' +
+      'bc-generated module against a SQLite file and live PostgreSQL. Every expected field is the one the TS ' +
       'leg captured from the same declaration on the same database (conformance/vectors/exec.json) — ' +
       'a language leg is byte-compared against the TS reference, statements and full nested result ' +
       'alike.',
     schema: SCHEMA,
     ownSchema: OWN_SCHEMA,
-    reset: { postgres: resetStatements('postgres'), mysql: resetStatements('mysql') },
+    reset: { postgres: resetStatements('postgres') },
     vectors,
   };
 }

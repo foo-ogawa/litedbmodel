@@ -1,6 +1,5 @@
 //! The placeholders of a statement, as its database takes them.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -112,7 +111,7 @@ pub(crate) fn placeholder_positions(sql: &str) -> impl Iterator<Item = usize> + 
 }
 
 /// Rewrite each placeholder ([`placeholder_positions`]) to the dialect placeholder form: PostgreSQL `$N`,
-/// MySQL/SQLite keep `?`.
+/// SQLite keep `?`.
 // @implements SQL-1, SQL-1-2
 pub(crate) fn render_placeholders(sql: &str, dialect_name: &str) -> String {
     if dialect_name != "postgres" {
@@ -130,251 +129,15 @@ pub(crate) fn render_placeholders(sql: &str, dialect_name: &str) -> String {
     out
 }
 
-/// MySQL reads a list compared with a DECIMAL column as a JSON_TABLE of DECIMAL(65,s), where s is the most digits one of
-/// its values has after the point. The generated code writes this type and starts a statement that has one with the mark.
+/// The generated code writes this type and starts a statement that has one with the mark.
 // @implements SQL-2, COL-3
 pub(crate) const DECIMAL_LIST: &str = "DECIMAL(65,s)";
 const DECIMAL_MARK: &str = "/*d*/";
 
-/// MySQL takes a list as one `?` for each of its values. The generated code writes the part of a statement that is said once
-/// for each value between [`LIST_START`] and [`LIST_END`], where each `?` takes a list, and starts such a statement with this.
-// @implements SQL-2
-const LIST_MARK: &str = "/*v*/";
-const LIST_START: &str = "/*[*/";
-const LIST_END: &str = "/*]*/";
-
-/// In such a part, the number of the value from 1; and how a time is read.
-// @implements SQL-2, REL-1, COND-14
-const VALUE_NUMBER: &str = "/*n*/";
-const TIME: &str = " AS DATETIME(6))";
-/// In such a part, that the nulls of its list are left out, unless it has nothing else; and the part that is NULL where its list
-/// has a null, and FALSE where it has none.
-// @implements SQL-2, COND-10
-const NULLS_LEFT_OUT: &str = "/*0*/";
-const HAS_NULL: &str = "/*1*/?";
-/// In such a part, that its list is NULL where it is not one of several values with a time of no day (10:11:12); and the part that is
-/// FALSE where its list is such a one, and TRUE where it is none.
-// @implements SQL-2, COND-10
-const TIMES_OF_DAY: &str = "/*3*/";
-const NO_TIMES_OF_DAY: &str = "/*3*/?";
-/// What is around the values of a list for a column of times, where each is a time of no day: the column is one of these.
-// @implements SQL-2, COND-14
-const OF_DAY: [&str; 2] = [
-    "SELECT v FROM JSON_TABLE(JSON_ARRAY(",
-    "), '$[*]' COLUMNS(v TIME(6) PATH '$')) _lm_times",
-];
-/// What is around the values of a list with a time of no day. A prepared statement compares the params of an `IN` with a TIME column
-/// as texts of six decimals, which are none of its texts.
-// @implements SQL-2, COND-10
-const TIMES: [&str; 2] = [
-    "SELECT JSON_UNQUOTE(v) FROM JSON_TABLE(JSON_ARRAY(",
-    "), '$[*]' COLUMNS(v JSON PATH '$')) _lm_times",
-];
-/// How a value of a DECIMAL column is read, whose scale is written for each, and in most of them; and a number no such column
-/// holds: one more digit after the point than a column has.
-// @implements SQL-2, COL-3
-const DECIMAL: &str = "CAST(? AS DECIMAL(65,s))";
-const DECIMAL_COMMON: &str = "CAST(? AS DECIMAL(65,30))";
-const NO_DECIMAL: &str = "0.0000000000000000000000000000001";
-
-/// `sql` with each part written as many times as its lists are long, and their values as its params, in the order of the text;
-/// `None` without the mark. The lists of one part are of one length: a list for each column of a key. An empty list, and one
-/// that was left out, is one NULL, which no row is equal to. One time alone is written twice: with an index MySQL finds by
-/// `= ?` the rows of a time with fewer decimals.
-// @implements SQL-2, COND-10, COND-14
-pub(crate) fn laid_out(sql: &str, params: &mut Vec<Value>) -> Option<String> {
-    let mut pieces = sql.strip_prefix(LIST_MARK)?.split(LIST_START);
-    let mut given = std::mem::take(params).into_iter();
-    let mut text = String::with_capacity(sql.len());
-    let head = pieces.next().unwrap_or_default();
-    text.push_str(head);
-    params.extend(given.by_ref().take(placeholder_positions(head).count()));
-    for piece in pieces {
-        let (part, rest) = piece.split_once(LIST_END).unwrap_or((piece, ""));
-        let mut lists: Vec<Vec<Value>> = given
-            .by_ref()
-            .take(part.matches('?').count())
-            .map(|list| match list {
-                Value::Arr(values) if !values.is_empty() => values,
-                _ => vec![Value::Null],
-            })
-            .collect();
-        let holds = !part.contains(TIMES_OF_DAY) || are_times_of_day(&lists[0]);
-        let told = match part {
-            HAS_NULL if lists[0].contains(&Value::Null) => Some("NULL"),
-            HAS_NULL => Some("FALSE"),
-            NO_TIMES_OF_DAY => Some(if holds { "FALSE" } else { "TRUE" }),
-            _ => None,
-        };
-        if let Some(told) = told {
-            text.push_str(told);
-            text.push_str(rest);
-            params.extend(given.by_ref().take(placeholder_positions(rest).count()));
-            continue;
-        }
-        if !holds {
-            lists = vec![vec![Value::Null]];
-        }
-        if part.contains(NULLS_LEFT_OUT) {
-            for list in &mut lists {
-                list.retain(|v| *v != Value::Null);
-                if list.is_empty() {
-                    list.push(Value::Null);
-                }
-            }
-        }
-        let whole = part.replace(NULLS_LEFT_OUT, "").replace(TIMES_OF_DAY, "");
-        let of_day = whole == "CAST(? AS DATETIME(6))"
-            && lists[0].iter().any(is_time_of_day)
-            && lists[0]
-                .iter()
-                .all(|v| *v == Value::Null || is_time_of_day(v));
-        let part = if of_day { "?" } else { whole.as_str() };
-        let numbered = part.contains(VALUE_NUMBER);
-        if part.contains(TIME)
-            && !numbered
-            && lists.iter().all(|l| l.len() == 1 && l[0] != Value::Null)
-        {
-            lists.iter_mut().for_each(|l| l.push(l[0].clone()));
-        }
-        let rows = lists.first().map_or(0, Vec::len);
-        let times = part == "?" && are_times_of_day(&lists[0]);
-        let around = if of_day {
-            OF_DAY
-        } else if times {
-            TIMES
-        } else {
-            ["", ""]
-        };
-        text.push_str(around[0]);
-        let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
-        for r in 0..rows {
-            text.push_str(if r > 0 { ", " } else { "" });
-            let mut row = part;
-            if let Some((before, after)) = row.split_once(VALUE_NUMBER) {
-                text.push_str(before);
-                text.push_str(&(r + 1).to_string());
-                row = after;
-            }
-            for value in lists.iter_mut().filter_map(Iterator::next) {
-                let at = row.find('?').unwrap_or(row.len());
-                let decimal = row[..at].ends_with("CAST(") && row[at - 5..].starts_with(DECIMAL);
-                let (from, to) = if decimal {
-                    (at - 5, at - 5 + DECIMAL.len())
-                } else {
-                    (at, at + 1)
-                };
-                text.push_str(&row[..from]);
-                row = &row[to..];
-                let place = if decimal {
-                    decimal_place(&value)
-                } else {
-                    Cow::Borrowed("?")
-                };
-                text.push_str(&place);
-                if place.contains('?') {
-                    params.push(value);
-                }
-            }
-            text.push_str(row);
-        }
-        text.push_str(around[1]);
-        text.push_str(rest);
-        params.extend(given.by_ref().take(placeholder_positions(rest).count()));
-    }
-    Some(text)
-}
-
-/// Has `list` several values, and is a time of no day one?
-// @implements SQL-2, COND-10
-fn are_times_of_day(list: &[Value]) -> bool {
-    list.len() > 1 && list.iter().any(is_time_of_day)
-}
-
-/// Is `value` a text that starts as a time of no day does: digits, a colon and a digit?
-// @implements SQL-2, COND-10
-fn is_time_of_day(value: &Value) -> bool {
-    let Value::Str(text) = value else {
-        return false;
-    };
-    let text = text.trim_start();
-    let Some((hours, rest)) = text.strip_prefix('-').unwrap_or(text).split_once(':') else {
-        return false;
-    };
-    !hours.is_empty()
-        && hours.bytes().all(|b| b.is_ascii_digit())
-        && rest.starts_with(|c: char| c.is_ascii_digit())
-}
-
-/// What stands for `value`, compared with a DECIMAL column: none of its digits is written in the statement.
-// @implements SQL-2, COL-3
-fn decimal_place(value: &Value) -> Cow<'static, str> {
-    let Value::Str(text) = value else {
-        return Cow::Borrowed(DECIMAL_COMMON);
-    };
-    match digits_of(text) {
-        // Of a text that is no number it is not known whether a number is one.
-        None => Cow::Borrowed("NULL"),
-        Some((whole, fraction)) if whole <= 35 && fraction <= 30 => Cow::Borrowed(DECIMAL_COMMON),
-        Some((whole, fraction)) if fraction > 30 || whole + fraction > 65 => {
-            Cow::Borrowed(NO_DECIMAL)
-        }
-        Some((_, fraction)) => Cow::Owned(DECIMAL.replace('s', &fraction.to_string())),
-    }
-}
-
-/// How many digits the number `text` writes has before the point and after it, the zeros at its ends left out; `None` where it
-/// is no number.
-// @implements SQL-2, COL-3
-fn digits_of(text: &str) -> Option<(i64, i64)> {
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    let unsigned = |s: &'_ str| -> usize { usize::from(s.starts_with(['-', '+'])) };
-    let text = text.trim_ascii();
-    let (mantissa, moved) = match text.split_once(['e', 'E']) {
-        None => (text, 0),
-        Some((mantissa, exponent)) => {
-            let size = &exponent[unsigned(exponent)..];
-            if size.is_empty() || !digits(size) {
-                return None;
-            }
-            // One too long to count is one of more digits than a column has.
-            let size = size.parse::<i64>().map_or(1 << 20, |n| n.min(1 << 20));
-            (
-                mantissa,
-                if exponent.starts_with('-') {
-                    -size
-                } else {
-                    size
-                },
-            )
-        }
-    };
-    let mantissa = &mantissa[unsigned(mantissa)..];
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
-        return None;
-    }
-    let count = |s: &str| i64::try_from(s.len()).unwrap_or(i64::MAX >> 1);
-    Some((
-        (count(whole.trim_start_matches('0')) + moved).max(0),
-        (count(fraction.trim_end_matches('0')) - moved).max(0),
-    ))
-}
-
 /// `sql` as its database takes it: of a statement of generated code with the mark, without it and with the scales of its
 /// lists written from `params`; else [`finalize_sql`].
 // @implements SQL-1, SQL-2, COL-3
-pub(crate) fn final_sql<'a>(
-    sql: &'a str,
-    dialect_name: &str,
-    params: &mut Vec<Value>,
-) -> FinalSql<'a> {
-    if let Some(text) = laid_out(sql, params) {
-        let scaled = text
-            .strip_prefix(DECIMAL_MARK)
-            .map(|t| write_scales(t, params));
-        return FinalSql::Rendered(scaled.unwrap_or(text).into());
-    }
+pub(crate) fn final_sql<'a>(sql: &'a str, dialect_name: &str, params: &[Value]) -> FinalSql<'a> {
     match sql.strip_prefix(DECIMAL_MARK) {
         Some(text) => FinalSql::Rendered(write_scales(text, params).into()),
         None => finalize_sql(sql, dialect_name),
@@ -628,7 +391,7 @@ pub(crate) mod tests {
         assert!(!vectors.is_empty());
         for (text, rendered) in &vectors {
             assert_eq!(&render_placeholders(text, "postgres"), rendered);
-            assert_eq!(&render_placeholders(text, "mysql"), text);
+            assert_eq!(&render_placeholders(text, "sqlite"), text);
         }
     }
 
@@ -636,90 +399,19 @@ pub(crate) mod tests {
     #[test]
     fn the_scales_of_decimal_lists_are_of_their_values() {
         let list = Value::Arr(["1", "0.50", "1e-3"].map(|s| Value::Str(s.into())).to_vec());
-        let sql = "a = ? AND 'x?D' = 'x' AND id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,s) PATH '$')) jt)";
+        let sql = "a = ? AND 'x?D' = 'x' AND id IN (SELECT value FROM json_each(?) WHERE CAST(value AS DECIMAL(65,s)) > 0)";
         assert_eq!(
             write_scales(sql, &[Value::Int(1), list]),
             sql.replace("65,s", "65,3")
         );
-        let sql = "(a, b) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,s) PATH '$[0]', c1 DECIMAL(65,s) PATH '$[1]')) jt)";
+        let sql = "WITH rows AS (SELECT value FROM json_each(?)) SELECT CAST(value AS DECIMAL(65,s)) /* '$[0]' */, CAST(value AS DECIMAL(65,s)) /* '$[1]' */ FROM rows";
         let tuples = Value::Str(r#"[[1,"2.25"],["3.5",4]]"#.into());
         let expected = sql.replacen("65,s", "65,1", 1).replacen("65,s", "65,2", 1);
         assert_eq!(write_scales(sql, &[tuples]), expected);
-        let sql = "k IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,s) PATH '$')) jt)";
+        let sql = "WITH rows AS (SELECT value FROM json_each(?)) SELECT CAST(value AS DECIMAL(65,s)) FROM rows";
         assert_eq!(
             write_scales(sql, &[Value::Null]),
             sql.replace("65,s", "65,0")
         );
-    }
-
-    // @verifies SQL-2, COND-10
-    #[test]
-    fn a_part_is_written_once_for_each_value_of_its_lists() {
-        let ints = |of: &[i64]| Value::Arr(of.iter().map(|n| Value::Int(*n)).collect());
-        let texts = Value::Arr(["x", "y"].map(|s| Value::Str(s.into())).to_vec());
-        let (x, y) = (Value::Str("x".into()), Value::Str("y".into()));
-        let int = Value::Int;
-        let text = |s: &str| Value::Str(s.into());
-        for (sql, mut params, expected, bound) in [
-            (
-                "/*v*/a = ? AND b IN (/*[*/?/*]*/) AND c = ?",
-                vec![int(1), ints(&[2, 3]), int(4)],
-                "a = ? AND b IN (?, ?) AND c = ?",
-                vec![int(1), int(2), int(3), int(4)],
-            ),
-            (
-                "/*v*/(a, b) IN (/*[*/(?, ?)/*]*/)",
-                vec![ints(&[1, 2]), texts],
-                "(a, b) IN ((?, ?), (?, ?))",
-                vec![int(1), x, int(2), y],
-            ),
-            (
-                "/*v*/a NOT IN (/*[*/?/*]*/)",
-                vec![ints(&[])],
-                "a NOT IN (?)",
-                vec![Value::Null],
-            ),
-            (
-                "/*v*/(a, b) IN (/*[*/(?, ?)/*]*/) AND c = ?",
-                vec![Value::Null, Value::Null, int(5)],
-                "(a, b) IN ((?, ?)) AND c = ?",
-                vec![Value::Null, Value::Null, int(5)],
-            ),
-            (
-                "/*v*/a = '?' /* ? */ AND b IN (/*[*/?/*]*/)",
-                vec![ints(&[1, 2])],
-                "a = '?' /* ? */ AND b IN (?, ?)",
-                vec![int(1), int(2)],
-            ),
-            ("/*v*/a IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/) AND b = ?", vec![Value::Arr(vec![text("1.5"), Value::Null, text("1e-30")]), text("z")], "a IN (CAST(? AS DECIMAL(65,30)), CAST(? AS DECIMAL(65,30)), CAST(? AS DECIMAL(65,30))) AND b = ?", vec![text("1.5"), Value::Null, text("1e-30"), text("z")]),
-            ("/*v*/a IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/) AND b = ?", vec![Value::Arr(vec![text("9999999999999999999999999999999999999999"), text("9999999999999999999999999999999999999999.25")]), text("z")], "a IN (CAST(? AS DECIMAL(65,0)), CAST(? AS DECIMAL(65,2))) AND b = ?", vec![text("9999999999999999999999999999999999999999"), text("9999999999999999999999999999999999999999.25"), text("z")]),
-            ("/*v*/a IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/) AND b = ?", vec![Value::Arr(vec![text("999999999999999999999999999999999999999999999999999999999999999999"), text("1e-31"), text(&"9".repeat(5000)), text("1e999999999999999999999999999999")]), text("z")], "a IN (0.0000000000000000000000000000001, 0.0000000000000000000000000000001, 0.0000000000000000000000000000001, 0.0000000000000000000000000000001) AND b = ?", vec![text("z")]),
-            ("/*v*/a IN (/*[*/CAST(? AS DECIMAL(65,s))/*]*/) AND b = ?", vec![Value::Arr(vec![text("1') OR ('1'='1"), text("0) OR (1=1"), text("１２"), text(""), text("abc"), text("1 2"), text("1e"), text("-"), text(&"x".repeat(5000))]), text("z")], "a IN (NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) AND b = ?", vec![text("z")]),
-            ("/*v*/a = ? AND k IN (/*[*/?/*]*/) AND b = ?", vec![Value::Int(1), Value::Arr(vec![text("10:11:12"), Value::Null, text("x")]), text("z")], "a = ? AND k IN (SELECT JSON_UNQUOTE(v) FROM JSON_TABLE(JSON_ARRAY(?, ?, ?), '$[*]' COLUMNS(v JSON PATH '$')) _lm_times) AND b = ?", vec![Value::Int(1), text("10:11:12"), Value::Null, text("x"), text("z")]),
-            ("/*v*/k IN (/*[*/?/*]*/)", vec![Value::Arr(vec![text("-100:00:00")])], "k IN (?)", vec![text("-100:00:00")]),
-            ("/*v*/k IN (/*[*/?/*]*/)", vec![Value::Arr(vec![text("2026-01-02 10:11:12"), text("a:1"), text(":1"), text("1:")])], "k IN (?, ?, ?, ?)", vec![text("2026-01-02 10:11:12"), text("a:1"), text(":1"), text("1:")]),
-            ("/*v*/(k IN (/*[*/?/*0*//*]*/) OR /*[*//*1*/?/*]*/) AND b = ?", vec![Value::Arr(vec![text("a"), Value::Null, text("b")]), Value::Arr(vec![text("a"), Value::Null, text("b")]), text("z")], "(k IN (?, ?) OR NULL) AND b = ?", vec![text("a"), text("b"), text("z")]),
-            ("/*v*/(k IN (/*[*/?/*0*//*]*/) OR /*[*//*1*/?/*]*/) AND b = ?", vec![Value::Arr(vec![text("a")]), Value::Arr(vec![text("a")]), text("z")], "(k IN (?) OR FALSE) AND b = ?", vec![text("a"), text("z")]),
-            ("/*v*/(k IN (/*[*/?/*0*//*]*/) OR /*[*//*1*/?/*]*/) AND b = ?", vec![Value::Arr(vec![Value::Null]), Value::Arr(vec![Value::Null]), text("z")], "(k IN (?) OR NULL) AND b = ?", vec![Value::Null, text("z")]),
-            ("/*v*/(k IN (/*[*/?/*0*//*]*/) OR /*[*//*1*/?/*]*/) AND b = ?", vec![Value::Arr(vec![]), Value::Arr(vec![]), text("z")], "(k IN (?) OR NULL) AND b = ?", vec![Value::Null, text("z")]),
-            ("/*v*/k IN (/*[*/CAST(? AS DECIMAL(65,s))/*0*//*]*/)", vec![Value::Arr(vec![text("1.5"), Value::Null])], "k IN (CAST(? AS DECIMAL(65,30)))", vec![text("1.5")]),
-            ("/*v*/NOT (k IN (/*[*/?/*0*//*]*/) OR NOT /*[*//*3*/?/*]*/ AND (k, 1) IN (/*[*/(?/*0*//*3*/, 1)/*]*/)) AND b = ?", vec![Value::Arr(vec![text("a"), text("7"), Value::Null]), Value::Arr(vec![text("a"), text("7"), Value::Null]), Value::Arr(vec![text("a"), text("7"), Value::Null]), text("z")], "NOT (k IN (?, ?) OR NOT TRUE AND (k, 1) IN ((?, 1))) AND b = ?", vec![text("a"), text("7"), Value::Null, text("z")]),
-            ("/*v*/NOT (k IN (/*[*/?/*0*//*]*/) OR NOT /*[*//*3*/?/*]*/ AND (k, 1) IN (/*[*/(?/*0*//*3*/, 1)/*]*/)) AND b = ?", vec![Value::Arr(vec![text("10:11:12")]), Value::Arr(vec![text("10:11:12")]), Value::Arr(vec![text("10:11:12")]), text("z")], "NOT (k IN (?) OR NOT TRUE AND (k, 1) IN ((?, 1))) AND b = ?", vec![text("10:11:12"), Value::Null, text("z")]),
-            ("/*v*/NOT (k IN (/*[*/?/*0*//*]*/) OR NOT /*[*//*3*/?/*]*/ AND (k, 1) IN (/*[*/(?/*0*//*3*/, 1)/*]*/)) AND b = ?", vec![Value::Arr(vec![text("a"), Value::Null, text("10:11")]), Value::Arr(vec![text("a"), Value::Null, text("10:11")]), Value::Arr(vec![text("a"), Value::Null, text("10:11")]), text("z")], "NOT (k IN (SELECT JSON_UNQUOTE(v) FROM JSON_TABLE(JSON_ARRAY(?, ?), '$[*]' COLUMNS(v JSON PATH '$')) _lm_times) OR NOT FALSE AND (k, 1) IN ((?, 1), (?, 1))) AND b = ?", vec![text("a"), text("10:11"), text("a"), text("10:11"), text("z")]),
-            ("/*v*/NOT (k IN (/*[*/?/*0*//*]*/) OR NOT /*[*//*3*/?/*]*/ AND (k, 1) IN (/*[*/(?/*0*//*3*/, 1)/*]*/)) AND b = ?", vec![Value::Arr(vec![]), Value::Arr(vec![]), Value::Arr(vec![]), text("z")], "NOT (k IN (?) OR NOT TRUE AND (k, 1) IN ((?, 1))) AND b = ?", vec![Value::Null, Value::Null, text("z")]),
-            ("/*v*/k NOT IN (/*[*/CAST(? AS DATETIME(6))/*]*/) AND b = ?", vec![Value::Arr(vec![text("10:11:12")]), text("z")], "k NOT IN (SELECT v FROM JSON_TABLE(JSON_ARRAY(?), '$[*]' COLUMNS(v TIME(6) PATH '$')) _lm_times) AND b = ?", vec![text("10:11:12"), text("z")]),
-            ("/*v*/k NOT IN (/*[*/CAST(? AS DATETIME(6))/*]*/) AND b = ?", vec![Value::Arr(vec![text("08:05:00"), Value::Null, text("-1:00:00.25")]), text("z")], "k NOT IN (SELECT v FROM JSON_TABLE(JSON_ARRAY(?, ?, ?), '$[*]' COLUMNS(v TIME(6) PATH '$')) _lm_times) AND b = ?", vec![text("08:05:00"), Value::Null, text("-1:00:00.25"), text("z")]),
-            ("/*v*/k NOT IN (/*[*/CAST(? AS DATETIME(6))/*]*/) AND b = ?", vec![Value::Arr(vec![text("10:11:12"), text("2026-01-02 10:11:12")]), text("z")], "k NOT IN (CAST(? AS DATETIME(6)), CAST(? AS DATETIME(6))) AND b = ?", vec![text("10:11:12"), text("2026-01-02 10:11:12"), text("z")]),
-            ("/*v*/VALUES /*[*/ROW(/*n*/, CAST(? AS DECIMAL(65,s)), ?)/*]*/", vec![Value::Arr(vec![text("1"), text("2")]), Value::Arr(vec![text("x"), text("y")])], "VALUES ROW(1, CAST(? AS DECIMAL(65,30)), ?), ROW(2, CAST(? AS DECIMAL(65,30)), ?)", vec![text("1"), text("x"), text("2"), text("y")]),
-            ("/*v*/a IN (/*[*/CAST(? AS DATETIME(6))/*]*/)", vec![Value::Arr(vec![text("2026-01-02 03:04:05.4")])], "a IN (CAST(? AS DATETIME(6)), CAST(? AS DATETIME(6)))", vec![text("2026-01-02 03:04:05.4"), text("2026-01-02 03:04:05.4")]),
-            ("/*v*/a IN (/*[*/CAST(? AS DATETIME(6))/*]*/)", vec![Value::Arr(vec![text("2026-01-02"), text("2026-01-03")])], "a IN (CAST(? AS DATETIME(6)), CAST(? AS DATETIME(6)))", vec![text("2026-01-02"), text("2026-01-03")]),
-            ("/*v*/a IN (/*[*/CAST(? AS DATETIME(6))/*]*/)", vec![Value::Arr(vec![])], "a IN (CAST(? AS DATETIME(6)))", vec![Value::Null]),
-        ] {
-            assert_eq!(laid_out(sql, &mut params).as_deref(), Some(expected));
-            assert_eq!(params, bound);
-        }
-        let mut params = vec![ints(&[1])];
-        assert_eq!(laid_out("SELECT 1 WHERE a IN (?)", &mut params), None);
-        assert_eq!(params, [ints(&[1])]);
     }
 }

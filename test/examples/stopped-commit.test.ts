@@ -1,7 +1,7 @@
 /** The COMMIT of a request that was given up is stopped by a middleware: nothing the transaction wrote stays. */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, Middleware, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import {  pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const StopWhenAborted = DBModel.createMiddleware({
   state: { signal: undefined as AbortSignal | undefined },
@@ -13,7 +13,7 @@ const StopWhenAborted = DBModel.createMiddleware({
 
 const databases: readonly (readonly [string, DBConfig])[] = [
   ['sqlite', { driver: 'sqlite', database: ':memory:' }],
-  ...(skipIntegrationTests ? [] : [['postgres', pgConfig], ['mysql', mysqlConfig]] as const),
+  ...(skipIntegrationTests ? [] : [['postgres', pgConfig], ] as const),
 ];
 
 // @verifies(ts) GEN-13, TX-1

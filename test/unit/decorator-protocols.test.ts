@@ -38,7 +38,7 @@ const ALIASES = [
   `--alias:behavior-contracts/runtime=${resolve(ROOT, 'node_modules/behavior-contracts/dist/runtime.js')}`,
   `--alias:behavior-contracts=${resolve(ROOT, 'node_modules/behavior-contracts/dist/index.js')}`,
 ];
-const EXTERNALS = ['--external:pg', '--external:mysql2', '--external:better-sqlite3'];
+const EXTERNALS = ['--external:pg',  '--external:better-sqlite3'];
 
 interface Protocol { readonly name: string; readonly legacy: boolean }
 const PROTOCOLS: readonly Protocol[] = [

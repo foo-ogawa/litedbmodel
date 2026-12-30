@@ -76,7 +76,6 @@ describe('createSqliteDriver', () => {
 
 // @verifies CONF-14
 describe('DBHandler.getPool() of SQLite', () => {
-  // src/DBHandler.ts@a93f47ca lines 261-266: only a PostgreSQL or a MySQL driver has a pool
   it('fails', () => {
     expect(() => initDBHandler(config).getPool()).toThrow();
   });

@@ -8,22 +8,21 @@ import { join, resolve } from 'node:path';
 import { expect, expectTypeOf, it, onTestFinished } from 'vitest';
 import { closeAllPools, DBModel, Middleware, type DBConfig } from '../../src';
 import { ConfAuthorReport, Conformance, ConfPost, ConfTag, ConfUser } from '../../conformance/declarations';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { pgConfig } from '../helpers/setup';
 
 const OWN = 'scp_types_ts';
 const SCHEMA = (JSON.parse(readFileSync(resolve(__dirname, '../../conformance/vectors-livedb/livedb.json'), 'utf8')) as { schema: string[] }).schema;
-const MYSQL: DBConfig = { ...mysqlConfig, user: process.env.TEST_MYSQL_ROOT_USER || 'root', password: process.env.TEST_MYSQL_ROOT_PASSWORD || 'testpass' };
 
 // @verifies FR-010-02
-it.each(['sqlite', 'postgres', 'mysql'] as const)('a relation, a key and a computed column have an ordinary type on %s', async (db) => {
+it.each(['sqlite', 'postgres'] as const)('a relation, a key and a computed column have an ordinary type on %s', async (db) => {
   const dir = mkdtempSync(join(tmpdir(), 'lm-types-'));
-  const config = (database: string): DBConfig => ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database }, mysql: { ...MYSQL, database } })[db];
+  const config = (database: string): DBConfig => ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database } })[db];
   onTestFinished(async () => {
     await closeAllPools();
     rmSync(dir, { recursive: true });
   });
   if (db !== 'sqlite') {
-    const Admin = DBModel.createDBBase(config(db === 'postgres' ? pgConfig.database : 'mysql'));
+    const Admin = DBModel.createDBBase(config(pgConfig.database));
     await Middleware.run(async () => {
       await Admin.execute(`DROP DATABASE IF EXISTS ${OWN}${db === 'postgres' ? ' WITH (FORCE)' : ''}`);
       await Admin.execute(`CREATE DATABASE ${OWN}`);

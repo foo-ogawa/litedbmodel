@@ -1,11 +1,11 @@
 // Phase B (#83, go) — LIVE-DB integration tests for the public Transaction() boundary + the
-// tx-completeness primitives on REAL Postgres (:5433) + MySQL (:3307). The go mirror of rust's
+// tx-completeness primitives on REAL Postgres (:5433). The go mirror of rust's
 // tests/tx_boundary.rs + the tx_isolation live proof. These exercise the UNMODIFIED production path
 // (Transaction → TransactionDecided → withTransactionDecidedIsolated on an OWNED *sql.Tx, each op
 // JOINing the ambient tx; the test helper seamRunGuarded issues each write as a write leaf does: checkWrite,
 // then seamRun) against real engines:
 //
-//	(1) MULTI-OP ATOMICITY — Transaction(func(){ opA-insert; opB-insert }) → both commit; a recording
+//(1) MULTI-OP ATOMICITY — Transaction(func(){ opA-insert; opB-insert }) → both commit; a recording
 //	    driver asserts EXACTLY ONE BeginTx / ONE COMMIT / ONE *sql.Tx for the whole boundary. opB
 //	    PK-collides → opA's row ALSO rolled back (ONE BeginTx + ONE ROLLBACK, zero COMMIT), verified
 //	    by reading DB rows. (The teeth: TestBoundaryJoinMutationRED documents the disable-join RED.)
@@ -13,21 +13,21 @@
 //	    inside → succeeds. All on the live path.
 //	(3) ISOLATION — REPEATABLE READ holds the snapshot vs READ COMMITTED sees the concurrent commit
 //	    (behavioral, both dialects).
-//	(4) RETRY — REAL contention: PG SERIALIZABLE write-skew → 40001; MySQL deadlock → 1213; the loser
-//	    retries and both commit; a non-retryable error does NOT retry.
 //	(5) NESTED — one BeginTx/COMMIT; an inner error rolls back the whole tx.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 (same gate as tx_isolation_test.go). Requires the
-// dockerized PG (:5433) + MySQL (:3307):
+// dockerized PG (:5433):
 //
-//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //	LITEDBMODEL_TX_ISOLATION=1 go test ./litedbmodel_runtime/ -run TxBoundary -v
 
 package litedbmodel_runtime
 
 import (
+	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -61,10 +61,7 @@ var registerLiveRecOnce sync.Once
 
 func registerLiveRecDrivers() {
 	registerLiveRecOnce.Do(func() {
-		// pgx-rec wraps the pgx stdlib driver; mysql-scp-rec wraps the RETURNING-emulating driver.
 		sql.Register("pgx-rec", liveRecDriver{base: &pgxstd.Driver{}})
-		registerMysqlScp()
-		sql.Register("mysql-scp-rec", liveRecDriver{base: scpMysqlDriver{}})
 	})
 }
 
@@ -81,23 +78,6 @@ func openPgRec(t *testing.T) (*sql.DB, *recSink) {
 	db.SetMaxOpenConns(defaultPoolSize)
 	if err := db.Ping(); err != nil {
 		t.Fatalf("pg ping: %v", err)
-	}
-	return db, liveRecSinkFor(dsn)
-}
-
-func openMysqlRec(t *testing.T) (*sql.DB, *recSink) {
-	t.Helper()
-	registerLiveRecDrivers()
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s",
-		envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"),
-		envOr("TEST_MYSQL_HOST", "127.0.0.1"), envOr("TEST_MYSQL_PORT", "3307"), envOr("TEST_MYSQL_DB", "testdb"))
-	db, err := sql.Open("mysql-scp-rec", dsn)
-	if err != nil {
-		t.Fatalf("mysql connect: %v", err)
-	}
-	db.SetMaxOpenConns(defaultPoolSize)
-	if err := db.Ping(); err != nil {
-		t.Fatalf("mysql ping: %v", err)
 	}
 	return db, liveRecSinkFor(dsn)
 }
@@ -165,7 +145,7 @@ func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 	return out
 }
 
-// cellInt coerces a scanned column (float64 per scanCell, or int64 / string from PG/MySQL) to int64.
+// cellInt coerces a scanned column (float64 per scanCell, or int64 / string from PG) to int64.
 func cellInt(row map[string]any, k string) int64 {
 	switch t := row[k].(type) {
 	case int64:
@@ -430,84 +410,6 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink) {
 	t.Logf("PG write-skew retry: both committed after %d BEGIN (retry absorbed 40001)", begins)
 }
 
-// retryMysqlDeadlock — two concurrent txs update two rows in OPPOSITE order → InnoDB deadlock (1213);
-// the loser retries and BOTH commit. The loser's 1213 reaches isRetryableTxError as the concrete
-// *mysql.MySQLError through SqlFailure.Unwrap(), and its number decides; a deadlock must race in the run.
-func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink) {
-	if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s", isoTbl)); err != nil {
-		t.Fatalf("clear: %v", err)
-	}
-	if _, err := db.Exec(fmt.Sprintf("INSERT INTO %s (id, worker, seq) VALUES (1, 500, 10), (2, 500, 20)", isoTbl)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	sink.reset()
-
-	ctx := testCtxDB(db)
-	defer ctx.closeScope()
-	o := DefaultTransactionOptions()
-	o.RetryDurationMs = 5
-
-	// Run the deadlock scenario, repeating up to N rounds until a retry actually fires (a deadlock
-	// raced). A two-party barrier (firstDone) ensures BOTH workers hold their first row-lock before
-	// either grabs the second → InnoDB detects the cycle and raises 1213 on the loser. A genuine
-	// deadlock MUST race so the classifier is truly exercised.
-	deadlockFired := false
-	for round := 0; round < 25 && !deadlockFired; round++ {
-		sink.reset()
-
-		var firstDone sync.WaitGroup
-		firstDone.Add(2)
-		release := make(chan struct{})
-		var releaseOnce sync.Once
-		var wg sync.WaitGroup
-		errs := make([]error, 2)
-		for i := 0; i < 2; i++ {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
-				first, second := int64(1), int64(2)
-				if i == 1 {
-					first, second = 2, 1 // opposite lock order → deadlock
-				}
-				done := false
-				wctx := ctx.withScope() // each worker is a separate request
-				defer wctx.closeScope()
-				_, e := Transaction(wctx, "mysql", o, func(txCtx *ExecutionContext) (int, error) {
-					if _, err := seamRun(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = ?", isoTbl), []any{first}, writeIntent()); err != nil {
-						return 0, err
-					}
-					// Signal "first lock held" exactly once per worker; wait until BOTH have.
-					if !done {
-						done = true
-						firstDone.Done()
-						firstDone.Wait()
-						releaseOnce.Do(func() { close(release) })
-						<-release
-					}
-					_, err := seamRun(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = ?", isoTbl), []any{second}, writeIntent())
-					return 0, err
-				})
-				errs[i] = e
-			}(i)
-		}
-		wg.Wait()
-		for i, e := range errs {
-			if e != nil {
-				t.Errorf("MySQL retry: worker %d must eventually commit (retry should have absorbed 1213), got %v", i, e)
-			}
-		}
-		// Phase D (#94): a fired retry re-issues BEGIN through the seam ⇒ >2 BEGIN in the tx-control log.
-		begins, _, _ := sink.txControlCounts()
-		if begins > 2 {
-			deadlockFired = true
-			t.Logf("MySQL deadlock retry: both committed after %d BEGIN (retry absorbed 1213)", begins)
-		}
-	}
-	if !deadlockFired {
-		t.Errorf("MySQL retry proof inconclusive: no deadlock raced in 25 rounds (cannot confirm the 1213 classifier fired)")
-	}
-}
-
 // nonRetryableDoesNotRetry — a unique-collision (non-retryable) inside a boundary fails on the FIRST
 // attempt (no retry), even with retryOnError=true.
 func nonRetryableDoesNotRetry(t *testing.T, db *sql.DB, sink *recSink, dialect string) {
@@ -616,26 +518,43 @@ func TestTxBoundary_postgres(t *testing.T) {
 	t.Log("PG TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (40001, decided by its number) + nested — all green")
 }
 
-// @verifies TX-10-01, TX-10-1, TX-9-01, GEN-3-01, FR-007-01
-func TestTxBoundary_mysql(t *testing.T) {
+// @verifies REQ-2
+func TestPgTransactionConcurrentStatementsLive(t *testing.T) {
 	if !txIsoEnabled() {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
+		t.Skip("set LITEDBMODEL_TX_ISOLATION=1 for PostgreSQL")
 	}
-	db, sink := openMysqlRec(t)
-	defer db.Close()
-	resetIso(t, db, "INT")
-	multiOpAtomicityCommit(t, db, sink, "mysql")
-	resetIso(t, db, "INT")
-	multiOpAtomicityRollback(t, db, sink, "mysql")
-	resetIso(t, db, "INT")
-	guardLive(t, db, "mysql")
-	resetIso(t, db, "INT")
-	isolationBehavior(t, db, "mysql")
-	resetIso(t, db, "INT")
-	retryMysqlDeadlock(t, db, sink)
-	resetIso(t, db, "INT")
-	nonRetryableDoesNotRetry(t, db, sink, "mysql")
-	resetIso(t, db, "INT")
-	nestedOneBeginCommit(t, db, sink, "mysql")
-	t.Log("MYSQL TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (1213, decided by its number) + nested — all green")
+	db := openPgIso(t)
+	t.Cleanup(func() { db.Close() })
+	err := Middleware.Run(context.Background(), func(ctx context.Context) error {
+		_, err := Transaction(ContextForDBCtx(ctx, db), "postgres", DefaultTransactionOptions(), func(tx *ExecutionContext) (int, error) {
+			const workers = 8
+			var group sync.WaitGroup
+			var failures [workers]error
+			start := make(chan struct{})
+			for worker := range workers {
+				group.Go(func() {
+					<-start
+					for attempt := range 20 {
+						want := int64(attempt*workers + worker)
+						rows, err := seamExecute(tx, "SELECT $1::bigint AS v", []any{want}, readIntent())
+						if err != nil {
+							failures[worker] = err
+							return
+						}
+						if len(rows) != 1 || rowOf(rows[0])["v"] != want {
+							failures[worker] = fmt.Errorf("concurrent query for %d got %v", want, rows)
+							return
+						}
+					}
+				})
+			}
+			close(start)
+			group.Wait()
+			return 0, errors.Join(failures[:]...)
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

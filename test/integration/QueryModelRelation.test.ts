@@ -3,12 +3,12 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DBModel, closeAllPools, column, hasMany, model, sql } from '../../src';
 import type { ColumnsOf } from '../../src';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import {  pgConfig } from '../helpers/setup';
 
 const configs = {
   sqlite: { database: ':memory:', driver: 'sqlite', max: 1 },
   postgres: { ...pgConfig, driver: 'postgres' },
-  mysql: { ...mysqlConfig, driver: 'mysql' },
+
 } as const;
 
 function defineModels(driver: keyof typeof configs) {
@@ -58,7 +58,7 @@ function defineModels(driver: keyof typeof configs) {
 afterAll(() => closeAllPools());
 
 // @verifies QM-1-01, REL-3-01, FR-035-01
-describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (driver) => {
+describe.each(['sqlite', 'postgres', ] as const)('%s', (driver) => {
   let m: ReturnType<typeof defineModels>;
 
   const drop = async () => { for (const t of ['qmr_child', 'qmr_parent']) await m.Base.execute(`DROP TABLE IF EXISTS ${t}`); };

@@ -1,7 +1,7 @@
 {
   "suite": "dialect",
   "corpusVersion": 5,
-  "note": "Dialect primitive orderByNulls: PG/SQLite native NULLS, MySQL IS NULL emulation.",
+  "note": "Dialect primitive orderByNulls: PG/SQLite native NULLS.",
   "vectors": [
     {
       "name": "orderByNulls sqlite ASC NULLS FIRST",
@@ -98,54 +98,6 @@
         "nulls": "LAST"
       },
       "expected": "created_at DESC NULLS LAST"
-    },
-    {
-      "name": "orderByNulls mysql ASC NULLS FIRST",
-      "kind": "dialect",
-      "dialect": "mysql",
-      "primitive": "orderByNulls",
-      "args": {
-        "expr": "created_at",
-        "dir": "ASC",
-        "nulls": "FIRST"
-      },
-      "expected": "created_at IS NULL DESC, created_at ASC"
-    },
-    {
-      "name": "orderByNulls mysql ASC NULLS LAST",
-      "kind": "dialect",
-      "dialect": "mysql",
-      "primitive": "orderByNulls",
-      "args": {
-        "expr": "created_at",
-        "dir": "ASC",
-        "nulls": "LAST"
-      },
-      "expected": "created_at IS NULL ASC, created_at ASC"
-    },
-    {
-      "name": "orderByNulls mysql DESC NULLS FIRST",
-      "kind": "dialect",
-      "dialect": "mysql",
-      "primitive": "orderByNulls",
-      "args": {
-        "expr": "created_at",
-        "dir": "DESC",
-        "nulls": "FIRST"
-      },
-      "expected": "created_at IS NULL DESC, created_at DESC"
-    },
-    {
-      "name": "orderByNulls mysql DESC NULLS LAST",
-      "kind": "dialect",
-      "dialect": "mysql",
-      "primitive": "orderByNulls",
-      "args": {
-        "expr": "created_at",
-        "dir": "DESC",
-        "nulls": "LAST"
-      },
-      "expected": "created_at IS NULL ASC, created_at DESC"
     }
   ]
 }

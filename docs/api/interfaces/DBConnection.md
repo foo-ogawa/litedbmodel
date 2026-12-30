@@ -16,12 +16,12 @@ One connection, as `acquireConnection()` returns it and `transaction()` takes it
 ### query()
 
 ```ts
-query(sql: string, params?: unknown[], keys?: MysqlKeys, exact?: boolean): Promise<QueryResult>;
+query(sql: string, params?: unknown[], keys?: undefined, exact?: boolean): Promise<QueryResult>;
 ```
 
 Defined in: [drivers/types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/types.ts)
 
-Execute a query on this connection. `keys`: on MySQL, what gives the primary keys of the rows it writes (`import('../scp/exec-context').StatementIntent.keys`). `exact`: for one who knows the type of each column. On SQLite an integer is a `bigint`; without it, a `number`, or its digits when a `number` does not hold it. On PostgreSQL and MySQL a JSON document is its text; without it, its value.
+Execute a query on this connection. `exact`: for one who knows the type of each column. On SQLite an integer is a `bigint`; without it, a `number`, or its digits when a `number` does not hold it. On PostgreSQL a JSON document is its text; without it, its value.
 
 #### Parameters
 
@@ -29,7 +29,7 @@ Execute a query on this connection. `keys`: on MySQL, what gives the primary key
 | ------ | ------ |
 | `sql` | `string` |
 | `params?` | `unknown[]` |
-| `keys?` | `MysqlKeys` |
+| `keys?` | `undefined` |
 | `exact?` | `boolean` |
 
 #### Returns

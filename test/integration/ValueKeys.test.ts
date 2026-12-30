@@ -5,7 +5,7 @@
 import 'reflect-metadata';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DBModel, Middleware, closeAllPools, column, hasMany, model, type ColumnsOf, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import {  pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const T = `ts_value_keys_${process.pid}`;
 const SQLITE: DBConfig = { driver: 'sqlite', database: ':memory:' };
@@ -54,12 +54,6 @@ class DocModel extends DBModel {
 }
 const Doc = DocModel as typeof DocModel & ColumnsOf<DocModel>;
 
-@model(`${T}_stamp`)
-class StampModel extends DBModel {
-  @column.bigint({ primaryKey: true }) id?: bigint;
-  @column.datetime() at?: string;
-}
-const Stamp = StampModel as typeof StampModel & ColumnsOf<StampModel>;
 
 const run = async (config: DBConfig, ddl: string[], body: () => Promise<void>): Promise<void> => {
   DBModel.setConfig(config);
@@ -124,15 +118,5 @@ describe.skipIf(skipIntegrationTests)('values as keys and as batch rows', () => 
     expect((await Doc.find([])).map((r) => r.n)).toEqual([0n, 0n]);
   }));
 
-  it('mysql: a list of texts of a TIMESTAMP with offsets finds its rows', () => run(mysqlConfig, [
-    ...table('stamp', 'id INT PRIMARY KEY, at TIMESTAMP(6) NULL'),
-    `INSERT INTO ${T}_stamp VALUES (1, '2026-01-02 03:04:05.123456+00:00'), (2, '2026-03-29 01:30:00+09:00')`,
-  ], async () => {
-    const [one, two] = ['2026-01-02 03:04:05.123456+00:00', '2026-03-29 01:30:00+09:00'];
-    const ids = async (conditions: unknown): Promise<unknown> => (await Stamp.find(conditions as never, { order: Stamp.id.asc() })).map((r) => r.id);
-    expect(await ids([[Stamp.at, [one, two]]])).toEqual([1n, 2n]);
-    expect(await ids([[Stamp.at, [one, '2030-01-01 00:00:00']]])).toEqual([1n]);
-    expect([await ids(Stamp.at.notIn([one, '2030-01-01 00:00:00'] as never)), await ids(Stamp.at.notIn([one, two] as never)), await ids(Stamp.at.notIn([one, null] as never))]).toEqual([[2n], [], []]);
-    expect(await ids([[[Stamp.id, Stamp.at], [[1n, one], [2n, one], [2n, two]]]])).toEqual([1n, 2n]);
-  }));
+
 });

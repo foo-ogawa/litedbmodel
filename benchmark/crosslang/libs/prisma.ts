@@ -1,8 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import type { PrismaClient } from './generated/postgresql/client.js';
-import { MYSQL, note, PG, POOL, sent, type Dialect, type Library } from './library.js';
+import { note, PG, POOL, sent, type Dialect, type Library } from './library.js';
 
 /** A name for each statement: the setting of the adapter that keeps them prepared. */
 // @implements BENCH-3
@@ -12,13 +11,12 @@ const nameOf = (sql: string): string => { let n = names.get(sql); if (n === unde
 /** `named`: its statements stay prepared. */
 // @implements BENCH-3
 export async function open(d: Dialect, pool?: any, named = false): Promise<Library> {
-  // The clients of the three databases have the same methods for the same models.
+  // The clients of the two databases have the same methods for the same models.
   const provider: string = d === 'postgres' ? 'postgresql' : d;
   const { PrismaClient: Client } = await import(`./generated/${provider}/client.js`);
   const prisma: PrismaClient = new Client({
     log: sent === undefined ? [] : [{ emit: 'event', level: 'query' }],
     adapter: d === 'postgres' ? new PrismaPg(pool ?? { ...PG, max: POOL }, named ? { statementNameGenerator: (query) => nameOf(query.sql) } : undefined)
-      : d === 'mysql' ? new PrismaMariaDb({ ...MYSQL, connectionLimit: POOL, allowPublicKeyRetrieval: true })
       : new PrismaBetterSqlite3({ url: ':memory:' }),
   });
   if (sent !== undefined) prisma.$on('query' as never, (event: { query: string }) => note(event.query));

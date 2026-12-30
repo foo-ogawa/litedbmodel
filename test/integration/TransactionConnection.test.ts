@@ -1,12 +1,12 @@
 /**
  * Every statement of a transaction runs on the connection it began on, also when the middlewares of its statements change while it is
- * open. PostgreSQL and MySQL, where a statement with a middleware and one without take their connections from different pools.
+ * open. PostgreSQL, where a statement with a middleware and one without take their connections from different pools.
  */
-import mysql from 'mysql2/promise';
+
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, createMiddleware, DBModel, Middleware, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const TABLE = 'tx_connection';
 const passing = createMiddleware({ execute: (next, sql, params) => next(sql, params) });
@@ -23,12 +23,6 @@ function postgres(): Outside {
   return { name: 'postgres', config: pgConfig, run: async (sql) => (await pool.query(sql)).rows as { v: number }[], close: () => pool.end() };
 }
 
-function mysqlDb(): Outside {
-  const { mysql2, driver: _driver, max: _max, ...where } = mysqlConfig;
-  const pool = mysql.createPool({ ...where, ...mysql2, connectionLimit: 1 } as never);
-  return { name: 'mysql', config: mysqlConfig, run: async (sql) => (await pool.query(sql))[0] as unknown as { v: number }[], close: () => pool.end() };
-}
-
 type Work = () => Promise<void>;
 const after = (change: () => unknown) => (rest: Work): Promise<void> => {
   change();
@@ -43,7 +37,7 @@ const CHANGES: Record<string, readonly [boolean, (rest: Work) => Promise<void>]>
 };
 
 // @verifies TX-15, MW-1, MW-2
-for (const open of skipIntegrationTests ? [] : [postgres, mysqlDb]) {
+for (const open of skipIntegrationTests ? [] : [postgres]) {
   const outside = open();
   describe(`a transaction during which the middlewares change (${outside.name})`, () => {
     const write = (v: number): Promise<unknown> => DBModel.execute(`INSERT INTO ${TABLE} (v) VALUES (${v})`);

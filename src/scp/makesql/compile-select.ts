@@ -148,7 +148,6 @@ export interface SelectDesc extends RowLockOptions {
   conditions?: ConditionObject;
   /** The table of the model is joined with others: the columns of a key are written with it. */
   readonly joined?: boolean;
-  /** The DECLARED types of the columns `conditions` names — types a MySQL IN-list element (#376). */
   columnTypes?: ColumnTypes;
   /** How the values of `conditions` are written. Default: of `columnTypes`. */
   formatter?: SqlCastFormatter;

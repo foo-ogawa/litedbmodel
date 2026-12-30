@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, type DBConfig } from '../../src';
 import { Conformance } from '../../conformance/declarations';
 import { encodeValue, OWN_SCHEMA, SCHEMA, type EncodedValue } from '../../conformance/harness';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import {  pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const ENTRIES = ['authorReport', 'messageStats', 'messageStatsOf', 'readStats', 'messageBounds', 'queryOfAuthor', 'authorTotals'];
 type Vector = { name: string; dialect: string; entry: string; input: EncodedValue; config?: unknown; expectedResult: EncodedValue };
@@ -28,8 +28,8 @@ const columns = (given: unknown, expected: EncodedValue): EncodedValue => {
 };
 
 // @verifies QM-1-02
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('a generated method of a query model and DBModel on %s', (kind) => {
-  const config = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: pgConfig, mysql: mysqlConfig }[kind] as DBConfig;
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', ] as const)('a generated method of a query model and DBModel on %s', (kind) => {
+  const config = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: pgConfig,  }[kind] as DBConfig;
   const vectors = VECTORS.filter((v) => v.dialect === kind && ENTRIES.includes(v.entry) && v.config === undefined);
 
   beforeAll(async () => {

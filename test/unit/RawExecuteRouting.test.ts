@@ -5,7 +5,7 @@
  *     UPDATE / FOR SHARE / LOCK IN SHARE MODE / INTO, DDL) goes to the writer and is never re-sent;
  *   - only a read-only statement that calls no function (`isResendableStatement`) is re-sent after a
  *     connection error: a function-calling SELECT (`COUNT(*)` included) goes to the reader, once.
- * v1 branch (pg / mysql fake pools on a real DBHandler) and SCP route (fake pools). No live DB.
+ * v1 branch (pg fake pools on a real DBHandler) and SCP route (fake pools). No live DB.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -14,13 +14,10 @@ import { DBHandler } from '../../src/DBHandler';
 import { PooledAsyncContext, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
 import { defaultRegistry } from '../helpers/registry';
 import type { Logger } from '../../src/drivers/types';
-import type { MysqlKeys } from '../../src/scp/makesql/mysql-returning';
 import { listFormatter, tupleInPredicate } from '../../src/scp/makesql/json-array';
-import { laidOut, LIST_MARK } from '../../src/scp/makesql/value-lists';
 import { renderPlaceholders } from '../../src/scp/makesql/handler';
 import { isResendableStatement } from '../../src/scp/raw';
-import { inListPredicate } from '../../src/scp/makesql/json-array';
-import { fakePgPool, fakeMysqlPool, sentSql } from '../helpers/fakePools';
+import { fakePgPool, sentSql } from '../helpers/fakePools';
 
 const silentLogger: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
@@ -38,15 +35,6 @@ const WRITES = [
   'SELECT id INTO @v FROM t WHERE id = ?',
   'SELECT * INTO new_t FROM t',
 ];
-/** MySQL has no RETURNING: DBModel's write gives the connection what gives the keys of its rows beside the statement (`_execute`). */
-const KEYS: MysqlKeys = { idColumn: 'id', before: null, after: null, anchorSql: '', counted: false, skipsDuplicate: false, duplicates: null };
-const MYSQL_KEYS = new Map([
-  ['INSERT INTO t (a) VALUES (1)', KEYS],
-  ['UPDATE t SET a = 1 WHERE b = 2', { ...KEYS, idColumn: '', before: { sql: 'SELECT id FROM t WHERE b = 2', params: [], tail: ' FOR UPDATE' } }],
-  ['DELETE FROM t WHERE b = 2', { ...KEYS, idColumn: '', before: { sql: 'SELECT id FROM t WHERE b = 2', params: [], tail: ' FOR UPDATE' }, counted: true }],
-]);
-const MYSQL_WRITES = [...MYSQL_KEYS.keys(), ...WRITES.filter((sql) => !/\breturning\b/i.test(sql))];
-/** Read-only and calling no function: reader, re-sent once after a connection error. */
 const READS = [
   'SELECT 1',
   'SELECT col FROM t WHERE id = ?',
@@ -97,7 +85,6 @@ function connectionError(): Error {
 // @verifies SQL-3-01, SQL-3-02, RAW-2-1
 describe.each([
   { name: 'postgres', driver: 'postgres' as const, port: 5432, fakePool: fakePgPool, ok: { rows: [], rowCount: 0 }, writes: WRITES },
-  { name: 'mysql', driver: 'mysql' as const, port: 3306, fakePool: fakeMysqlPool, ok: [[], null], writes: MYSQL_WRITES },
 ])('DBModel.execute routing on the v1 branch ($name)', ({ driver, port, fakePool, ok, writes }) => {
   /** Each pool fails its first statement with a connection error and answers every later one. */
   function makeModel() {
@@ -120,8 +107,7 @@ describe.each([
   // #region spec-SQL-3
   it.each(writes)('[SQL-3] sends %s to the writer once, never to the reader, and does not re-send it', async (sql) => {
     const { RawModel, reader, writer } = makeModel();
-    const keys = MYSQL_KEYS.get(sql);
-    await expect(keys === undefined ? RawModel.execute(sql) : RawModel._execute(sql, [], keys)).rejects.toThrow('Connection terminated unexpectedly');
+    await expect(RawModel.execute(sql)).rejects.toThrow('Connection terminated unexpectedly');
     expect(reader).not.toHaveBeenCalled();
     expect(writer).toHaveBeenCalledTimes(1);
   });
@@ -187,7 +173,7 @@ describe('a read with a list of one parameter as the library writes it', () => {
   const TYPES = ['BIGINT', 'TEXT', 'TIMESTAMP', 'BOOLEAN', 'DOUBLE', 'UUID'];
   const COLUMNS = TYPES.map((_, i) => `k${i}`);
 
-  it.each(['postgres', 'mysql', 'sqlite'] as const)('may be re-sent (%s)', (dialect) => {
+  it.each(['postgres', 'sqlite'] as const)('may be re-sent (%s)', (dialect) => {
     const list = listFormatter(dialect, 't', { a: 'TEXT' }).member!('a', ['x'])!.sql;
     const predicates = [
       list,
@@ -200,28 +186,5 @@ describe('a read with a list of one parameter as the library writes it', () => {
       const sql = renderPlaceholders(`SELECT * FROM t WHERE ${predicate}`, dialect);
       expect(isResendableStatement(sql), sql).toBe(true);
     }
-  });
-
-  it('may be re-sent with a list of texts or times, in it or not (mysql)', () => {
-    for (const column of ['due', 'n.due']) {
-      for (const type of ['text', 'timestamp', 'TEXT']) {
-        for (const not of [false, true]) for (const given of ['number', 'text'] as const) expect(isResendableStatement(laidOut(`${LIST_MARK}SELECT * FROM n WHERE ${inListPredicate('mysql', column, type, not, given)}`, Array.from({ length: 6 }, () => ['1.5', '2'])).sql)).toBe(true);
-      }
-    }
-    expect(isResendableStatement(`SELECT * FROM n WHERE ${inListPredicate('mysql', 'f(due)', 'text')}`)).toBe(false);
-    const { member } = listFormatter('mysql', 'n', { code: 'TEXT', due: 'DATE', price: 'DECIMAL' });
-    for (const column of ['code', 'price', 'other']) for (const not of [false, true]) {
-      // A value of its own for each, and the exact comparison beside them.
-      const { sql, params } = member!(column, ['1.5', '12345678901234567'], undefined, not)!;
-      expect(params).toHaveLength(4);
-      expect(isResendableStatement(`SELECT * FROM n WHERE (${sql} OR id = ?)`)).toBe(true);
-    }
-    const { member: member1, tuples } = listFormatter('mysql', 'n', { at: 'TIMESTAMP', price: 'DECIMAL', id: 'BIGINT' });
-    for (const not of [false, true]) {
-      const { sql, params } = member1!('at', ['2026-01-02 03:04:05+09:00', '2026-01-02'], undefined, not)!;
-      expect([sql.split('CAST(').length, params.length, isResendableStatement(`SELECT * FROM n WHERE ${sql}`)]).toEqual([2, 2, true]);
-    }
-    const pairs = tuples!(['n.price', 'id'], [['1.5', 1n], ['2', 2n]])!;
-    expect([pairs.params.length, isResendableStatement(`SELECT * FROM n WHERE ${pairs.sql}`)]).toEqual([8, true]);
   });
 });

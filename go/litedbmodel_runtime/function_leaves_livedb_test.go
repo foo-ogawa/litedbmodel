@@ -117,15 +117,6 @@ func TestTransactionLeafRetriesDeadlockLive_postgres(t *testing.T) {
 	runDeadlockThroughTransactionLeaf(t, "postgres", admin, exec)
 }
 
-// @verifies GEN-3-01, TX-1, FR-032-02
-func TestTransactionLeafRetriesDeadlockLive_mysql(t *testing.T) {
-	admin := openMysqlReturningDSN(t, "")
-	db := openMysqlReturningDSN(t, "")
-	exec := testCtxDBCtx(context.Background(), db)
-	defer exec.closeScope() //nolint:errcheck
-	runDeadlockThroughTransactionLeaf(t, "mysql", admin, exec)
-}
-
 // A failure of the body that is not the database's comes out of the leaf as it is, and nothing is saved.
 // @verifies GEN-3-01, TX-15
 func TestTransactionLeafKeepsTheBodyFailureLivePG(t *testing.T) {

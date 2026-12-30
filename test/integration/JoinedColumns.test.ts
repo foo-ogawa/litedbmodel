@@ -2,13 +2,13 @@
  * A condition on a column of the model of a joined table compares its values as that column does, and a `Date` is compared in
  * the form it is written in, whichever way the condition is written.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { column, ColumnsOf, dbCast, dbIn, DBModel, Middleware, model, sql } from '../../src';
 import { DIALECTS } from '../helpers/bound';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { pgConfig } from '../helpers/setup';
 
 @model('jc_orders')
 class OrderModel extends DBModel {
@@ -52,11 +52,11 @@ describe.each(['Asia/Tokyo', 'UTC'])('in %s', (zone) => {
   describe.each(DIALECTS)('%s', (dialect) => {
     const text = (n: number): string => (dialect === 'sqlite' ? 'TEXT' : `VARCHAR(${n})`);
     beforeEach(async () => {
-      DBModel.setConfig({ postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite' as const, database: ':memory:' } }[dialect]);
+      DBModel.setConfig({ postgres: pgConfig, sqlite: { driver: 'sqlite' as const, database: ':memory:' } }[dialect]);
       await Middleware.run(() => DBModel.transaction(async () => {
         for (const t of ['jc_lines', 'jc_orders']) await DBModel.execute(`DROP TABLE IF EXISTS ${t}`);
         await DBModel.execute('CREATE TABLE jc_orders (id BIGINT PRIMARY KEY)');
-        await DBModel.execute(`CREATE TABLE jc_lines (line BIGINT PRIMARY KEY, order_id BIGINT, ref ${text(9)}, price ${dialect === 'sqlite' ? 'TEXT' : 'DECIMAL(30,17)'}, due DATE, at ${dialect === 'sqlite' ? 'TEXT' : dialect === 'mysql' ? 'DATETIME(3)' : 'TIMESTAMP(3)'})`);
+        await DBModel.execute(`CREATE TABLE jc_lines (line BIGINT PRIMARY KEY, order_id BIGINT, ref ${text(9)}, price ${dialect === 'sqlite' ? 'TEXT' : 'DECIMAL(30,17)'}, due DATE, at ${dialect === 'sqlite' ? 'TEXT' : 'TIMESTAMP(3)'})`);
         await Order.createMany([[[Order.id, 1n]], [[Order.id, 2n]]]);
         await Line.create([[Line.line, 1n], [Line.order_id, 1n], [Line.ref, '7'], [Line.price, '0.10000000000000001'], [Line.due, LATER], [Line.at, OTHER]]);
         await Line.create([[Line.line, 2n], [Line.order_id, 2n], [Line.ref, 'paid'], [Line.price, '0.1'], [Line.due, DAY], [Line.at, AT]]);
@@ -179,7 +179,7 @@ const Person = PersonModel as typeof PersonModel & ColumnsOf<PersonModel>;
 
 // @verifies COL-4-02, FR-024-07
 describe.each(DIALECTS)('a name of the model that stands for something else in a condition on %s', (dialect) => {
-  const config = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } as const }[dialect];
+  const config = { postgres: pgConfig, sqlite: { driver: 'sqlite', database: ':memory:' } as const }[dialect];
   const inRequest = (run: () => Promise<void>) => () => Middleware.run(async () => {
     DBModel.setConfig(config);
     const drop = async (): Promise<void> => { for (const table of ['jc_people', 'jc_paid']) await DBModel.execute(`DROP TABLE IF EXISTS ${table}`); };

@@ -74,7 +74,7 @@ fn the_readme_examples_on_postgres() {
         .expect("table");
 
     // #region readme-config
-    // once, at start-up (PostgreSQL unless `driver` says `Mysql`)
+    // once, at start-up (PostgreSQL by default)
     DBModel::set_config(
         DBConfig {
             host: Some(host),

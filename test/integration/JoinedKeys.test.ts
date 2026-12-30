@@ -2,7 +2,7 @@
  * A list of keys of two columns is one of the columns of its model, also where the read joins a table that has columns of the
  * same names: `DBModel` gives the rows the generated code gives.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -37,8 +37,8 @@ describe.each(DIALECTS)('a list of keys of two columns in a join, on %s', (diale
     schema: () => [
       'DROP TABLE IF EXISTS jk_lines',
       'DROP TABLE IF EXISTS jk_orders',
-      `CREATE TABLE jk_orders (shop BIGINT, id BIGINT, at ${dialect === 'mysql' ? 'DATETIME' : 'TIMESTAMP'}, ref VARCHAR(20), PRIMARY KEY (shop, id))`,
-      `CREATE TABLE jk_lines (id BIGINT PRIMARY KEY, shop BIGINT, at ${dialect === 'mysql' ? 'DATETIME' : 'TIMESTAMP'}, ref VARCHAR(20))`,
+      `CREATE TABLE jk_orders (shop BIGINT, id BIGINT, at ${'TIMESTAMP'}, ref VARCHAR(20), PRIMARY KEY (shop, id))`,
+      `CREATE TABLE jk_lines (id BIGINT PRIMARY KEY, shop BIGINT, at ${'TIMESTAMP'}, ref VARCHAR(20))`,
       `INSERT INTO jk_orders (shop, id, at, ref) VALUES (1, 1, '${AT}', 'a'), (1, 2, '2026-02-02 00:00:00', 'b'), (2, 1, '${AT}', 'c')`,
       "INSERT INTO jk_lines (id, shop, at, ref) VALUES (5, 1, '2026-03-03 00:00:00', 'x'), (6, 1, '2026-03-03 00:00:00', 'y'), (7, 2, '2026-03-03 00:00:00', 'z')",
     ],

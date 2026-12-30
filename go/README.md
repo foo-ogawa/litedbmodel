@@ -29,11 +29,11 @@ import (
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-55"-->
-Configure the database once, at start-up. `Driver` is `postgres` (default), `mysql` or `sqlite`; PostgreSQL and
-MySQL also take `Host`, `Port`, `User` and `Password`
-([`DBModel.SetConfig`](../docs/api/go/README.md)). MySQL's TLS and public key settings are `DBConfig.Mysql`, and PostgreSQL's TLS is
+Configure the database once, at start-up. `Driver` is `postgres` (default) or `sqlite`; PostgreSQL
+also takes `Host`, `Port`, `User` and `Password`
+([`DBModel.SetConfig`](../docs/api/go/README.md)). PostgreSQL's TLS is
 `DBConfig.Postgres`, or `PGSSLMODE` without it
-([TLS](../docs/usage.md#tls-in-the-go-python-php-and-rust-runtimes)):
+([TLS](../docs/usage.md#tls-in-the-go-and-rust-runtimes)):
 <!--@embedoc:end-->
 
 <!--@embedoc:code_snippet file="go/examples/usage_test.go" region="readme-config" lang="go"-->

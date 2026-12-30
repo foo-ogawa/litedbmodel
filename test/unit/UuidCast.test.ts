@@ -1,6 +1,6 @@
 /**
  * UUID Decorator and SQL Cast Tests
- * 
+ *
  * Tests the @column.uuid() decorator behavior across different database drivers.
  */
 
@@ -48,20 +48,6 @@ describe('UUID SQL Casting', () => {
       });
     });
 
-    describe('MySQL', () => {
-      it('should NOT cast UUID values (stored as CHAR(36))', () => {
-        const formatter = getSqlCastFormatter('mysql');
-        expect(formatter('?', 'uuid')).toBe('?');
-      });
-
-      it('should report UUID does NOT need casting', () => {
-        expect(needsSqlCast('uuid', 'mysql')).toBe(false);
-      });
-
-      it('should format without cast', () => {
-        expect(formatSqlCast('?', 'uuid', 'mysql')).toBe('?');
-      });
-    });
   });
 
   describe('DBCast class', () => {
@@ -72,7 +58,7 @@ describe('UUID SQL Casting', () => {
         const cast = new DBCast(testUuid, 'uuid');
         const params: unknown[] = [];
         const sql = cast.compile(params, 'id', pgFormatter);
-        
+
         expect(sql).toBe('id = ?::uuid');
         expect(params).toEqual([testUuid]);
       });
@@ -81,7 +67,7 @@ describe('UUID SQL Casting', () => {
         const cast = new DBCast(testUuid, 'uuid', '!=');
         const params: unknown[] = [];
         const sql = cast.compile(params, 'id', pgFormatter);
-        
+
         expect(sql).toBe('id != ?::uuid');
         expect(params).toEqual([testUuid]);
       });
@@ -90,20 +76,20 @@ describe('UUID SQL Casting', () => {
         const cast = new DBCast(testUuid, 'uuid');
         const params: unknown[] = [];
         const sql = cast.compile(params, undefined, pgFormatter);
-        
+
         expect(sql).toBe('?::uuid');
         expect(params).toEqual([testUuid]);
       });
     });
 
-    describe('with SQLite/MySQL formatter (no cast)', () => {
+    describe('with SQLite formatter (no cast)', () => {
       const noCastFormatter: SqlCastFormatter = (p) => p;
 
       it('should compile single UUID value without cast', () => {
         const cast = new DBCast(testUuid, 'uuid');
         const params: unknown[] = [];
         const sql = cast.compile(params, 'id', noCastFormatter);
-        
+
         expect(sql).toBe('id = ?');
         expect(params).toEqual([testUuid]);
       });
@@ -112,7 +98,7 @@ describe('UUID SQL Casting', () => {
         const cast = new DBCast(testUuid, 'uuid', '!=');
         const params: unknown[] = [];
         const sql = cast.compile(params, 'id', noCastFormatter);
-        
+
         expect(sql).toBe('id != ?');
         expect(params).toEqual([testUuid]);
       });
@@ -123,7 +109,7 @@ describe('UUID SQL Casting', () => {
         const cast = new DBCast(testUuid, 'uuid');
         const params: unknown[] = [];
         const sql = cast.compile(params, 'id');
-        
+
         expect(sql).toBe('id = ?::uuid');
         expect(params).toEqual([testUuid]);
       });
@@ -138,7 +124,7 @@ describe('UUID SQL Casting', () => {
         const castArr = new DBCastArray([testUuid, testUuid2], 'uuid');
         const params: unknown[] = [];
         const sql = castArr.compile(params, 'id', pgFormatter);
-        
+
         expect(sql).toBe('id IN (?::uuid, ?::uuid)');
         expect(params).toEqual([testUuid, testUuid2]);
       });
@@ -147,7 +133,7 @@ describe('UUID SQL Casting', () => {
         const castArr = new DBCastArray([], 'uuid');
         const params: unknown[] = [];
         const sql = castArr.compile(params, 'id', pgFormatter);
-        
+
         expect(sql).toBe('1 = 0');
         expect(params).toEqual([]);
       });
@@ -156,20 +142,20 @@ describe('UUID SQL Casting', () => {
         const castArr = new DBCastArray([testUuid], 'uuid');
         const params: unknown[] = [];
         const sql = castArr.compile(params, undefined, pgFormatter);
-        
+
         expect(sql).toBe('(?::uuid)');
         expect(params).toEqual([testUuid]);
       });
     });
 
-    describe('with SQLite/MySQL formatter (no cast)', () => {
+    describe('with SQLite formatter (no cast)', () => {
       const noCastFormatter: SqlCastFormatter = (p) => p;
 
       it('should compile IN clause without cast', () => {
         const castArr = new DBCastArray([testUuid, testUuid2], 'uuid');
         const params: unknown[] = [];
         const sql = castArr.compile(params, 'id', noCastFormatter);
-        
+
         expect(sql).toBe('id IN (?, ?)');
         expect(params).toEqual([testUuid, testUuid2]);
       });
@@ -186,7 +172,7 @@ describe('UUID SQL Casting', () => {
         });
         const params: unknown[] = [];
         const sql = cond.compile(params, pgFormatter);
-        
+
         expect(sql).toBe('id = ?::uuid');
         expect(params).toEqual([testUuid]);
       });
@@ -197,7 +183,7 @@ describe('UUID SQL Casting', () => {
         });
         const params: unknown[] = [];
         const sql = cond.compile(params, pgFormatter);
-        
+
         expect(sql).toBe('id IN (?::uuid, ?::uuid)');
         expect(params).toEqual([testUuid, testUuid2]);
       });
@@ -210,7 +196,7 @@ describe('UUID SQL Casting', () => {
         });
         const params: unknown[] = [];
         const sql = cond.compile(params, pgFormatter);
-        
+
         expect(sql).toContain('id = ?::uuid');
         expect(sql).toContain('name = ?');
         expect(sql).toContain('active = TRUE');
@@ -228,7 +214,7 @@ describe('UUID SQL Casting', () => {
         });
         const params: unknown[] = [];
         const sql = cond.compile(params, sqliteFormatter);
-        
+
         expect(sql).toBe('id = ?');
         expect(params).toEqual([testUuid]);
       });
@@ -239,24 +225,9 @@ describe('UUID SQL Casting', () => {
         });
         const params: unknown[] = [];
         const sql = cond.compile(params, sqliteFormatter);
-        
+
         expect(sql).toBe('id IN (?, ?)');
         expect(params).toEqual([testUuid, testUuid2]);
-      });
-    });
-
-    describe('with MySQL formatter', () => {
-      const mysqlFormatter = getSqlCastFormatter('mysql');
-
-      it('should compile condition with DBCast (no cast)', () => {
-        const cond = new DBConditions({
-          id: new DBCast(testUuid, 'uuid'),
-        });
-        const params: unknown[] = [];
-        const sql = cond.compile(params, mysqlFormatter);
-        
-        expect(sql).toBe('id = ?');
-        expect(params).toEqual([testUuid]);
       });
     });
 
@@ -267,7 +238,7 @@ describe('UUID SQL Casting', () => {
         });
         const params: unknown[] = [];
         const sql = cond.compile(params);
-        
+
         expect(sql).toBe('id = ?::uuid');
         expect(params).toEqual([testUuid]);
       });
@@ -286,7 +257,7 @@ describe('UUID SQL Casting', () => {
       });
       const params: unknown[] = [];
       const sql = cond.compile(params, pgFormatter);
-      
+
       expect(sql).toBe('((id = ?::uuid) OR (id = ?::uuid))');
       expect(params).toEqual([testUuid, testUuid2]);
     });
@@ -302,10 +273,10 @@ describe('UUID SQL Casting', () => {
       cond.add({
         id: new DBCast(testUuid, 'uuid'),
       });
-      
+
       const params: unknown[] = [];
       const sql = cond.compile(params, pgFormatter);
-      
+
       expect(sql).toContain('status = ?');
       expect(sql).toContain('id = ?::uuid');
       expect(params).toContain('active');
@@ -393,7 +364,7 @@ describe('@column.uuid() Decorator', () => {
       }
 
       const sqlCastMap = getSqlCastMap(TestModel);
-      
+
       expect(sqlCastMap.get('id')).toBe('uuid');
       expect(sqlCastMap.get('name')).toBeUndefined();
       expect(sqlCastMap.get('ref_id')).toBe('uuid');
@@ -407,7 +378,7 @@ describe('@column.uuid() Decorator', () => {
       }
 
       const sqlCastMap = getSqlCastMap(TestModel);
-      
+
       expect(sqlCastMap.get('id')).toBeUndefined();
       expect(sqlCastMap.get('name')).toBeUndefined();
     });
@@ -524,11 +495,11 @@ describe('Batch operations with UUID columns', () => {
     it('should have correct metadata for UUID primary key model', () => {
       const meta = getColumnMeta(BatchUuidUser);
       expect(meta).toBeDefined();
-      
+
       const idMeta = meta?.get('id');
       expect(idMeta?.primaryKey).toBe(true);
       expect(idMeta?.sqlCast).toBe('uuid');
-      
+
       const nameMeta = meta?.get('name');
       expect(nameMeta?.primaryKey).toBeFalsy();
       expect(nameMeta?.sqlCast).toBeUndefined();
@@ -537,11 +508,11 @@ describe('Batch operations with UUID columns', () => {
     it('should have correct metadata for composite UUID key model', () => {
       const meta = getColumnMeta(BatchCompositeUuid);
       expect(meta).toBeDefined();
-      
+
       const orgIdMeta = meta?.get('org_id');
       expect(orgIdMeta?.primaryKey).toBe(true);
       expect(orgIdMeta?.sqlCast).toBe('uuid');
-      
+
       const userIdMeta = meta?.get('user_id');
       expect(userIdMeta?.primaryKey).toBe(true);
       expect(userIdMeta?.sqlCast).toBe('uuid');
@@ -569,7 +540,7 @@ describe('DBCast behavior in batch SQL generation', () => {
       // where we need ?::uuid[] instead of ?::text[]
       const sqlCast = 'uuid';
       const pgArrayType = sqlCast ? `${sqlCast}[]` : 'text[]';
-      
+
       expect(pgArrayType).toBe('uuid[]');
     });
 
@@ -577,7 +548,7 @@ describe('DBCast behavior in batch SQL generation', () => {
       const castArr = new DBCastArray(testUuids, 'uuid');
       const params: unknown[] = [];
       const sql = castArr.compile(params, 'id', pgFormatter);
-      
+
       expect(sql).toBe('id IN (?::uuid, ?::uuid, ?::uuid)');
       expect(params).toEqual(testUuids);
     });
@@ -586,7 +557,7 @@ describe('DBCast behavior in batch SQL generation', () => {
       const castArr = new DBCastArray([], 'uuid');
       const params: unknown[] = [];
       const sql = castArr.compile(params, 'id', pgFormatter);
-      
+
       expect(sql).toBe('1 = 0');
       expect(params).toEqual([]);
     });
@@ -599,23 +570,11 @@ describe('DBCast behavior in batch SQL generation', () => {
       const castArr = new DBCastArray(testUuids, 'uuid');
       const params: unknown[] = [];
       const sql = castArr.compile(params, 'id', sqliteFormatter);
-      
+
       expect(sql).toBe('id IN (?, ?, ?)');
       expect(params).toEqual(testUuids);
     });
   });
 
-  describe('MySQL batch operations (no cast needed)', () => {
-    const mysqlFormatter = getSqlCastFormatter('mysql');
-
-    it('should NOT cast uuid values in MySQL', () => {
-      const castArr = new DBCastArray(testUuids, 'uuid');
-      const params: unknown[] = [];
-      const sql = castArr.compile(params, 'id', mysqlFormatter);
-      
-      expect(sql).toBe('id IN (?, ?, ?)');
-      expect(params).toEqual(testUuids);
-    });
-  });
 });
 

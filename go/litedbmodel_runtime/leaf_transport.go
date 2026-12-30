@@ -12,7 +12,7 @@
 // truth, and this file is its only consumer; this file only bridges
 // wire ↔ Value at the transport edge and issues SQL through the central [seamExecute]/[seamRun] seam. This is
 // the Go twin of the rust `execute_sql`/`pluck_keys`/`group_children` leaf (same op-agnostic wire
-// contract), NOT the py/php native-record method leaf.
+// contract), NOT the py native-record method leaf.
 //
 // CONNECTION: the covered module passes its caller's `context.Context` to every transport call (bc's
 // transport contract carries no db handle), and the [ExecutionContext] a statement runs on rides IN that
@@ -191,22 +191,17 @@ func statementOf(sql string, params []wire.WireValue, parts []wire.WireValue) (s
 // rendered after the statement is final ([renderPlaceholders]).
 // @implements GEN-15, SQL-1, SQL-2
 func prepared(sql string, params []wire.WireValue, dialect string) (string, []any) {
-	return finalOf(sql, len(params), dialect, func(i int) any { return leafParam(params[i], dialect) }, func(i int) []any { return listArgs(params[i]) })
+	return finalOf(sql, len(params), dialect, func(i int) any { return leafParam(params[i], dialect) })
 }
 
-// finalOf is a statement with n params as the driver takes it: its lists laid out ([laidOut]), the scales of a batch written
-// ([scaled]), and the text rendered. one is the arg of a param, and list are those of a list a part takes.
+// finalOf renders placeholders and binds the arguments in order.
 // @implements GEN-15, SQL-1, SQL-2
-func finalOf(sql string, n int, dialect string, one func(int) any, list func(int) []any) (string, []any) {
-	if text, marked := strings.CutPrefix(sql, listMark); marked {
-		text, args := laidOut(text, one, list)
-		return scaled(text, args), args // of MySQL, which takes a ? as it is
-	}
+func finalOf(sql string, n int, dialect string, one func(int) any) (string, []any) {
 	args := make([]any, n)
 	for i := range args {
 		args[i] = one(i)
 	}
-	return renderPlaceholders(scaled(sql, args), dialect), args
+	return renderPlaceholders(sql, dialect), args
 }
 
 // listArgs are the values of a list as the driver takes each; none of one that was left out.
@@ -311,7 +306,7 @@ func conditioned(call *MethodCall, site methodSite, sql string, params, parts []
 		}
 		return leafParam(param(i), dialect)
 	}
-	text, args := finalOf(sql[:at]+word+strings.Join(call.conds, " AND ")+sql[at:], len(params)+added, dialect, one, func(i int) []any { return listArgs(param(i)) })
+	text, args := finalOf(sql[:at]+word+strings.Join(call.conds, " AND ")+sql[at:], len(params)+added, dialect, one)
 	return text, args, nil
 }
 
@@ -346,10 +341,9 @@ func shaped(rows []wire.WireValue, opts execOptions) ([]wire.WireValue, error) {
 }
 
 // readRows is the row leaves' shared body: build the statement, render it, and read its rows through the central
-// seam on the bound context. keys is what a write on MySQL yields the primary keys of its rows by (nil ⇒ the rows
-// of the statement itself).
+// seam on the bound context.
 // @implements GEN-15, TX-9
-func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, write bool, keys *wire.WireRow, site methodSite) ([]wire.WireValue, error) {
+func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, write bool, site methodSite) ([]wire.WireValue, error) {
 	bound = bound.on(opts.db)
 	if write {
 		if err := checkWrite(bound.exec, "WRITE", ""); err != nil {
@@ -360,19 +354,15 @@ func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.
 	if !ok {
 		return []wire.WireValue{}, nil
 	}
-	dialect := bound.dialectOf(opts.db)
 	intent := statementIntent{Write: write, DB: opts.db, Read: opts.read, Postgres: bound.dialectOf(opts.db) == "postgres"}
-	if keys != nil {
-		intent.Read = returningSpec(writtenKeysOf(*keys, opts.parts, dialect), opts.read)
-	}
-	return boundRows(ctx, bound, sql, params, opts, intent, keys, site)
+	return boundRows(ctx, bound, sql, params, opts, intent, site)
 }
 
 // boundRows is [readRows] of a statement whose parts are in it.
-func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, intent statementIntent, keys *wire.WireRow, site methodSite) ([]wire.WireValue, error) {
+func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, intent statementIntent, site methodSite) ([]wire.WireValue, error) {
 	dialect := bound.dialectOf(opts.db)
 	if methodHooksRegistered() {
-		return methodRows(ctx, bound.exec, site, sql, params, opts, dialect, intent, keys)
+		return methodRows(ctx, bound.exec, site, sql, params, opts, dialect, intent)
 	}
 	text, args := prepared(sql, params, dialect)
 	rows, err := seamExecute(bound.exec, text, args, intent)
@@ -383,11 +373,9 @@ func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire
 }
 
 // methodRows is [readRows] with a method hook registered: the statement runs inside the hooks of its
-// operation ([methodStatement]) and, a read of find, findOne or a relation, inside the [MethodQuery] hooks. On MySQL,
-// the read of the keys before the write ends where the write's WHERE does, so the conditions go at its end too
-// ([conditioned]).
+// operation ([methodStatement]) and, for reads, inside the [MethodQuery] hooks.
 // @implements GEN-13
-func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sql string, params []wire.WireValue, opts execOptions, dialect string, intent statementIntent, keys *wire.WireRow) ([]wire.WireValue, error) {
+func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sql string, params []wire.WireValue, opts execOptions, dialect string, intent statementIntent) ([]wire.WireValue, error) {
 	model, kind, _, _ := splitCall(site.call)
 	count := kind == MethodCount
 	none := []wire.WireValue{}
@@ -396,24 +384,7 @@ func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sq
 	}
 	return methodStatement(ctx, site, sql, params, opts.parts, dialect, none, func(call *MethodCall, text string, args []any) ([]wire.WireValue, int, error) {
 		if intent.Write {
-			in, keys := intent, keys
-			if keys != nil && call != nil && call.records != nil {
-				own := keysWithRecords(*keys, *call.records)
-				keys = &own
-				in.Read = returningSpec(writtenKeysOf(own, opts.parts, dialect), opts.read)
-			}
-			if spec := in.Read; spec != nil && spec.returning != nil && call != nil && len(call.conds) > 0 && spec.returning.before != nil {
-				before, err := keyReadWith(keys.Get("before"), lastPart(opts.parts), func(sql string, params, parts []wire.WireValue) (string, []any, error) {
-					return conditioned(call, methodSite{call: site.call, lead: site.lead, at: int64(len(sql)), paramsAt: int64(len(params))}, sql, params, parts, dialect)
-				})
-				if err != nil {
-					return nil, 0, err
-				}
-				plan := *spec.returning
-				plan.before = before
-				in.Read = returningSpec(plan, spec)
-			}
-			r, err := seamExecute(exec, text, args, in)
+			r, err := seamExecute(exec, text, args, intent)
 			if err == nil {
 				r, err = shaped(r, opts)
 			}
@@ -446,56 +417,6 @@ func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sq
 		}
 		return found.rows, n, err
 	})
-}
-
-// writtenKeysOf reads the `keys` record of the `writeReturningSQL` leaf (the TS `_WrittenKeys`; leaves.ts `keysOf`):
-// each read is its `sql`, then — for the read before the write — the last part of the write (its WHERE), then its
-// `tail`, with its params bound as the write's are ([prepared]).
-// @implements CRUD-4-1
-func writtenKeysOf(keys wire.WireRow, parts []wire.WireValue, dialect string) mysqlKeys {
-	return mysqlKeys{
-		idColumn:       keys.Get("idColumn").AsString(),
-		before:         keyReadOf(keys.Get("before"), lastPart(parts), dialect),
-		after:          keyReadOf(keys.Get("after"), nil, dialect),
-		anchorSQL:      keys.Get("anchorSql").AsString(),
-		counted:        keys.Get("counted").AsBool(),
-		skipsDuplicate: keys.Get("skipsDuplicate").AsBool(),
-		duplicates:     keyReadOf(keys.Get("duplicates"), nil, dialect),
-	}
-}
-
-// lastPart is the last part of a write, its WHERE (nil when it has none).
-// @implements GEN-13
-func lastPart(parts []wire.WireValue) []wire.WireValue {
-	if len(parts) == 0 {
-		return nil
-	}
-	return parts[len(parts)-1:]
-}
-
-// keyReadOf reads one `_KeyRead` record (nil for a NULL one). A part left out of the write is left out of the read
-// too, so a `needed` part that leaves the write unrun never reaches here.
-// @implements CRUD-4-1
-func keyReadOf(r wire.WireValue, parts []wire.WireValue, dialect string) *keyRead {
-	read, _ := keyReadWith(r, parts, func(sql string, params, _ []wire.WireValue) (string, []any, error) {
-		text, args := prepared(sql, params, dialect)
-		return text, args, nil
-	})
-	return read
-}
-
-// keyReadWith is [keyReadOf] with the statement made by prepare: its `sql` with the parts, and their params.
-// @implements GEN-13
-func keyReadWith(r wire.WireValue, parts []wire.WireValue, prepare func(sql string, params, parts []wire.WireValue) (string, []any, error)) (*keyRead, error) {
-	if r.IsNull() {
-		return nil, nil
-	}
-	sql, params, _ := statementOf(r.Get("sql").AsString(), r.Get("params").Items, parts)
-	text, args, err := prepare(sql, params, parts)
-	if err != nil {
-		return nil, err
-	}
-	return &keyRead{sql: text + r.Get("tail").AsString(), args: args}, nil
 }
 
 // writeRows is the body of [WriteSQL]: it runs the write through the central run seam and returns the number of rows
@@ -667,7 +588,7 @@ func HexText(_ context.Context, text string) (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
-// Numeral is the `numeral` leaf: text, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite
+// Numeral is the `numeral` leaf: text, given for a DECIMAL column, as it is. One that writes no number fails: SQLite
 // would take it for another value.
 // @implements COL-4, GEN-11
 func Numeral(_ context.Context, text string) (string, error) {
@@ -748,13 +669,9 @@ func omitNull(value *wire.WireValue, path string) {
 }
 
 // leafParam converts ONE wire param to a driver-bindable arg: a scalar binds via [driverValue]; a list binds on
-// PostgreSQL as a NATIVE array (`= ANY($1)`), and on MySQL/SQLite as ONE JSON array string (the `json_each(?)` /
-// `JSON_TABLE(?)` contract), MySQL's numbers as [mysqlValue] gives them.
+// PostgreSQL as a native array and on SQLite as a JSON array.
 // @implements SQL-2
 func leafParam(p wire.WireValue, dialect string) any {
-	if dialect == "mysql" && p.IsList() {
-		p, _ = mysqlValue(p, 2)
-	}
 	if dialect == "sqlite" && p.IsList() {
 		return string(appendSQLiteList(nil, p, 2))
 	}
@@ -766,7 +683,7 @@ func leafParam(p wire.WireValue, dialect string) any {
 
 // appendSQLiteList is the JSON of a list param of SQLite, written as [appendJSON] writes it, but for a NaN or an infinity
 // of an element, or of a field or cell of one, which [appendJSON] writes as no JSON: an infinity is a number past every
-// double, which SQLite reads as one, and NaN is null, as TypeScript writes them. depth is as in [mysqlValue].
+// double, which SQLite reads as one, and NaN is null, as TypeScript writes them.
 // @implements SQL-2, COL-3
 func appendSQLiteList(b []byte, w wire.WireValue, depth int) []byte {
 	if f, ok := w.ReadFloat(); ok {
@@ -803,56 +720,6 @@ func appendSQLiteList(b []byte, w wire.WireValue, depth int) []byte {
 		return append(b, '}')
 	}
 	return appendJSON(b, w)
-}
-
-// mysqlValue is a value of a list param as MySQL takes it out of JSON, and whether that is another value: MySQL rounds
-// a fraction it reads as a number, so a float goes as its text. depth is how many lists and rows are still looked into —
-// the list, and the fields or cells of its elements: one deeper is part of a document. NaN and the infinities, which
-// MySQL cannot store, stay numbers, which no JSON text holds, and the statement fails.
-// @implements SQL-2, COL-3
-func mysqlValue(v wire.WireValue, depth int) (wire.WireValue, bool) {
-	// An integer, or a whole float that is written as one ([driverValue]), is read as it is.
-	if _, ok := v.ReadInt(); ok {
-		return v, false
-	}
-	if f, ok := v.ReadFloat(); ok {
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return v, false
-		}
-		return wire.WireStr(strconv.FormatFloat(f, 'g', -1, 64)), true
-	}
-	if depth == 0 {
-		return v, false
-	}
-	switch {
-	case v.IsList():
-		var items []wire.WireValue
-		for i, e := range v.Items {
-			if other, ok := mysqlValue(e, depth-1); ok {
-				if items == nil {
-					items = slices.Clone(v.Items)
-				}
-				items[i] = other
-			}
-		}
-		if items != nil {
-			return wire.WireListOf(items), true
-		}
-	case v.IsRow():
-		var entries []wire.WireField
-		for i, f := range v.Entries {
-			if other, ok := mysqlValue(f.Val, depth-1); ok {
-				if entries == nil {
-					entries = slices.Clone(v.Entries)
-				}
-				entries[i].Val = other
-			}
-		}
-		if entries != nil {
-			return wire.WireRowOf(entries), true
-		}
-	}
-	return v, false
 }
 
 // ── Render-layer placeholder resolution ──────────────────────────────
@@ -960,7 +827,7 @@ func nextPlaceholder(sql string, from int) int {
 }
 
 // renderPlaceholders rewrites each placeholder ([nextPlaceholder]) → the dialect placeholder form: PG
-// `$N`, MySQL/SQLite keep `?`.
+// `$N`, SQLite keep `?`.
 // @implements SQL-1, SQL-1-1
 func renderPlaceholders(sql, dialectName string) string {
 	if dialectName != "postgres" {

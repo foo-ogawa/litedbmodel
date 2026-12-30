@@ -71,7 +71,7 @@ specs:
     area: transaction
     rule: >-
       `queryTimeout` (seconds) is a statement timeout enforced by the server. On PostgreSQL it is 30
-      seconds when unset or 0; on MySQL it applies only when set.
+      seconds when unset or 0.
     example: test/unit/ScpTransactionSafety.test.ts#spec-TX-6
   - id: TX-7
     area: transaction

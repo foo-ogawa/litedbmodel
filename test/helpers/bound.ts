@@ -7,12 +7,12 @@ import { mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { closeAllPools, DBModel, generateBehaviors, Middleware, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig } from './setup';
+import {  pgConfig } from './setup';
 
 const ROOT = resolve(__dirname, '../..');
-export type Dialect = 'postgres' | 'mysql' | 'sqlite';
-export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', 'mysql'];
-export const CONFIG: Record<Dialect, DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
+export type Dialect = 'postgres' | 'sqlite';
+export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', ];
+export const CONFIG: Record<Dialect, DBConfig> = { postgres: pgConfig,  sqlite: { driver: 'sqlite', database: ':memory:' } };
 
 /** Each run has generated code of its own: a class is bound when it is first imported. */
 let runs = 0;
@@ -26,7 +26,7 @@ export type Method = (...args: unknown[]) => Promise<unknown>;
 export function statementShape(sql: string): string {
   const [, verb, written] = /^\s*(INSERT(?: OR IGNORE| IGNORE)? INTO|UPDATE|DELETE FROM)\s+([\w."`]+)/i.exec(sql) ?? [];
   if (verb !== undefined) return `${verb.split(' ')[0].toUpperCase()} ${written}`;
-  // A list of keys is read beside the table, from a function (`unnest(…)`, `JSON_TABLE(…)`) that is no table of the read.
+  // A list of keys is read beside the table, from a function (`unnest(…)`, `json_each(…)`) that is no table of the read.
   return `SELECT ${/\b(?:FROM|JOIN|STRAIGHT_JOIN)\s+([\w."`]+)(?![\w."`]|\s*\()/i.exec(sql)?.[1] ?? sql}`;
 }
 

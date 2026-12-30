@@ -53,8 +53,7 @@ var dollarPlaceholder = regexp.MustCompile(`\$\d+`)
 // canonicalPlaceholders restores the `?` the authored SQL declares. `?`→`$N` is the RUNTIME's final
 // one-pass over the fixed SQL (it cannot happen earlier: a SKIP fragment changes the shape, so the
 // numbering is only knowable once the statement is assembled), and the seam sits after it. The artifact
-// must carry the canonical form so each cell renders for its own driver — psycopg binds `%s`, PDO binds
-// `?`, pg and pgx bind `$N`.
+// contains the canonical form so each cell can render placeholders for its own driver.
 // @implements BENCH-1
 func canonicalPlaceholders(sql string) string {
 	if benchDialect != "postgres" {
@@ -69,8 +68,7 @@ func canonicalPlaceholders(sql string) string {
 //
 // The target is `benchDialect`, the SAME build-tag constant that selected the generated module
 // (target_<dialect>.go), so the SQL baked into that module and the DB it runs against can never
-// disagree. Postgres/MySQL are opened by litedbmodel_runtime, which owns this repo's live connections
-// (rt.OpenPostgres / rt.OpenMysql); the cell hand-writes no driver wiring. An unreachable DB is a LOUD
+// disagree. An unreachable DB is a LOUD
 // failure — there is no sqlite fallback to silently measure the wrong thing.
 // @implements BENCH-1
 func openSeeded() (*sql.DB, error) {
@@ -88,8 +86,6 @@ func openSeeded() (*sql.DB, error) {
 		}
 	case "postgres":
 		db, err = rt.OpenPostgres(setup.PostgresDSN())
-	case "mysql":
-		db, err = rt.OpenMysql(setup.MysqlDSN())
 	default:
 		return nil, fmt.Errorf("unknown bench dialect %q", benchDialect)
 	}
@@ -106,7 +102,7 @@ func openSeeded() (*sql.DB, error) {
 	return db, nil
 }
 
-// reseed re-applies this dialect's canonical fixture between ops (as the python/php/rust cells do), so
+// reseed re-applies this dialect's canonical fixture between ops (as the rust cells do), so
 // no op inherits the previous op's mutations. Runs on the raw connection, OFF the counted seam.
 // @implements BENCH-1
 func reseed(db *sql.DB, doc setup.Doc) error {
@@ -361,9 +357,7 @@ func main() {
 	}
 	defer db.Close()
 
-	// The N+1-avoidance / atomic-tx safety proof: a seam middleware counts EVERY statement that funnels
-	// through Execute/Run (reads + writes + tx-control BEGIN/COMMIT) — the SAME lens the python/php cells
-	// use. The bound leaf ctx resolves the process-global registry, so a global registration is seen.
+	// The bound leaf ctx resolves the process-global registry, so a global registration is seen.
 	var stmtCount int64
 	var rowCount int64
 	var seenSQL []string

@@ -13,7 +13,7 @@ import (
 )
 
 // The settings of the connections, given to DBModel.SetConfig and seen from the database: the logger, and what WriterConfig
-// leaves out. TypeScript, Python, PHP and Rust have the same scenarios.
+// leaves out. TypeScript, Rust have the same scenarios.
 
 // settingsConfig gives the configuration of the database of kind.
 func settingsConfig(t *testing.T, kind string) DBConfig {
@@ -22,12 +22,9 @@ func settingsConfig(t *testing.T, kind string) DBConfig {
 		return DBConfig{Driver: "sqlite", Database: filepath.Join(t.TempDir(), "db.sqlite")}
 	}
 	if os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433, MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
-	if kind == "postgres" {
-		return pgConfOf(t)
-	}
-	return mysqlConfOf(t)
+	return pgConfOf(t)
 }
 
 // settingsLog keeps the statements and the failures a logger gets.
@@ -51,7 +48,7 @@ func TestTheLoggerGetsEachStatementTheEndOfEachTransactionAndEachFailure(t *test
 		_, err := DBModel.Execute(ctx, statement, nil)
 		return err
 	}
-	for _, kind := range []string{"sqlite", "postgres", "mysql"} {
+	for _, kind := range []string{"sqlite", "postgres"} {
 		t.Run(kind, func(t *testing.T) {
 			resetDBModel(t)
 			config, log := settingsConfig(t, kind), &settingsLog{}
@@ -99,7 +96,6 @@ func TestASettingTheWriterLeavesOutIsThatOfTheMainConfiguration(t *testing.T) {
 	// The database of the writer (one every server has), and what a session of it says of its settings.
 	for kind, writer := range map[string]struct{ database, settings, queryTime string }{
 		"postgres": {"postgres", "SELECT current_database() AS db, current_user AS usr, current_setting('statement_timeout') AS time", "7s"},
-		"mysql":    {"information_schema", "SELECT DATABASE() AS db, SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS usr, @@SESSION.max_execution_time AS time", "7000"},
 	} {
 		t.Run(kind, func(t *testing.T) {
 			resetDBModel(t)

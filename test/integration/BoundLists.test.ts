@@ -2,7 +2,7 @@
  * A list column, read by the generated code: a list of the declared type is what `find` gives, and what is no list, or has
  * an element of another type, fails.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';
@@ -43,7 +43,7 @@ const CASES: Record<Dialect, readonly Case[]> = {
     ['TEXT', `'5'`, NO_LIST('got string')],
     ['INT', '5', NO_LIST('got number')],
   ],
-  mysql: [...JSON_LISTS('JSON'), ['JSON', `'{"a":1}'`, NO_LIST('got ')], ['VARCHAR(20)', `'abc'`, NO_LIST('got string')], ['VARCHAR(20)', `'5'`, NO_LIST('got string')], ['INT', '5', NO_LIST('got number')]],
+
   sqlite: [...JSON_LISTS('TEXT'), ['TEXT', `'{"a":1}'`, NO_LIST('got string')], ['TEXT', `'abc'`, NO_LIST('got string')], ['TEXT', `'5'`, NO_LIST('got string')], ['INTEGER', '5', NO_LIST('got number')]],
 };
 const MODEL: Record<Name, string> = { texts: 'Texts', ints: 'Ints', numbers: 'Numbers', flags: 'Flags', times: 'Times' };

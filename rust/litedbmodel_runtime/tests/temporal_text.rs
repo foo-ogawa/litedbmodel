@@ -1,17 +1,15 @@
 //! The text a TIMESTAMP / DATETIME column reads as (`src/livedb.rs` `pg_cell_to_wire` / `my_cell_to_wire`):
 //! the wall clock with the sub-second digits the server writes in its own text form, and a TIMESTAMPTZ's offset,
-//! which binds back to its row. PostgreSQL writes the digits it holds (no trailing zero); MySQL writes the digits the
-//! column is declared with (`DATETIME(3)`: three, trailing zeros included; `DATETIME`: none), as the TypeScript driver
-//! reads them.
+//! which binds back to its row.
 //!
-//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433 + MySQL:3307), like the other live rust suites.
+//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433, like the other live rust suites.
 #![cfg(feature = "livedb")]
 
 mod common;
 
 use litedbmodel_runtime::internal::ExecDdl;
 use litedbmodel_runtime::internal::WireValue;
-use litedbmodel_runtime::{Driver, MysqlDriver, PostgresDriver, Value};
+use litedbmodel_runtime::{Driver, PostgresDriver, Value};
 
 // @implements GEN-12, COL-8
 const VALUES: [&str; 4] = [
@@ -21,7 +19,6 @@ const VALUES: [&str; 4] = [
     "2024-06-01 03:00:00.000001",
 ];
 
-/// `text` as a MySQL column of `digits` fractional digits reads it (PostgreSQL: `None`, as written).
 // @implements GEN-12
 fn read_as(text: &str, digits: Option<usize>) -> String {
     let Some(n) = digits else {
@@ -82,67 +79,6 @@ fn pg_timestamps_keep_their_sub_second_digits() {
     .expect("pg table");
     round_trips(&d, &t, "$1", "+00", None);
     d.exec_ddl(&[format!("DROP TABLE {t}")]).expect("drop");
-}
-
-// @verifies GEN-12, COL-8
-#[test]
-fn mysql_timestamps_read_with_the_digits_of_their_column() {
-    common::require_live_db("LITEDBMODEL_TX_ISOLATION");
-    let d = MysqlDriver::connect(&common::mysql_url()).expect("mysql connect");
-    let t = format!("scp_temporal_rs_{}", std::process::id());
-    let t3 = format!("{t}_3");
-    // Values a DATETIME(3) holds exactly, in a DATETIME(3) and a DATETIME (no fraction) column.
-    let coarse = [
-        "2024-06-01 03:00:00",
-        "2024-06-01 03:00:00.5",
-        "2024-06-01 03:00:00.123",
-    ];
-    let coarse_rows: Vec<String> = coarse
-        .iter()
-        .enumerate()
-        .map(|(id, text)| format!("({id}, '{text}', '{}')", text.split('.').next().unwrap()))
-        .collect();
-    d.exec_ddl(&[
-        format!("CREATE TABLE {t} (id INT PRIMARY KEY, a DATETIME(6), b TIMESTAMP(6))"),
-        rows_sql(&t, ""),
-        format!("CREATE TABLE {t3} (id INT PRIMARY KEY, c DATETIME(3), d DATETIME)"),
-        format!(
-            "INSERT INTO {t3} (id, c, d) VALUES {}",
-            coarse_rows.join(", ")
-        ),
-    ])
-    .expect("mysql tables");
-    round_trips(&d, &t, "?", "", Some(6));
-    for (id, text) in coarse.iter().enumerate() {
-        for (col, digits) in [("c", 3), ("d", 0)] {
-            let probe = if digits == 0 {
-                text.split('.').next().unwrap()
-            } else {
-                text
-            };
-            // MySQL gives the length of a column of a CTE otherwise than that of a table.
-            let read = format!("SELECT id, {col} FROM {t3} WHERE {col} = ? AND id = {id}");
-            for sql in [
-                read.clone(),
-                format!("WITH q AS ({read}) SELECT id, {col} FROM q"),
-            ] {
-                let rows = d
-                    .prepare(&sql)
-                    .all(&[Value::Str(probe.to_string())])
-                    .expect("read by the text");
-                assert_eq!(rows.len(), 1, "{col} = {probe}");
-                let WireValue::Row(row) = &rows[0] else {
-                    panic!("not a row")
-                };
-                assert!(
-                    matches!(&row.entries[1].1, WireValue::Str(s) if *s == read_as(probe, Some(digits))),
-                    "{col} = {probe}"
-                );
-            }
-        }
-    }
-    d.exec_ddl(&[format!("DROP TABLE {t}"), format!("DROP TABLE {t3}")])
-        .expect("drop");
 }
 
 /// A string with an offset names the same instant whichever way it is written. A TIMESTAMPTZ takes that instant;

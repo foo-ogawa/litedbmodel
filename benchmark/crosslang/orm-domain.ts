@@ -4,15 +4,15 @@
 //
 // The tables of both benches, of the languages and of the other libraries (`libs/`): benchmark_users /
 // benchmark_posts / benchmark_comments + the composite-key tenant_* tables. Every language's live leg
-// creates these in an ISOLATED per-bench namespace (PG schema `scp_ts_bench` via search_path, MySQL
-// database `scp_ts_bench`, sqlite fresh :memory:) so the bench never collides with the
+// creates these in an ISOLATED per-bench namespace (PG schema `scp_ts_bench` via search_path,
+// sqlite fresh :memory:) so the bench never collides with the
 // conformance/integration fixtures.
 //
 // The seed (`ORM_SEED`) is deterministic and identical across dialects, and large enough that a per-row
 // regression is visible (#170). `scaleSeed` re-sizes the child fan-outs for the fixed-overhead-vs-per-row-cost sweep.
 
 // @implements BENCH-1
-export type OrmDialect = 'sqlite' | 'mysql' | 'postgres';
+export type OrmDialect = 'sqlite' | 'postgres';
 
 /**
  * The fixture shape. Every count an op's row yield depends on is a field here, so the fixture can be
@@ -96,31 +96,15 @@ export function deleteStatements(_dialect: OrmDialect): string[] {
   return DROP_ORDER.map((t) => `DELETE FROM ${t}`);
 }
 
-// Refresh optimizer statistics AFTER the seed. The indexes (BENCH_INDEXES) are created on
-// EMPTY tables and then bulk-loaded, so InnoDB's persistent index statistics stay at their empty-table
-// state — and a read never triggers a recalc, so they never self-correct across the bench's warmup or
-// timed iterations. With stale stats MySQL estimates the composite child table at ~1 row, picks the PK's
-// leading column over the relation index, and residual-filters: compositeRelations' comments child read
-// measured 2.3s. `ANALYZE TABLE` after the load takes the SAME query to 6ms — proven confound-free (the
-// query stayed at 2.24/2.24/2.29s across three repeats with no ANALYZE, then dropped to 6ms right after).
-// This is the standard post-bulk-load step (mysqldump / pg_restore both recommend it); the bench just
-// never did it. Runs in the untimed seed, so it does not enter any measurement.
-//
-// PostgreSQL and SQLite were already fast here, but a freshly bulk-loaded table has no current stats on
-// either, so analyzing keeps all three dialects on the realistic footing a real deployment has.
+// Refresh optimizer statistics on each bulk-loaded table during the untimed seed.
 // @implements BENCH-1
-export function analyzeStatements(dialect: OrmDialect): string[] {
-  if (dialect === 'mysql') return [`ANALYZE TABLE ${DROP_ORDER.join(', ')}`];
+export function analyzeStatements(_dialect: OrmDialect): string[] {
   // PostgreSQL and SQLite both spell it `ANALYZE <table>`, one table per statement.
   return DROP_ORDER.map((t) => `ANALYZE ${t}`);
 }
 
 // The indexes every relation's batched child read needs — one per relation FK, the column the child
-// SELECT filters on. WITHOUT these the child batch scans the whole table (the PK does not cover the FK):
-// on MySQL the 50,000-row composite comments table made compositeRelations take 2.3s per iteration, and
-// an index took the same query to 6.6ms. A real deployment indexes these; a bench that does not is
-// measuring a full scan, not a relation. `CREATE INDEX … ON … (…)` is byte-identical across sqlite /
-// mysql / postgres, so this is ONE list, spread into each dialect's DDL — not restated three times.
+// SELECT filters on. Both databases use the same CREATE INDEX statements.
 // @implements BENCH-1
 const BENCH_INDEXES: readonly string[] = [
   `CREATE INDEX ix_posts_author ON benchmark_posts (author_id)`, // User.posts (relation FK)
@@ -137,7 +121,7 @@ export function ddl(dialect: OrmDialect): string[] {
       // SQLite does NOT enforce foreign keys unless the connection opts in — and it is a per-connection
       // setting, off by default. Every cell applies this schema on the SAME connection it runs the ops
       // on (:memory:), so enabling it here, as the first statement, makes the FK constraints below
-      // actually enforced — matching PostgreSQL/MySQL (which enforce by default). Without it the FK
+      // actually enforced — matching PostgreSQL (which enforce by default). Without it the FK
       // clauses would be declared-but-inert, and a write op would skip the referential check the other
       // two dialects pay. It runs after the child-first DROPs (no FK check needed there).
       `PRAGMA foreign_keys = ON`,
@@ -191,58 +175,6 @@ export function ddl(dialect: OrmDialect): string[] {
       ...BENCH_INDEXES,
     ];
   }
-  if (dialect === 'mysql') {
-    return [
-      `CREATE TABLE benchmark_users (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        email VARCHAR(255) NOT NULL UNIQUE,
-        name VARCHAR(255)
-      )`,
-      `CREATE TABLE benchmark_posts (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        title VARCHAR(255) NOT NULL,
-        content TEXT,
-        published TINYINT(1) DEFAULT 0,
-        author_id INT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (author_id) REFERENCES benchmark_users(id) ON DELETE CASCADE
-      )`,
-      `CREATE TABLE benchmark_comments (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        body TEXT NOT NULL,
-        post_id INT,
-        FOREIGN KEY (post_id) REFERENCES benchmark_posts(id) ON DELETE CASCADE
-      )`,
-      `CREATE TABLE benchmark_tenants (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL
-      )`,
-      `CREATE TABLE benchmark_tenant_users (
-        tenant_id INT NOT NULL,
-        user_id INT NOT NULL,
-        name VARCHAR(255),
-        PRIMARY KEY (tenant_id, user_id),
-        FOREIGN KEY (tenant_id) REFERENCES benchmark_tenants(id) ON DELETE CASCADE
-      )`,
-      `CREATE TABLE benchmark_tenant_posts (
-        tenant_id INT NOT NULL,
-        post_id INT NOT NULL,
-        user_id INT NOT NULL,
-        title VARCHAR(255) NOT NULL,
-        PRIMARY KEY (tenant_id, post_id),
-        FOREIGN KEY (tenant_id, user_id) REFERENCES benchmark_tenant_users(tenant_id, user_id) ON DELETE CASCADE
-      )`,
-      `CREATE TABLE benchmark_tenant_comments (
-        tenant_id INT NOT NULL,
-        comment_id INT NOT NULL,
-        post_id INT NOT NULL,
-        body TEXT NOT NULL,
-        PRIMARY KEY (tenant_id, comment_id),
-        FOREIGN KEY (tenant_id, post_id) REFERENCES benchmark_tenant_posts(tenant_id, post_id) ON DELETE CASCADE
-      )`,
-      ...BENCH_INDEXES,
-    ];
-  }
   // postgres
   return [
     `CREATE TABLE benchmark_users (
@@ -255,7 +187,7 @@ export function ddl(dialect: OrmDialect): string[] {
       title VARCHAR(255) NOT NULL,
       content TEXT,
       -- SMALLINT, not BOOLEAN: a BOOLEAN column does not decode dialect-invariantly through the
-      -- leaf (PostgreSQL hands over a JS boolean while MySQL's TINYINT(1) and SQLite's INTEGER hand
+      -- leaf (PostgreSQL hands over a JS boolean while SQLite's INTEGER hand
       -- over 1/0), so the three legs could not share one declared row type. Same resolution as the
       -- conformance corpus's conf_typed.flag column.
       published SMALLINT DEFAULT 0,
@@ -319,7 +251,7 @@ export interface SeedTable {
  * `DEFAULT NOW()`/`datetime('now')` made every row ~equal → the sort was an all-ties tie-break, stable
  * only within one shared db, and the format differed by dialect). Base `2020-01-01 00:00:00` + `seq`
  * seconds, formatted `YYYY-MM-DD HH:MM:SS` — a literal every dialect stores + reads back identically
- * (sqlite TEXT / pg + mysql TIMESTAMP; the read path canonicalizes the TIMESTAMP back to this string).
+ * (sqlite TEXT / pg TIMESTAMP; the read path canonicalizes the TIMESTAMP back to this string).
  */
 // @implements BENCH-1
 export function seedCreatedAt(seq: number): string {
@@ -399,7 +331,7 @@ export function seedTables(shape: SeedShape = ORM_SEED): SeedTable[] {
 }
 
 // After the explicit-id seed, advance the PG SERIAL sequences past MAX(id) so the first Create
-// (INSERT without id) does not collide. sqlite AUTOINCREMENT + mysql AUTO_INCREMENT derive next
+// (INSERT without id) does not collide. sqlite AUTOINCREMENT derive next
 // id from MAX(id) automatically (no fixup).
 // @implements BENCH-1
 export function pgSeqResetStatements(): string[] {

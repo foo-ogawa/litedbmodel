@@ -140,7 +140,7 @@ const codeSnippet = defineEmbed({
 
 // The docs show code only from the tests that run.
 // @implements DOCS-1
-const TEST_FILE = /^(test\/.*\.test\.ts|go\/.*_test\.go|python\/tests\/(.*\/)?test_[^/]*\.py|php\/tests\/.*Test\.php|rust\/.*\/tests\/.*\.rs)$/;
+const TEST_FILE = /^(test\/.*\.test\.ts|go\/.*_test\.go|rust\/.*\/tests\/.*\.rs)$/;
 // @implements DOCS-1
 const REGION_START = /^\s*(?:\/\/|#) #region (\S+)\s*$/;
 // @implements DOCS-1
@@ -216,10 +216,10 @@ interface DesignItem {
 /** The files that can verify a design item, in every language. */
 // @implements DOCS-1
 function verifyingFiles(): string[] {
-  return ['test', 'conformance', 'go', 'python/tests', 'php/tests', 'rust']
+  return ['test', 'conformance', 'go', 'rust']
     .flatMap((dir) =>
       readdirSync(join(REPO_ROOT, dir), { recursive: true, encoding: 'utf8' })
-        .filter((f) => /\.(ts|go|py|php|rs)$/.test(f) && !/(^|\/)(node_modules|target|vendor|\.venv|\.generated)\//.test(f))
+        .filter((f) => /\.(ts|go|rs)$/.test(f) && !/(^|\/)(node_modules|target|vendor|\.generated)\//.test(f))
         .map((f) => `${dir}/${f}`),
     )
     .sort();
@@ -345,7 +345,7 @@ const packageVersion = defineEmbed({
 // full.
 // @implements DOCS-1
 const apiIndex = defineEmbed({
-  dependsOn: ['api', 'api_python', 'api_php', 'api_go', 'api_rust'],
+  dependsOn: ['api', 'api_go', 'api_rust'],
   async render(ctx) {
     const source = (ctx.params as Record<string, string | undefined>)['source'] ?? 'api';
     const records = await ctx.datasources[source]!.getAll();
@@ -353,7 +353,7 @@ const apiIndex = defineEmbed({
       // Source links name the file only, as on the symbol pages (embeds/templates/api_page.hbs)
       content: renderApiIndex(records, {
         categoryOrder: ['Core', 'Decorators', 'Column', 'Values', 'Subquery', 'Middleware', 'Relations', 'Types', 'Errors', '*'],
-      }).replace(/(\.(?:ts|py|php|go|rs)):\d+\]/g, '$1]').replace(/\n@(?:implements|verifies) [^\n]*/g, ''),
+      }).replace(/(\.(?:ts|go|rs)):\d+\]/g, '$1]').replace(/\n@(?:implements|verifies) [^\n]*/g, ''),
     };
   },
 });
@@ -393,7 +393,7 @@ const benchMeasured = defineEmbed({
     };
     const released = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
     if (m.version !== released) throw new Error(`bench_measured: ${dir} was measured of ${m.version}, and this is ${released}: measure again`);
-    const databases = Object.entries({ PostgreSQL: m.databases['postgres'], MySQL: m.databases['mysql'], SQLite: m.databases['sqlite'] })
+    const databases = Object.entries({ PostgreSQL: m.databases['postgres'], SQLite: m.databases['sqlite'] })
       .filter(([, v]) => v).map(([name, v]) => `${name} ${v}`).join(', ');
     return {
       content: `Measured of litedbmodel **${m.version}** (commit \`${m.commit.slice(0, 8)}\`) on ${m.date}, ${m.sets} sets. `

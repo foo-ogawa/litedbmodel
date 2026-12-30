@@ -1,34 +1,28 @@
 /**
- * A connection whose statement took too long, and one that broke, on each server: the scenarios Go, Python, PHP and Rust run too.
+ * A connection whose statement took too long, and one that broke, on each server: the scenarios Go, Rust run too.
  * The database is this file's own.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { closeAllPools, DBModel, type DBConfig } from '../../src';
+import { closeAllPools, DBModel } from '../../src';
 import { request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const DATABASE = 'scp_broken_connections_ts';
-const MYSQL: DBConfig = { ...mysqlConfig, user: process.env.TEST_MYSQL_ROOT_USER || 'root', password: process.env.TEST_MYSQL_ROOT_PASSWORD || 'testpass' };
+
 const SERVERS = {
   postgres: {
     config: pgConfig, admin: pgConfig.database, force: ' WITH (FORCE)', session: 'SELECT pg_backend_pid() AS s',
     kill: (id: number) => `SELECT pg_terminate_backend(${id})`, alive: (id: number) => `SELECT pid FROM pg_stat_activity WHERE pid = ${id}`,
     slow: 'SELECT pg_sleep(20)', timedOut: /statement timeout/,
   },
-  mysql: {
-    config: MYSQL, admin: 'mysql', force: '', session: 'SELECT CONNECTION_ID() AS s',
-    kill: (id: number) => `KILL ${id}`, alive: (id: number) => `SELECT id FROM information_schema.processlist WHERE id = ${id}`,
-    // The limit is not one of SLEEP().
-    slow: "SELECT COUNT(*) AS n FROM information_schema.COLLATIONS a, information_schema.COLLATIONS b, information_schema.COLLATIONS c WHERE SHA2(CONCAT(a.ID, b.ID, c.ID, RAND()), 256) > ''",
-    timedOut: /maximum statement execution time exceeded/,
-  },
+
 };
 
 // @verifies FR-040-01, FR-040-02, FR-040-03, FR-040-04
-describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('a connection of %s', (kind) => {
+describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('a connection of %s', (kind) => {
   const server = SERVERS[kind];
   /** The application's own connections, which are no part of the request of `DBModel`: a pool is that of its settings. */
   let Outside: typeof DBModel;

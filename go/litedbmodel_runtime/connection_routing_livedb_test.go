@@ -1,23 +1,20 @@
 // Phase C (#89, go) — LIVE-DB integration tests for connection routing + config on REAL Postgres
-// (:5433) + MySQL (:3307). The go mirror of the TS test/integration/ConnectionRouting.test.ts,
+// (:5433). The go mirror of the TS test/integration/ConnectionRouting.test.ts,
 // exercising the completion of connectionFor's resolution (design §3 steps 2-4) end-to-end against
 // real engines, all on the UNMODIFIED Phase A/B exec-context seam:
 //
 //	C1 reader/writer separation + the writer of a scope + withWriter (write-reject)
-//	C2 multi-DB connection registry + name→connection routing (PG = A, MySQL = B) + tx-pin precedence
+//	C2 multi-DB connection registry + name→connection routing (PG = A, SQLite = B) + tx-pin precedence
 //	C3 setConfig — queryTimeout FIRES a server statement timeout; maxPool is the SOLE cap (RED when
 //	   deleted); searchPath/charset reset-on-release (no session leak); closeAllPools closes the pools
 //
 // Every live assertion has a faithful-mutation RED proof (break the routing/timeout/cap ⇒ the
 // assertion goes RED), mirroring the TS `MUTATION:` blocks.
 //
-// GO-SPECIFIC NAMESPACING (parallel-port isolation): all tables live in a go-only PG SCHEMA
-// `phase_c_routing_go` and a go-only MySQL table name prefix `phase_c_routing_go_*`, so this leg does
-// not collide with the rust/py/php ports running against the SAME docker PG:5433 + MySQL:3307.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 (the same gate as the other live tests). Requires:
 //
-//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //	LITEDBMODEL_TX_ISOLATION=1 go test ./litedbmodel_runtime/ -run PhaseCRouting -v
 
 package litedbmodel_runtime
@@ -46,7 +43,7 @@ const (
 func phaseCGated(t *testing.T) {
 	t.Helper()
 	if os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433 + MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
 }
 
@@ -62,14 +59,11 @@ func openPhaseCPG(t *testing.T) *sql.DB {
 	return db
 }
 
-func openPhaseCMysql(t *testing.T) *sql.DB {
+func openPhaseCSqlite(t *testing.T) *sql.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s",
-		envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"),
-		envOr("TEST_MYSQL_HOST", "127.0.0.1"), envOr("TEST_MYSQL_PORT", "3307"), envOr("TEST_MYSQL_DB", "testdb"))
-	db, err := OpenMysql(dsn)
+	db, err := OpenSqlite(t.TempDir()+"/routing.db", SqliteOptions{})
 	if err != nil {
-		t.Fatalf("mysql connect (docker up? MySQL:3307): %v", err)
+		t.Fatal(err)
 	}
 	return db
 }
@@ -88,12 +82,12 @@ func setupPhaseCPGSchema(t *testing.T, db *sql.DB) {
 	exec("CREATE TABLE " + goPGSchema + "." + goRouteTable + " (id INTEGER PRIMARY KEY, val TEXT NOT NULL)")
 }
 
-func setupPhaseCMysqlTable(t *testing.T, db *sql.DB) {
+func setupPhaseCSqliteTable(t *testing.T, db *sql.DB) {
 	t.Helper()
 	ctx := context.Background()
 	exec := func(q string) {
 		if _, err := db.ExecContext(ctx, q); err != nil {
-			t.Fatalf("mysql setup %q: %v", q, err)
+			t.Fatalf("sqlite setup %q: %v", q, err)
 		}
 	}
 	exec("DROP TABLE IF EXISTS " + goRouteTable)
@@ -270,7 +264,7 @@ func TestPhaseCRoutingWithWriterLive_postgres(t *testing.T) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// C2 — multi-DB name routing (PG = A, MySQL = B) + tx-pin precedence
+// C2 — multi-DB name routing (PG = A, SQLite = B) + tx-pin precedence
 // ════════════════════════════════════════════════════════════════════════════════
 
 // @verifies GEN-6-01
@@ -278,23 +272,23 @@ func TestPhaseCRoutingMultiDBLive(t *testing.T) {
 	phaseCGated(t)
 	pg := openPhaseCPG(t)
 	defer pg.Close()
-	my := openPhaseCMysql(t)
-	defer my.Close()
+	lite := openPhaseCSqlite(t)
+	defer lite.Close()
 	setupPhaseCPGSchema(t, pg)
-	setupPhaseCMysqlTable(t, my)
+	setupPhaseCSqliteTable(t, lite)
 	pgTbl := goPGSchema + "." + goRouteTable
 
 	var mu sync.Mutex
 	var log []string
 	aPool := newLivePool("A", pg, &log, &mu)
-	bPool := newLivePool("B", my, &log, &mu)
+	bPool := newLivePool("B", lite, &log, &mu)
 	reg := newConnectionRegistry(map[string]readerWriterPools{
 		"default": singlePoolPair(aPool),
 		"B":       singlePoolPair(bPool),
 	})
 	ctx := testCtxRouting(RoutingConfig{registry: reg}, nil)
 
-	// Untagged read → default (DB A = PG); "B"-tagged read → DB B = MySQL.
+	// Untagged read → default (DB A = PG); "B"-tagged read → DB B = SQLite.
 	ra, err := seamExecute(ctx, "SELECT 42 AS n", nil, statementIntent{Write: false})
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +309,7 @@ func TestPhaseCRoutingMultiDBLive(t *testing.T) {
 	if _, err := seamRun(ctx, fmt.Sprintf("INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING", pgTbl), []any{int64(100), "in-A"}, statementIntent{Write: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := seamRun(ctx, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?,?) ON DUPLICATE KEY UPDATE val=val", goRouteTable), []any{int64(200), "in-B"}, statementIntent{Write: true, DB: "B"}); err != nil {
+	if _, err := seamRun(ctx, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?,?) ON CONFLICT (id) DO NOTHING", goRouteTable), []any{int64(200), "in-B"}, statementIntent{Write: true, DB: "B"}); err != nil {
 		t.Fatal(err)
 	}
 	inA, _ := seamExecute(ctx, fmt.Sprintf("SELECT val FROM %s WHERE id=$1", pgTbl), []any{int64(100)}, statementIntent{Write: false})
@@ -328,12 +322,12 @@ func TestPhaseCRoutingMultiDBLive(t *testing.T) {
 		t.Fatalf("A-only row must NOT be in B, got %v", missInB)
 	}
 
-	// MUTATION (RED): if routing IGNORED intent.DB, the "B"-tagged MySQL query (a `?` placeholder)
+	// MUTATION (RED): if routing IGNORED intent.DB, the "B"-tagged SQLite query (a `?` placeholder)
 	// would be sent to PG (which uses `$N` and REJECTS a bare `?`) → THROW. Model by forcing the
 	// "B"-tagged read onto the default pool (A = PG) and confirm it fails.
 	forced := testCtxRouting(RoutingConfig{registry: singleDefaultRegistry(aPool)}, nil)
 	if _, err := seamExecute(forced, fmt.Sprintf("SELECT val FROM %s WHERE id=?", goRouteTable), []any{int64(200)}, statementIntent{Write: false}); err == nil {
-		t.Fatal("a MySQL-placeholder query on the PG default pool must FAIL (routing-ignored mutation)")
+		t.Fatal("a SQLite-placeholder query on the PG default pool must FAIL (routing-ignored mutation)")
 	}
 
 	// A missing connection name is a LOUD error (never a silent default fallback).
@@ -345,31 +339,31 @@ func TestPhaseCRoutingMultiDBLive(t *testing.T) {
 // tx-pin precedence: a named-DB transaction runs its statements of the tx's own database on ONE
 // pinned writer connection of that DB — the routing steps 2-4 do NOT re-resolve mid-tx for them
 // (Phase B ownership is preserved). Proven by running a
-// multi-statement tx on DB B (MySQL) and confirming every statement of the tx's own database (an unnamed one, or one naming that database) hit the
+// multi-statement tx on DB B (SQLite) and confirming every statement of the tx's own database (an unnamed one, or one naming that database) hit the
 // SAME pinned *sql.Tx (the routing recording pool is NOT touched for such in-tx statements — the pin is
 // resolved first in connectionFor; one naming a DIFFERENT database is rejected there).
 // @verifies GEN-6-01, RW-1-01, FR-007-05, FR-007-06
-func TestPhaseCRoutingTxPinPrecedenceLive_mysql(t *testing.T) {
+func TestPhaseCRoutingTxPinPrecedenceLive_sqlite(t *testing.T) {
 	phaseCGated(t)
 	pg := openPhaseCPG(t)
 	defer pg.Close()
-	my := openPhaseCMysql(t)
-	defer my.Close()
+	lite := openPhaseCSqlite(t)
+	defer lite.Close()
 	setupPhaseCPGSchema(t, pg)
-	setupPhaseCMysqlTable(t, my)
+	setupPhaseCSqliteTable(t, lite)
 
 	var mu sync.Mutex
 	var log []string
 	aPool := newLivePool("A", pg, &log, &mu)
-	bPool := newLivePool("B", my, &log, &mu)
+	bPool := newLivePool("B", lite, &log, &mu)
 	reg := newConnectionRegistry(map[string]readerWriterPools{"default": singlePoolPair(aPool), "B": singlePoolPair(bPool)})
 	ctx := testCtxRouting(RoutingConfig{registry: reg}, nil)
 
-	// Run a tx on DB B (MySQL): the ctx NAMES B ([ExecutionContext.WithConnectionName]), so the tx is
+	// Run a tx on DB B (SQLite): the ctx NAMES B ([ExecutionContext.WithConnectionName]), so the tx is
 	// opened on B's WRITER pool and pins that ONE connection. Every statement inside resolves the PINNED
 	// connection (step 1 wins) — the recording pools are NOT re-acquired mid-tx.
 	log = log[:0]
-	_, err := Transaction(ctx.WithConnectionName("B"), "mysql", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
+	_, err := Transaction(ctx.WithConnectionName("B"), "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
 		if _, e := seamRunGuarded(txCtx, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?,?)", goRouteTable), []any{int64(300), "tx1"}, "INSERT", "M"); e != nil {
 			return 0, e
 		}
@@ -393,14 +387,14 @@ func TestPhaseCRoutingTxPinPrecedenceLive_mysql(t *testing.T) {
 	// db's WRITER pool (#215 — the ctx, not the caller, answers WHICH db a transaction opens on). The
 	// in-tx statements added NOTHING to the log, so every one of them resolved that pin — the
 	// tx-pin-precedence proof that Phase C routing did not break Phase B ownership. `[A]` would mean the
-	// tx ignored the name (the #215 regression: a `?`-placeholder MySQL statement sent to PG); `[B B B B]`
+	// tx ignored the name (the #215 regression: a `?`-placeholder SQLite statement sent to PG); `[B B B B]`
 	// would mean the pin lost and each statement re-acquired.
 	if !equalStrings(log, []string{"B"}) {
 		t.Fatalf("tx acquisitions = %v, want [B] (ONE acquire on DB B's writer, then the pin serves every in-body statement of that db)", log)
 	}
 	// Both rows committed on the ONE pinned connection.
 	var c int
-	if err := my.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE id IN (300,301)", goRouteTable)).Scan(&c); err != nil || c != 2 {
+	if err := lite.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE id IN (300,301)", goRouteTable)).Scan(&c); err != nil || c != 2 {
 		t.Fatalf("post-tx count = %d (err %v), want 2", c, err)
 	}
 }
@@ -437,49 +431,6 @@ func TestPhaseCConfigQueryTimeoutLive_postgres(t *testing.T) {
 	ok, err := seamExecute(plain, "SELECT pg_sleep(0.3) AS done", nil, statementIntent{Write: false}) // 300ms > 200ms; no timeout set ⇒ succeeds
 	if err != nil || len(ok) != 1 {
 		t.Fatalf("unconfigured 300ms query should succeed, got rows=%d err=%v", len(ok), err)
-	}
-}
-
-// @verifies TX-6-01, FR-040-03
-func TestPhaseCConfigQueryTimeoutLive_mysql(t *testing.T) {
-	phaseCGated(t)
-	db := openPhaseCMysql(t)
-	defer db.Close()
-
-	conf := toConnectionConfig(mysqlConfOf(t))
-	conf.QueryTimeout = intPtr(200) // sent when the connection is made (max_execution_time)
-	built, err := BuildRoutingConfig([]ConnectionSetup{{Config: conf, PoolFactory: MysqlPoolFactory()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = built.Close() }()
-	ctx := testCtxRouting(built.Routing, nil)
-
-	// A CPU-heavy SELECT (cross-join + SHA2 per row) burns past 200ms; max_execution_time aborts it
-	// (max_execution_time does NOT apply to SLEEP(), so a heavy read is required). SELECT-only ⇒ read.
-	heavy := `SELECT COUNT(*) AS n FROM
-		information_schema.COLLATIONS a,
-		information_schema.COLLATIONS b,
-		information_schema.COLLATIONS c
-		WHERE SHA2(CONCAT(a.ID, b.ID, c.ID, RAND()), 256) > ''`
-	_, err = seamExecute(ctx, heavy, nil, statementIntent{Write: false})
-	if err == nil {
-		t.Fatal("mysql queryTimeout must abort the heavy query (max_execution_time)")
-	}
-	le := strings.ToLower(err.Error())
-	if !(strings.Contains(le, "max_execution_time") || strings.Contains(le, "execution was interrupted") || strings.Contains(le, "3024") || strings.Contains(le, "query execution")) {
-		t.Fatalf("mysql abort error = %v, want a max_execution_time abort", err)
-	}
-
-	// MUTATION (RED): a smaller heavy query on an UNCONFIGURED pool COMPLETES.
-	plain := testCtxRouting(RoutingConfig{registry: singleDefaultRegistry(NewSQLDBPool(db, defaultConnectTimeoutMillis))}, nil)
-	small := `SELECT COUNT(*) AS n FROM
-		information_schema.COLLATIONS a,
-		information_schema.COLLATIONS b
-		WHERE SHA2(CONCAT(a.ID, b.ID), 256) > ''`
-	ok, err := seamExecute(plain, small, nil, statementIntent{Write: false})
-	if err != nil || rowInt(t, ok[0], "n") <= 0 {
-		t.Fatalf("unconfigured small heavy query should complete, got rows=%v err=%v", ok, err)
 	}
 }
 
@@ -596,10 +547,6 @@ func phaseCLiveLegs() []phaseCLiveLeg {
 			Host: envOr("TEST_DB_HOST", "localhost"), Port: int(atoiOr(envOr("TEST_DB_PORT", "5433"), 5433)),
 			Database: envOr("TEST_DB_NAME", "testdb"), User: envOr("TEST_DB_USER", "testuser"), Password: envOr("TEST_DB_PASSWORD", "testpass")},
 			PgPoolFactory()},
-		{"mysql", ConnectionConfig{Driver: "mysql",
-			Host: envOr("TEST_MYSQL_HOST", "127.0.0.1"), Port: int(atoiOr(envOr("TEST_MYSQL_PORT", "3307"), 3307)),
-			Database: envOr("TEST_MYSQL_DB", "testdb"), User: envOr("TEST_MYSQL_USER", "testuser"), Password: envOr("TEST_MYSQL_PASSWORD", "testpass")},
-			MysqlPoolFactory()},
 	}
 }
 
@@ -817,8 +764,6 @@ func atoiOr(s string, def int64) int64 {
 	return n
 }
 
-// confValue runs one SHOW / PRAGMA statement through the configured connection and returns the last
-// column of its single row (MySQL `Value`, PG the setting, SQLite the pragma).
 func confValue(t *testing.T, ctx context.Context, statement string) string {
 	t.Helper()
 	out, err := execPayload(ctx, sqlPayload(nil, statement, false))
@@ -836,14 +781,6 @@ func confValue(t *testing.T, ctx context.Context, statement string) string {
 	return fmt.Sprint(v)
 }
 
-func mysqlConfOf(t *testing.T) DBConfig {
-	t.Helper()
-	var port int
-	_, _ = fmt.Sscan(envOr("TEST_MYSQL_PORT", "3307"), &port)
-	return DBConfig{Driver: "mysql", Host: envOr("TEST_MYSQL_HOST", "127.0.0.1"), Port: port,
-		Database: envOr("TEST_MYSQL_DB", "testdb"), User: envOr("TEST_MYSQL_USER", "testuser"), Password: envOr("TEST_MYSQL_PASSWORD", "testpass")}
-}
-
 func withDBModelConfig(t *testing.T, config DBConfig, body func(ctx context.Context)) {
 	t.Helper()
 	if err := DBModel.SetConfig(config, DBConfigOptions{}); err != nil {
@@ -858,29 +795,9 @@ func withDBModelConfig(t *testing.T, config DBConfig, body func(ctx context.Cont
 // @verifies REQ-2, TX-1, FR-005-04
 func TestStatementsOutsideTheTransactionWaitLive(t *testing.T) {
 	phaseCGated(t)
-	for _, config := range []DBConfig{pgConfOf(t), mysqlConfOf(t)} {
+	for _, config := range []DBConfig{pgConfOf(t)} {
 		t.Run(config.Driver, func(t *testing.T) { statementsOutsideTheTransactionWait(t, config) })
 	}
-}
-
-// The MySQL session settings of a configured connection are sent once, when the connection is made: the
-// session's SET count is the same after any number of statements.
-// @verifies CONF-8
-func TestMysqlSessionSettingsAreSentOncePerConnectionLive(t *testing.T) {
-	phaseCGated(t)
-	withDBModelConfig(t, mysqlConfOf(t), func(ctx context.Context) {
-		const setCount = "SHOW SESSION STATUS LIKE 'Com_set_option'"
-		atConnect := confValue(t, ctx, setCount)
-		for i := 0; i < 20; i++ {
-			confValue(t, ctx, "SHOW VARIABLES LIKE 'time_zone'")
-		}
-		if after := confValue(t, ctx, setCount); after != atConnect {
-			t.Errorf("SET statements grew from %s to %s over 20 statements", atConnect, after)
-		}
-		if atConnect != "0" {
-			t.Errorf("SET statements sent when the connection was made = %s, want 0 (no query timeout is set)", atConnect)
-		}
-	})
 }
 
 // setCountingPool counts the SET statements the runtime sends on its connections.
@@ -1015,106 +932,6 @@ func TestWriterConfigSearchPathAppliesToTheWriterLive(t *testing.T) {
 	}
 }
 
-// A MySQL database opened from a DSN that names a charset keeps it: the default collation does not replace it.
-// @verifies CONF-8, CONF-10
-func TestMysqlDSNCharsetIsKeptLive(t *testing.T) {
-	phaseCGated(t)
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=latin1",
-		envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"),
-		envOr("TEST_MYSQL_HOST", "127.0.0.1"), envOr("TEST_MYSQL_PORT", "3307"), envOr("TEST_MYSQL_DB", "testdb"))
-	db, err := OpenMysql(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var name, got string
-	if err := db.QueryRow("SHOW VARIABLES LIKE 'character_set_connection'").Scan(&name, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got != "latin1" {
-		t.Errorf("character_set_connection = %q, want latin1", got)
-	}
-}
-
-// A TIMESTAMP is read as the server returns it in the session's time zone (nothing is added or subtracted
-// here), and the library leaves the session's time zone at the server's.
-// @verifies CONF-10
-func TestMysqlTimestampIsReadInTheSessionTimeZoneLive(t *testing.T) {
-	phaseCGated(t)
-	db := openPhaseCMysql(t)
-	defer db.Close()
-	const table = "conf_time_zone"
-	for _, s := range []string{
-		"DROP TABLE IF EXISTS " + table,
-		"CREATE TABLE " + table + " (id INT PRIMARY KEY, at TIMESTAMP NOT NULL)",
-	} {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	defer func() { _, _ = db.Exec("DROP TABLE IF EXISTS " + table) }()
-	withDBModelConfig(t, mysqlConfOf(t), func(ctx context.Context) {
-		// (2) a new connection keeps the server's time zone.
-		if got := confValue(t, ctx, "SELECT @@session.time_zone = @@global.time_zone AS same"); got != "1" {
-			t.Errorf("session time_zone equals global time_zone = %q, want 1", got)
-		}
-		// (1) the same connection: write in +00:00, read in +09:00.
-		err := DBModel.Transaction(ctx, func(txCtx context.Context) error {
-			if _, e := execPayload(txCtx, sqlPayload(nil, "SET time_zone = '+00:00'", false)); e != nil {
-				return e
-			}
-			_, e := execPayload(txCtx, sqlPayload(nil, "INSERT INTO "+table+" (id, at) VALUES (1, '2026-01-02 03:04:05')", true))
-			return e
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := execPayload(ctx, sqlPayload(nil, "SET time_zone = '+09:00'", false)); err != nil {
-			t.Fatal(err)
-		}
-		got := confValue(t, ctx, "SELECT at FROM "+table+" WHERE id = 1")
-		t.Logf("TIMESTAMP read in +09:00: %q", got)
-		if !strings.Contains(got, "2026-01-02") || !strings.Contains(got, "12:04:05") {
-			t.Errorf("TIMESTAMP = %q, want 2026-01-02 12:04:05", got)
-		}
-	})
-}
-
-// An UPDATE that writes the value a row already holds reports the rows it matched (1), as the TypeScript
-// driver does, not the rows it changed (0).
-// @verifies RAW-2-01, FR-022-01
-func TestMysqlUpdateReportsMatchedRowsLive_mysql(t *testing.T) {
-	phaseCGated(t)
-	db := openPhaseCMysql(t)
-	defer db.Close()
-	const table = "conf_found_rows"
-	for _, s := range []string{
-		"DROP TABLE IF EXISTS " + table,
-		"CREATE TABLE " + table + " (id INT PRIMARY KEY, v VARCHAR(8))",
-		"INSERT INTO " + table + " VALUES (1, 'a')",
-	} {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	defer func() { _, _ = db.Exec("DROP TABLE IF EXISTS " + table) }()
-	withDBModelConfig(t, mysqlConfOf(t), func(ctx context.Context) {
-		err := DBModel.Transaction(ctx, func(txCtx context.Context) error {
-			out, err := execPayload(txCtx, sqlPayload(nil, "UPDATE "+table+" SET v = 'a' WHERE id = 1", true))
-			if err != nil {
-				return err
-			}
-			if got := out.Items[0].Get("changes").AsInt(); got != 1 {
-				t.Errorf("rows reported by an UPDATE to the same value = %d, want 1 (matched)", got)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	})
-}
-
 // A request holds one connection of a caller's db of several connections: its statements outside a transaction run
 // on that one, also when the caller takes another connection of the db (its own *sql.Tx) in between.
 // @verifies REQ-2-01, FR-005-01
@@ -1125,7 +942,6 @@ func TestCallersPoolStatementsOfARequestRunOnOneConnectionLive(t *testing.T) {
 		open        func(*testing.T) *sql.DB
 	}{
 		{"postgres", "SELECT pg_backend_pid() AS id", openPgIso},
-		{"mysql", "SELECT CONNECTION_ID() AS id", func(t *testing.T) *sql.DB { return openMysqlReturningDSN(t, "") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			db := c.open(t)

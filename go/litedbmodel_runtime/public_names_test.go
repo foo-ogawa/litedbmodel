@@ -102,7 +102,7 @@ func TestTheNamesAnApplicationWritesArePublic(t *testing.T) {
 		"SqlFailure", "LimitExceededError", "SqlOutsideScopeError", "ExecutionContext", "LogReceiver",
 		// the types of the configuration, the drivers and the pool factories
 		"DBConfig", "DBConfigOptions", "ConnectionConfig", "ConnectionSetup", "RoutingConfig", "PoolFactory",
-		"PgPoolFactory", "MysqlPoolFactory", "OpenPostgres", "OpenMysql", "OpenSqlite",
+		"PgPoolFactory", "OpenPostgres", "OpenSqlite",
 	} {
 		if !slices.Contains(exported, name) {
 			t.Errorf("%s is not public", name)

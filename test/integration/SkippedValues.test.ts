@@ -2,7 +2,7 @@
  * A value or a condition that is left out (`SKIP`) in some calls: the generated methods leave the rows, give the keys and run
  * the statements that `DBModel` does, whichever of them are left out, all of them included.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe } from 'vitest';
@@ -16,7 +16,7 @@ const choices = (...given: unknown[]): unknown[][] =>
 const records = <T extends object>(row: T): T[] =>
   choices(...Object.values(row)).map((values) => Object.fromEntries(Object.keys(row).map((k, i) => [k, values[i]]).filter(([, v]) => v !== undefined)) as T);
 
-const ID: Record<Dialect, string> = { postgres: 'BIGSERIAL PRIMARY KEY', mysql: 'BIGINT AUTO_INCREMENT PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' };
+const ID: Record<Dialect, string> = { postgres: 'BIGSERIAL PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' };
 
 // @verifies COND-6
 describe.each(DIALECTS)('what is left out on %s', (dialect) => {
@@ -26,8 +26,8 @@ describe.each(DIALECTS)('what is left out on %s', (dialect) => {
     behavior: 'SkipsRepo',
     target: SkipsRepo,
     tables: ['sk_items', 'sk_tags'],
-    // MySQL numbers the rows of `INSERT ... SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
-    gapped: dialect === 'mysql' ? ['ignoreMany', 'createInSlices'] : [],
+    // SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
+    gapped: [],
     schema: () => [
       'DROP TABLE IF EXISTS sk_items',
       `CREATE TABLE sk_items (id ${ID[dialect]}, code VARCHAR(40) UNIQUE DEFAULT NULL, name VARCHAR(40) DEFAULT 'unnamed', n BIGINT DEFAULT 1)`,

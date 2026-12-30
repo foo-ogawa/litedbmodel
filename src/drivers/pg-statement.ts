@@ -65,7 +65,6 @@ function statementOf(text: string): PgStatement {
 export function clearPgStatements(): void {
   named.clear();
   unnamed.clear();
-  names = 0;
 }
 
 /** The parsers of a query's column types (`pg`'s `types`). */

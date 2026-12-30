@@ -3,7 +3,7 @@
  * makes (`generateBehaviors`, of the built package), that of layer 1 (`../layers/flat.ts`), and the types the go and rust
  * runtimes share with it.
  *
- *   tsx benchmark/crosslang/gen-native.ts generate [sqlite|postgres|mysql ...]
+ *   tsx benchmark/crosslang/gen-native.ts generate [sqlite|postgres ...]
  *   tsx benchmark/crosslang/gen-native.ts check                                 # exit 1 when a committed file is not what is generated now
  *
  * `check` leaves the files as they are generated now: `git diff` shows what changed.
@@ -31,8 +31,6 @@ const OUT = {
   typescript: (d: OrmDialect) => [join(HERE, 'ts-cell', `bench_${d}.ts`), join(HERE, 'ts-cell', `bench_${d}`, 'behaviors.ts')],
   go: (d: OrmDialect) => ['behaviors.go', 'behaviors_rows.go', 'models/models.go'].map((f) => join(ROOT, 'go/lm_bench/lm_orm_native/gen', `bench${d}`, f)),
   rust: (d: OrmDialect) => [`${d}.rs`, `${d}/behaviors.rs`].map((f) => join(ROOT, 'rust/orm_bench/src/gen', f)),
-  python: (d: OrmDialect) => [`behaviors_${d}.py`, `_behaviors_${d}_rows.py`, `_behaviors_${d}_behaviors.py`].map((f) => join(ROOT, 'python/orm_bench', f)),
-  php: (d: OrmDialect) => [`behaviors_${d}.php`, `behaviors_${d}/rows.php`, `behaviors_${d}/behaviors.php`].map((f) => join(ROOT, 'php/orm_bench', f)),
 } as const;
 // @implements BENCH-1
 const LANGS = Object.keys(OUT) as (keyof typeof OUT)[];
@@ -43,8 +41,6 @@ const FLAT = {
   typescript: [join(HERE, '../layers/ts/flat.ts'), join(HERE, '../layers/ts/flat/behaviors.ts')],
   go: [join(ROOT, 'go/lm_bench/layers/gen/flat/behaviors.go')],
   rust: [join(ROOT, 'rust/orm_bench/benches/layer1/flat.rs')],
-  python: [join(ROOT, 'python/orm_bench_layers/flat.py')],
-  php: [join(ROOT, 'php/orm_bench_layers/flat.php')],
 } as const;
 
 /** The types the generated code and the runtime of a language share: the same for every module. */
@@ -59,9 +55,7 @@ async function generate(dialects: readonly OrmDialect[]): Promise<void> {
   for (const dialect of dialects) {
     for (const lang of LANGS) {
       const [out] = OUT[lang](dialect);
-      // The PHP cell of layer 2 runs those of two databases in one process: the rows of each are in a namespace of their own.
-      const own = lang === 'php' && dialect === 'mysql' ? { typesIn: 'Bench\\mysql' } : {};
-      await generateBehaviors({ source, behavior: 'Bench', dialect, lang, out, ...own, leafImport: join(ROOT, 'src/scp/leaf-transport.js'), runtimeImport: '../../../dist/index.cjs' });
+      await generateBehaviors({ source, behavior: 'Bench', dialect, lang, out, leafImport: join(ROOT, 'src/scp/leaf-transport.js'), runtimeImport: '../../../dist/index.cjs' });
       console.error(`  ${out.slice(ROOT.length + 1)}`);
     }
   }
@@ -84,7 +78,7 @@ const [mode = 'generate', ...named] = process.argv.slice(2);
 const dialects = (named.length === 0 ? ORM_DIALECTS : named) as readonly OrmDialect[];
 // @implements BENCH-1
 if (!['generate', 'check'].includes(mode) || dialects.some((d) => !ORM_DIALECTS.includes(d))) {
-  console.error('usage: gen-native.ts [generate|check] [sqlite|postgres|mysql ...]');
+  console.error('usage: gen-native.ts [generate|check] [sqlite|postgres ...]');
   process.exit(2);
 }
 // @implements BENCH-1

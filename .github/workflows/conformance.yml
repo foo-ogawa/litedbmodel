@@ -40,7 +40,7 @@ jobs:
       # Everything below this line reads THIS tree.
       - name: node_modules holds exactly what package-lock.json resolves
         run: npm run deps:installed
-      - name: Version SSoT in lockstep (npm → PyPI/crates/Go-tag/Packagist)
+      - name: Version SSoT in lockstep (npm → crates/Go-tag)
         run: npm run sync:versions:check
       - name: No local (../-escaping) dependencies
         run: npm run deps:check
@@ -74,13 +74,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lang: [python, go, rust, php]
+        lang: [go, rust]
     steps:
       - uses: actions/checkout@v4
-      - name: Python — package imports
-        if: matrix.lang == 'python'
-        run: |
-          python3 -m py_compile python/litedbmodel_runtime/*.py
       - name: Go — setup
         if: matrix.lang == 'go'
         uses: actions/setup-go@v5
@@ -131,7 +127,7 @@ jobs:
         # bc-generated modules are behind that feature, so NOTHING here compiled them. Adding a
         # conformance endpoint means hand-following the entry switch AND an `impl_to_compare!` per
         # outType in both dialect modules; a missed one is a trait-bound error that used to appear only
-        # in the live-DB leg, after docker was up and py/php/go had run. Measured with one
+        # in the live-DB leg, after docker was up and Go had run. Measured with one
         # `impl_to_compare!(pg::PagedFeedRow …)` removed: `cargo check` exit 0, `cargo clippy
         # --workspace --all-targets -- -D warnings` exit 0 (it compiles the crate WITHOUT the feature,
         # so the generated tree is not in the build at all), this line exit 101 with E0599 — in 51s,
@@ -167,11 +163,6 @@ jobs:
           cargo fmt --manifest-path orm_bench_sdk/Cargo.toml --all -- --check
           cargo clippy --manifest-path orm_bench_sdk/Cargo.toml --features livedb --all-targets -- -D warnings
           npm run rust:dispatch:check
-      - name: PHP — lint
-        if: matrix.lang == 'php'
-        run: |
-          php -l php/src/Runtime.php
-          php -l php/conformance/livedb_runner.php
 
   # The committed modules and corpus are the common input. Check them once without
   # overwriting the very files the parallel suites exercise.
@@ -222,60 +213,23 @@ jobs:
           --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U testuser -d testdb"
           --health-interval 2s --health-timeout 5s --health-retries 15
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: rootpass
-          MYSQL_USER: testuser
-          MYSQL_PASSWORD: testpass
-          MYSQL_DATABASE: testdb
-        ports:
-          - 3307:3306
-        options: >-
-          --tmpfs /var/lib/mysql
-          --health-cmd "mysqladmin ping -h localhost -u root -prootpass"
-          --health-interval 2s --health-timeout 5s --health-retries 15
     env: &connections
       # Host-published service ports (match docker-compose.livedb.yml + the runners' defaults).
       TEST_DB_HOST: localhost
       TEST_DB_PORT: "5433"
-      TEST_MYSQL_HOST: "127.0.0.1"
-      TEST_MYSQL_PORT: "3307"
-      # The tests that make databases and users of their own connect as root of the service above.
-      TEST_MYSQL_ROOT_PASSWORD: rootpass
     steps:
       - uses: actions/checkout@v4
       - *node
       - *go
-      - &python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - &php
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          # pcntl (#220): TxBoundaryLiveTest's `setUp` calls `markTestSkipped` without `pcntl_fork`,
-          # which drops all fourteen of that class's live-DB tests. The php run gate holds the suite to
-          # a skip budget of 0, so the extension is required rather than budgeted for.
-          extensions: pdo, pdo_pgsql, pdo_mysql, mbstring, pcntl
       - *rust
       - name: Warm the cargo registry cache for the offline native-closure probe (#183)
         run: cargo fetch --locked --manifest-path rust/Cargo.toml
-      - &grants
-        name: Create + grant the per-language `scp_%` MySQL databases
-        run: mysql -h 127.0.0.1 -P 3307 -u root -prootpass < test/fixtures/livedb-grants.sql
       - &fixtures
-        name: Load the integration-test schema into the live DBs (#184)
+        name: Load the integration-test schema into PostgreSQL (#184)
         run: |
           PGPASSWORD=testpass psql -h localhost -p 5433 -U testuser -d testdb -v ON_ERROR_STOP=1 -f test/fixtures/init.sql
-          mysql -h 127.0.0.1 -P 3307 -u testuser -ptestpass testdb < test/fixtures/init-mysql.sql
       - run: npm ci --ignore-scripts
       - *sqlite
-      - &drivers
-        run: python3 -m pip install './python[livedb,test]'
-      - &composer
-        run: composer -d php install
       - name: Open the live-DB test gates
         # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
         # comments in livedb-gates.env cannot be piped through.
@@ -292,52 +246,6 @@ jobs:
           TS_SHARDS: ${{ strategy.job-total }}
         run: npm run ts:test
 
-  conformance-py:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services: *databases
-    env: *connections
-    steps:
-      - uses: actions/checkout@v4
-      - *node
-      - *python
-      - *grants
-      - *fixtures
-      - run: npm ci --ignore-scripts
-      - *drivers
-      - name: Open the live-DB test gates
-        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
-        # comments in livedb-gates.env cannot be piped through.
-        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
-      - &seed
-        name: Emit the cross-lang ORM-bench seed fixture (.setup/*.json) for the native conformance suites
-        run: npx tsx benchmark/crosslang/emit-setup.ts 0.2
-      - *tls
-      - run: npm run conformance:livedb -- --leg python
-      - run: npm run py:test
-
-  conformance-php:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services: *databases
-    env: *connections
-    steps:
-      - uses: actions/checkout@v4
-      - *node
-      - *php
-      - *grants
-      - *fixtures
-      - run: npm ci --ignore-scripts
-      - *composer
-      - name: Open the live-DB test gates
-        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
-        # comments in livedb-gates.env cannot be piped through.
-        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
-      - *seed
-      - *tls
-      - run: npm run conformance:livedb -- --leg php
-      - run: npm run php:test
-
   conformance-go:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -347,14 +255,15 @@ jobs:
       - uses: actions/checkout@v4
       - *node
       - *go
-      - *grants
       - *fixtures
       - run: npm ci --ignore-scripts
       - name: Open the live-DB test gates
         # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
         # comments in livedb-gates.env cannot be piped through.
         run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
-      - *seed
+      - &seed
+        name: Emit the cross-lang ORM-bench seed fixture (.setup/*.json) for the native conformance suites
+        run: npx tsx benchmark/crosslang/emit-setup.ts 0.2
       - *tls
       - run: npm run go:test
 
@@ -370,7 +279,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - *grants
       - *fixtures
       - run: npm ci --ignore-scripts
       - name: Open the live-DB test gates
@@ -390,18 +298,13 @@ jobs:
       - uses: actions/checkout@v4
       - *node
       - *go
-      - *python
-      - *php
       - *rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - *grants
       - *fixtures
       - run: npm ci --ignore-scripts
       - *sqlite
-      - *drivers
-      - *composer
       - name: Open the live-DB test gates
         # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
         # comments in livedb-gates.env cannot be piped through.
@@ -422,7 +325,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - *grants
       - *fixtures
       - run: npm ci --ignore-scripts
       - *sqlite
@@ -432,13 +334,12 @@ jobs:
         run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
       - run: npm run build
       - *seed
-      - name: ORM-bench native cells — the safety proof on live PG + MySQL (#241)
+      - name: ORM-bench native cells — the safety proof on live PostgreSQL (#241)
         run: |
           cd go
           go run -tags bench_postgres ./lm_bench/lm_orm_native/ sql
-          go run -tags bench_mysql ./lm_bench/lm_orm_native/ sql
           cd ../rust
-          cargo run --quiet --locked --manifest-path orm_bench/Cargo.toml --features livedb,target_mysql -- safety
+          cargo run --quiet --locked --manifest-path orm_bench/Cargo.toml --features livedb,target_postgres -- safety
 
   conformance-docs:
     runs-on: ubuntu-latest
@@ -447,15 +348,11 @@ jobs:
       - uses: actions/checkout@v4
       - *node
       - *go
-      - *python
-      - *php
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
       - run: npm ci --ignore-scripts
       - *sqlite
-      - *drivers
-      - *composer
       - run: npm run build
       - name: Fail if the generated documentation drifted from its sources
         env:

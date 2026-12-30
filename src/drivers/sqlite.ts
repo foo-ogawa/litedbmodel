@@ -303,7 +303,7 @@ class SqliteFile {
  * npm install better-sqlite3
  *
  * With `writerConfig`, its file is the writer: a transaction and a write run on it, a read on the file of `config`,
- * and the request that used the writer reads the writer too (the request's routing, as for PostgreSQL and MySQL).
+ * and the request that used the writer reads the writer too (the request's routing, as for PostgreSQL).
  * @internal
  */
 // @implements CONF-9

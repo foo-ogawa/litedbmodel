@@ -2,7 +2,7 @@
  * The methods of a class, as the application wrote them and with the code generated of them in their place
  * (`bindBehaviors`): the same call gives the same value, leaves the same rows in the database, and runs as many statements.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -12,10 +12,10 @@ import { Event, Post, Repo, User } from '../scp/lower-repo';
 
 const TABLES = ['comments', 'posts', 'users', 'events', 'members', 'invites'].map((t) => `repo_${t}`);
 const schema = (dialect: Dialect): string[] => {
-  const id = { postgres: 'SERIAL PRIMARY KEY', mysql: 'INT AUTO_INCREMENT PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' }[dialect];
+  const id = { postgres: 'SERIAL PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' }[dialect];
   return [
     ...TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
-    `CREATE TABLE repo_users (id ${id}, name VARCHAR(50), email VARCHAR(50) UNIQUE, status VARCHAR(20), birth_date DATE, updated_at ${dialect === 'mysql' ? 'DATETIME' : 'TIMESTAMP'} NULL)`,
+    `CREATE TABLE repo_users (id ${id}, name VARCHAR(50), email VARCHAR(50) UNIQUE, status VARCHAR(20), birth_date DATE, updated_at ${'TIMESTAMP'} NULL)`,
     `CREATE TABLE repo_posts (id ${id}, author_id INT, title VARCHAR(50))`,
     `CREATE TABLE repo_comments (id ${id}, post_id INT, body VARCHAR(50))`,
     'CREATE TABLE repo_events (id INT PRIMARY KEY, kind VARCHAR(20))',

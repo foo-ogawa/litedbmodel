@@ -41,7 +41,7 @@ func execPayload(ctx context.Context, p wire.WireRow) (wire.WireValue, error) {
 	case leaf.IsNull():
 		return asList(executeSQL(ctx, sql, params, "", "", 0, 0, opts))
 	case leaf.Get("returning").AsBool():
-		return asList(writeReturningSQL(ctx, sql, params, nil, "", "", 0, 0, opts))
+		return asList(writeReturningSQL(ctx, sql, params, "", "", 0, 0, opts))
 	}
 	n, err := writeSQL(ctx, sql, params, "", "", 0, 0, opts)
 	if err != nil {
@@ -102,15 +102,6 @@ func TestLeafParam_ScalarBindsDirect(t *testing.T) {
 	// an integral wire number binds as int64 (driverValue binds a whole float as int64).
 	if got := leafParam(wire.WireInt(42), "sqlite"); got != int64(42) {
 		t.Fatalf("scalar int leafParam = %#v, want int64(42)", got)
-	}
-}
-
-// MySQL rounds a fraction it reads out of JSON as a number: one goes as its text, and an integer as it is.
-// @verifies SQL-2
-func TestLeafParam_MysqlListGivesAFractionAsItsText(t *testing.T) {
-	list := wire.WireListOf([]wire.WireValue{wire.WireInt(1), wire.WireFloat(1.5), wire.WireFloat(2), wire.WireStr("a"), wire.WireNull()})
-	if got, want := leafParam(list, "mysql"), `[1,"1.5",2,"a",null]`; got != want {
-		t.Fatalf("leafParam = %v, want %s", got, want)
 	}
 }
 

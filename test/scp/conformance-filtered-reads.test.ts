@@ -28,9 +28,9 @@ const vectorsOf = (entry: string): Vector[] => corpus.vectors.filter((v) => v.en
 
 // @verifies MODEL-3
 describe('conformance corpus: filtered reads', () => {
-  it('holds every filtered entry on all three dialects', () => {
+  it('holds every filtered entry on both dialects', () => {
     for (const entry of ['notes', 'notesByAuthor', 'usersWithFilteredRelations']) {
-      expect(new Set(vectorsOf(entry).map((v) => v.dialect))).toEqual(new Set(['mysql', 'postgres', 'sqlite']));
+      expect(new Set(vectorsOf(entry).map((v) => v.dialect))).toEqual(new Set(['postgres', 'sqlite']));
     }
   });
 
@@ -64,9 +64,9 @@ describe('conformance corpus: filtered writes', () => {
   const vectorOfCase = (entry: string, body: string) =>
     vectorsOf(entry).filter((v) => (v.input as { rows: Array<{ body: string }> }).rows[0].body === body);
 
-  it('holds every filtered write on all three dialects', () => {
+  it('holds every filtered write on both dialects', () => {
     for (const entry of ['renameNote', 'removeNote', 'removeNotes', 'renameNotes', 'renameNotesReturning']) {
-      expect(new Set(vectorsOf(entry).map((v) => v.dialect))).toEqual(new Set(['mysql', 'postgres', 'sqlite']));
+      expect(new Set(vectorsOf(entry).map((v) => v.dialect))).toEqual(new Set(['postgres', 'sqlite']));
     }
   });
 
@@ -98,7 +98,7 @@ describe('conformance corpus: filtered writes', () => {
       ['d1', [1, 13], [[1, 'd1'], [2, 'n2 archived'], [4, 'n4 archived'], [13, 'd2']]],
     ];
     for (const [body, keys, notes] of cases) {
-      expect(of(body).map((v) => v.dialect).sort(), body).toEqual(['mysql', 'postgres', 'sqlite']);
+      expect(of(body).map((v) => v.dialect).sort(), body).toEqual(['postgres', 'sqlite']);
       for (const v of of(body)) {
         expect(keysOf(v), `${body} ${v.dialect}`).toEqual(keys);
         expect(notesOf(v), `${body} ${v.dialect}`).toEqual(notes);

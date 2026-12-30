@@ -23,16 +23,6 @@ fn a_call_with_another_type_does_not_compile_on_postgres() {
     );
 }
 
-// @verifies FR-023-02
-#[test]
-fn a_call_with_another_type_does_not_compile_on_mysql() {
-    assert_refused(
-        "typed_call_wrong_mysql",
-        "wrong_argument",
-        "expected `i64`, found `&str`",
-    );
-}
-
 // @verifies FR-019-01
 #[test]
 fn a_null_in_a_column_that_holds_none_does_not_compile_on_sqlite() {
@@ -48,16 +38,6 @@ fn a_null_in_a_column_that_holds_none_does_not_compile_on_sqlite() {
 fn a_null_in_a_column_that_holds_none_does_not_compile_on_postgres() {
     assert_refused(
         "typed_call_wrong_postgres",
-        "null_in_a_column",
-        "expected `String`, found `Option<_>`",
-    );
-}
-
-// @verifies FR-019-01
-#[test]
-fn a_null_in_a_column_that_holds_none_does_not_compile_on_mysql() {
-    assert_refused(
-        "typed_call_wrong_mysql",
         "null_in_a_column",
         "expected `String`, found `Option<_>`",
     );

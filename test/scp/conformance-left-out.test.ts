@@ -89,6 +89,6 @@ it('each case is held here', () => {
 // @verifies COND-6, FR-025-05, FR-025-06, FR-025-07
 it.each(Object.keys(HELD))('%s', (name) => {
   const found = vectors.filter((v) => v.case === name);
-  expect(found.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);
+  expect(found.map((v) => v.dialect).sort()).toEqual(['postgres', 'sqlite']);
   for (const v of found) HELD[name](v);
 });

@@ -114,8 +114,8 @@ it('the class, the script and the call of the README', async () => {
 }, 60_000);
 
 // @verifies GEN-1-01
-it.each([['go', 'go'], ['python', 'py'], ['php', 'php'], ['rust', 'rs']] as [GenerateSpec['lang'], string][])('the same class in %s, for each database', async (lang, extension) => {
-  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+it.each([['go', 'go'], ['rust', 'rs']] as [GenerateSpec['lang'], string][])('the same class in %s, for each database', async (lang, extension) => {
+  for (const dialect of ['sqlite', 'postgres', ] as const) {
     const out = `gen/${lang}-${dialect}/user_repo.${extension}`;
     await generateBehaviors({ source: 'src/user-repo.ts', behavior: 'UserRepo', dialect, lang, out });
     // The file the application imports, and those beside it
@@ -129,8 +129,6 @@ it.each([['go', 'go'], ['python', 'py'], ['php', 'php'], ['rust', 'rs']] as [Gen
 /** The modules of the README's class that the examples of the other languages run, committed beside them. */
 const README_MODULES: [GenerateSpec['lang'], 'sqlite' | 'postgres', string][] = [
   ['go', 'sqlite', 'go/examples/userrepo/userrepo.go'],
-  ['python', 'sqlite', 'python/tests/userrepo/user_repo.py'],
-  ['php', 'sqlite', 'php/tests/userrepo/user_repo.php'],
   ['rust', 'postgres', 'rust/litedbmodel_runtime/tests/user_repo/user_repo.rs'],
 ];
 
@@ -139,10 +137,8 @@ it('the generated code of the other languages’ examples is what the generator 
   const root = mkdtempSync(join(ROOT, 'conformance/.generated/readme-'));
   mkdirSync(join(root, 'go'));
   writeFileSync(join(root, 'go/go.mod'), readFileSync(join(ROOT, 'go/go.mod'), 'utf8'));
-  mkdirSync(join(root, 'python/tests/userrepo'), { recursive: true });
-  writeFileSync(join(root, 'python/tests/userrepo/__init__.py'), '');
   const filesOf = (base: string, dir: string): string[] => readdirSync(join(base, dir), { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile() && !e.parentPath.includes('__pycache__'))
+    .filter((e) => e.isFile())
     .map((e) => join(e.parentPath, e.name).slice(base.length + 1))
     .sort();
   for (const [lang, dialect, out] of README_MODULES) {

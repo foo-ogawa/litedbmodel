@@ -48,8 +48,6 @@ afterEach(() => DBModel.setLimitConfig({ findHardLimit: null, hasManyHardLimit: 
 // @verifies BC-1-01, GEN-7
 // @verifies(ts) GEN-7
 // @verifies(go) GEN-7
-// @verifies(python) GEN-7
-// @verifies(php) GEN-7
 // @verifies(rust) GEN-7
 describe('lowerBehaviors — the module', () => {
   it('imports the authoring marks of behavior-contracts and the one leaf catalog', async () => {
@@ -83,7 +81,6 @@ describe('lowerBehaviors — reads', () => {
     const line = async (d: Dialect): Promise<string> => bodyOf(await module(d), 'usersByIds')[0];
     expect(await line('postgres')).toContain('SELECT * FROM e2e_users WHERE id = ANY(?) ORDER BY id ASC", [ids]');
     expect(await line('sqlite')).toContain('SELECT * FROM e2e_users WHERE id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [ids]');
-    expect(await line('mysql')).toContain('"/*v*/SELECT * FROM e2e_users WHERE id IN (/*[*/?/*]*/) ORDER BY id ASC", [ids]');
   });
 
   it('EXISTS names the column of the outer row; a subquery binds its own value', async () => {
@@ -99,7 +96,7 @@ describe('lowerBehaviors — reads', () => {
   });
 
   it('a page position that is an argument is bound', async () => {
-    for (const dialect of ['postgres', 'sqlite', 'mysql'] as const) {
+    for (const dialect of ['postgres', 'sqlite'] as const) {
       const source = await module(dialect);
       expect(bodyOf(source, 'pagedPosts')[0]).toContain('"SELECT id, title FROM e2e_posts ORDER BY id ASC LIMIT ? OFFSET ?", [Db.pageCount("LIMIT", limit), Db.pageCount("OFFSET", offset)]');
       expect(signatureOf(source, 'pagedPosts')).toBe('pagedPosts(limit: Int, offset: Int): PagedPostsPost[]');
@@ -108,7 +105,7 @@ describe('lowerBehaviors — reads', () => {
 
   it('a page position that may be left out: its clause is written only when it is given', async () => {
     const start = 'SELECT id, name FROM repo_users ORDER BY id ASC';
-    for (const dialect of ['postgres', 'sqlite', 'mysql'] as const) {
+    for (const dialect of ['postgres', 'sqlite'] as const) {
       const source = await lower(dialect, 'PageRepo', './lower-repo.ts');
       const texts = (method: string): string[] => [...bodyOf(source, method).join('\n').matchAll(/Db\.query<\w+>\("([^"]*)", \[([^\]]*)\]/g)].map((m) => `${m[1]} <- ${m[2]}`);
       expect(texts('page')).toEqual([`${start} <- `, `${start} OFFSET ? <- Db.pageCount("OFFSET", offset)`, `${start} LIMIT ? <- Db.pageCount("LIMIT", limit)`, `${start} LIMIT ? OFFSET ? <- Db.pageCount("LIMIT", limit), Db.pageCount("OFFSET", offset)`]);
@@ -126,9 +123,9 @@ describe('lowerBehaviors — reads', () => {
   });
 
   it('one parent at most: its integer key is a value, and is a list for more than one', async () => {
-    const equal = { postgres: 'repo_posts.author_id = ?::bigint', mysql: 'WHERE author_id = ?', sqlite: 'WHERE author_id = ?' };
-    const listed = { postgres: 'repo_comments.post_id = ANY(?::bigint[])', mysql: 'post_id IN (/*[*/?/*]*/)', sqlite: 'IN (SELECT +value FROM json_each(?))' };
-    for (const dialect of ['postgres', 'mysql', 'sqlite'] as const) {
+    const equal = { postgres: 'repo_posts.author_id = ?::bigint', sqlite: 'WHERE author_id = ?' };
+    const listed = { postgres: 'repo_comments.post_id = ANY(?::bigint[])', sqlite: 'IN (SELECT +value FROM json_each(?))' };
+    for (const dialect of ['postgres', 'sqlite'] as const) {
       const source = await lower(dialect, 'OneRepo', './lower-repo.ts');
       const body = (method: string): string => bodyOf(source, method).join('\n');
       expect(body('first')).toContain(equal[dialect]);
@@ -143,15 +140,13 @@ describe('lowerBehaviors — reads', () => {
   });
 
   // GEN-17: one row is not put in a list, and no list is made of its key
-  it.each(['typescript', 'go', 'rust', 'python', 'php'] as const)('%s: one parent is held as a row, and given its children as one', async (language) => {
+  it.each(['typescript', 'go', 'rust'] as const)('%s: one parent is held as a row, and given its children as one', async (language) => {
     const { source } = await lowerBehaviors({ source: file('./lower-repo.ts'), behavior: 'OneRepo', dialect: 'postgres', leafImport: LEAF, language });
     for (const method of ['first', 'byId']) expect(bodyOf(source, method).join('\n'), method).not.toMatch(/Db\.(distinct|attach|loadedMany|loadedManyKeyed)</);
     const made = {
       typescript: 'Db.attachOne<UserWithPosts, Post[]>(userRow, posts, "hasMany:posts")',
       rust: 'Db.loadedOne<User, Post>(userRow, "posts", posts)',
       go: 'Db.loadedOneKeyed<User, Post, Int>(userRow, "posts", posts, ',
-      python: 'Db.loadedOneKeyed<User, Post, Int>(userRow, "posts", posts, ',
-      php: 'Db.loadedOneKeyed<User, Post, Int>(userRow, "posts", posts, ',
     }[language];
     expect(bodyOf(source, 'first').join('\n')).toContain(`userRow === null ? null : ${made}`);
   });
@@ -169,10 +164,6 @@ describe('lowerBehaviors — reads', () => {
     expect(lite[0]).toBe('const keys2: _Pair<Int, Int>[] = keys.map((k) => ({ a: k.tenant_id, b: k.user_id }));');
     expect(lite[1]).toContain('[Db.tuples<Int, Int>(keys2)]');
     expect(lite[1]).toContain("(e2e_tenant_posts.tenant_id, e2e_tenant_posts.user_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))");
-    const mysql = bodyOf(await module('mysql'), 'tenantPostsByKeys');
-    expect(mysql.slice(0, 2)).toEqual(pg.slice(0, 2));
-    expect(mysql[2]).toContain("(e2e_tenant_posts.tenant_id, e2e_tenant_posts.user_id) IN (/*[*/(?, ?)/*]*/)");
-    expect(mysql[2]).toContain('[keys2, keys3]');
   });
 });
 
@@ -200,8 +191,6 @@ async function ofCorpus(dialect: Dialect, method: string): Promise<string> {
 
 // @verifies(ts) COND-2-01
 // @verifies(go) COND-2-01
-// @verifies(python) COND-2-01
-// @verifies(php) COND-2-01
 // @verifies(rust) COND-2-01
 describe('lowerBehaviors — the sql template', () => {
   // docs/sql-tagged-template.md@a93f47ca lines 177-185: a column is its name, a model its table, a list one `?` for each element, a
@@ -226,13 +215,11 @@ describe('lowerBehaviors — the sql template', () => {
 
 // @verifies(ts) COND-8-01
 // @verifies(go) COND-8-01
-// @verifies(python) COND-8-01
-// @verifies(php) COND-8-01
 // @verifies(rust) COND-8-01
 describe('lowerBehaviors — the value helpers', () => {
   // docs/api-guide.md@a93f47ca lines 279 (dbNull), 280 (dbNotNull) and 284 (dbIn); COND-8: the boolean literals, and the list is bound
   it('dbTrue, dbFalse, dbNull, dbNotNull and dbIn in a condition', async () => {
-    for (const dialect of ['postgres', 'sqlite', 'mysql'] as const) {
+    for (const dialect of ['postgres', 'sqlite'] as const) {
       const body = await ofCorpus(dialect, 'partsByHelpers');
       expect(body).toContain('WHERE active = TRUE AND archived = FALSE AND gone IS NULL AND seen IS NOT NULL AND kind ');
       expect(body).toContain('[kinds]');
@@ -241,7 +228,7 @@ describe('lowerBehaviors — the value helpers', () => {
 
   // docs/api-guide.md@a93f47ca line 290 (dbNow); COND-8: `dbNull` writes NULL. Only the keys are bound
   it('dbNow and dbNull in a write', async () => {
-    for (const [dialect, now] of [['postgres', 'NOW()'], ['mysql', 'NOW()'], ['sqlite', 'CURRENT_TIMESTAMP']] as const) {
+    for (const [dialect, now] of [['postgres', 'NOW()'], ['sqlite', 'CURRENT_TIMESTAMP']] as const) {
       const body = await ofCorpus(dialect, 'stampNow');
       const insert = body.split('\n').find((line) => line.includes('INSERT INTO conf_stamps'))!;
       expect(insert.match(/VALUES \(([^"]*)\)"/)![1].split(', ').sort()).toEqual(['?', now].sort());
@@ -267,7 +254,7 @@ describe('lowerBehaviors — relations', () => {
   });
 
   // GEN-7, REL-8: a row is its model, whatever a method has read for it
-  it.each(['go', 'python', 'php'] as const)('%s: a row has its own columns alone, and its relations beside it', async (language) => {
+  it.each(['go'] as const)('%s: a row has its own columns alone, and its relations beside it', async (language) => {
     const { source } = await lowerBehaviors({ source: fileURLToPath(new URL('./emit-models.ts', import.meta.url)), behavior: 'Blog', dialect: 'sqlite', language });
     const body = bodyOf(source, 'usersWithPosts').join('\n');
     expect(body).toMatch(/Db\.queryRows<User>\(/);
@@ -283,13 +270,13 @@ describe('lowerBehaviors — relations', () => {
   });
 
   // REL-8, GEN-19: what it read of a relation of one row, a method uses the columns of
-  it.each(['go', 'rust', 'python', 'php'] as const)('%s: a relation of the one row of a relation is said to have no form in a method', async (language) => {
+  it.each(['go', 'rust'] as const)('%s: a relation of the one row of a relation is said to have no form in a method', async (language) => {
     const lowered = lowerBehaviors({ source: file('./lower-failures.ts'), behavior: 'OfRelated', dialect: 'sqlite', language });
     await expect(lowered).rejects.toThrow(/OfRelated\.byAuthor: .* is a relation of a relation here, which has no form in the generated code; read those rows in a statement of their own/);
   });
 
   // GEN-7: a row is called after its model, without the `Model` at the end
-  it.each(['typescript', 'go', 'rust', 'python', 'php'] as const)('%s: the rows of two models are not of one name', async (language) => {
+  it.each(['typescript', 'go', 'rust'] as const)('%s: the rows of two models are not of one name', async (language) => {
     const lowered = lowerBehaviors({ source: file('./lower-failures.ts'), behavior: 'OneName', dialect: 'sqlite', language });
     await expect(lowered).rejects.toThrow("OneName.twins: the rows of 'TwinModel' (twins) and of 'Twin' (old_twins) are both 'Twin' in the generated code: rename one of the models");
     await expect(lowered).rejects.toThrow("OneName.couples: the rows of 'CoupleModel' (pairs) and of 'Couple' (old_pairs) are both 'Couple' in the generated code: rename one of the models");
@@ -301,28 +288,28 @@ describe('lowerBehaviors — relations', () => {
     await expect(lower('sqlite', 'TwoShapes', './lower-failures.ts')).rejects.toThrow("'nested' makes objects of two shapes, one inside the other or in another list, which are both 'NestedResult' in the generated code: return the rows themselves, or write a method for each");
   });
 
-  it.each(['typescript', 'go', 'rust', 'python', 'php'] as const)('%s: one model is read, written and related to in any number of places', async (language) => {
+  it.each(['typescript', 'go', 'rust'] as const)('%s: one model is read, written and related to in any number of places', async (language) => {
     const { source } = await lowerBehaviors({ source: file('./lower-failures.ts'), behavior: 'OneModel', dialect: 'sqlite', language });
     expect(source.match(/"SELECT \* FROM e2e_users\b/g)!.length).toBeGreaterThanOrEqual(3);
   });
 
   it('a create of nothing but defaults names one column, and fails for SQLite, which has no word for it', async () => {
-    for (const dialect of ['postgres', 'mysql'] as const) expect(await lower(dialect, 'AllDefault', './lower-failures.ts')).toContain('INSERT INTO marks (id) VALUES (DEFAULT)');
+    for (const dialect of ['postgres'] as const) expect(await lower(dialect, 'AllDefault', './lower-failures.ts')).toContain('INSERT INTO marks (id) VALUES (DEFAULT)');
     await expect(lower('sqlite', 'AllDefault', './lower-failures.ts')).rejects.toThrow("AllDefault.one: every value is dbImmediate('DEFAULT'), for which SQLite has no word: give one column a value");
   });
 
   // REL-1, GEN-12-5: a passthrough() column says no type, so the type of its property tells bytes from a text
-  it.each(['typescript', 'go', 'rust', 'python', 'php'] as const)('%s: a relation keyed by passthrough() columns is of bytes or not by the types of the properties', async (language) => {
-    const lowered = (behavior: string) => lowerBehaviors({ source: file('./lower-failures.ts'), behavior, dialect: 'mysql', language });
+  it.each(['typescript', 'go', 'rust'] as const)('%s: a relation keyed by passthrough() columns is of bytes or not by the types of the properties', async (language) => {
+    const lowered = (behavior: string) => lowerBehaviors({ source: file('./lower-failures.ts'), behavior, dialect: 'sqlite', language });
     await expect(lowered('KeyedByUnknown')).rejects.toThrow("relation 'sameAny' of MarkModel is keyed by 'any' of MarkModel, a passthrough() column whose type is not known: declare bytes as Uint8Array, and any other value by its type");
     await expect(lowered('KeyedByBytesAndText')).rejects.toThrow("relation 'named' of MarkModel: its keys are of different types, 'seal' and 'name', of which one holds bytes; declare the two columns with one type");
     const { source } = await lowered('KeyedByPassthroughText');
-    expect(source).toContain('kind IN (/*[*/?/*]*/)');
+    expect(source).toContain('kind IN (SELECT +value FROM json_each(?))');
     expect(source).not.toContain('hexText');
   });
 
   // REL-8, FR-001-02: the read of a relation takes the keys of all the rows, and is the one a method runs
-  it.each(['go', 'rust', 'python', 'php'] as const)('%s: each relation of a row the application gets has a read of its own', async (language) => {
+  it.each(['go', 'rust'] as const)('%s: each relation of a row the application gets has a read of its own', async (language) => {
     const { source } = await lowerBehaviors({ source: fileURLToPath(new URL('./emit-models.ts', import.meta.url)), behavior: 'Blog', dialect: 'sqlite', language });
     const sql = /"(SELECT \* FROM e2e_posts WHERE [^"]*)"/;
     const read = bodyOf(source, '_userPosts').join('\n');
@@ -363,7 +350,7 @@ describe('lowerBehaviors — relations', () => {
   });
 
   it('a condition of a relation is a value of its own, whatever it is', async () => {
-    for (const dialect of ['postgres', 'mysql', 'sqlite'] as const) {
+    for (const dialect of ['postgres', 'sqlite'] as const) {
       const body = bodyOf(await lower(dialect, 'SeatRepo', './lower-repo.ts'), 'nulls').join('\n');
       expect(body.split('"[null]"'), dialect).toHaveLength(3);
     }
@@ -371,9 +358,7 @@ describe('lowerBehaviors — relations', () => {
 
   // @verifies(go) GEN-14-03
   // @verifies(rust) GEN-14-03
-  // @verifies(python) GEN-14-03
-  // @verifies(php) GEN-14-03
-  it.each(['go', 'rust', 'python', 'php'] as const)('%s: a select without a key a relation needs fails the generation', async (language) => {
+  it.each(['go', 'rust'] as const)('%s: a select without a key a relation needs fails the generation', async (language) => {
     const lowered = (behavior: string) => lowerBehaviors({ source: file('./lower-failures.ts'), behavior, dialect: 'postgres', language });
     await expect(lowered('Unkeyed')).rejects.toThrow(/Unkeyed\.one: relation 'posts' is keyed by "id", which the read does not select/);
     await expect(lowered('ChildKeyUnread')).rejects.toThrow(/ChildKeyUnread\.one: relation 'titles' is keyed by "author_id", which the select of TitleOnlyModel does not read/);
@@ -381,9 +366,7 @@ describe('lowerBehaviors — relations', () => {
 
   // @verifies(go) GEN-14-05
   // @verifies(rust) GEN-14-05
-  // @verifies(python) GEN-14-05
-  // @verifies(php) GEN-14-05
-  it.each(['go', 'rust', 'python', 'php'] as const)('%s: an expression that is no declared column fails the generation, and says what to write', async (language) => {
+  it.each(['go', 'rust'] as const)('%s: an expression that is no declared column fails the generation, and says what to write', async (language) => {
     const lowered = (behavior: string) => lowerBehaviors({ source: file('./lower-failures.ts'), behavior, dialect: 'postgres', language });
     await expect(lowered('UndeclaredExpression')).rejects.toThrow(/UndeclaredExpression\.one: 'uname' is not a column of UserModel, so it has no type: declare it with @column/);
     await expect(lowered('UnnamedExpression')).rejects.toThrow(/UnnamedExpression\.one: 'UPPER\(name\)' has no name of its own, which differs between the databases: name it with AS/);
@@ -414,12 +397,11 @@ describe('lowerBehaviors — writes', () => {
     expect(source).toMatch(/interface UserPkeyResult \{\n {2}key: string\[\];\n {2}values: Int\[\]\[\];\n\}/);
   });
 
-  it('MySQL has no RETURNING: what gives the key of the row is beside the statement', async () => {
-    expect(bodyOf(await module('mysql'), 'createUser')[0]).toContain('"INSERT INTO e2e_users (name) VALUES (?)", [name], { idColumn: "id", before: null, after: null, anchorSql: "", counted: false, skipsDuplicate: false, duplicates: null }, "User.create:id,name"');
-    expect(bodyOf(await module('postgres'), 'createUser')[0]).toContain('RETURNING id", [name], null, "User.create:id,name"');
+  it('PostgreSQL returns the key of the inserted row', async () => {
+    expect(bodyOf(await module('postgres'), 'createUser')[0]).toContain('RETURNING id", [name], "User.create:id,name"');
   });
 
-  it('a batch is one list of records on MySQL and SQLite, one list per column on PostgreSQL', async () => {
+  it('a batch is one list of records on SQLite, one list per column on PostgreSQL', async () => {
     const lite = await module('sqlite');
     expect(bodyOf(lite, 'createComments')[1]).toContain("INSERT INTO e2e_comments (body, post_id) SELECT json_extract(value, '$.body'), json_extract(value, '$.post_id') FROM json_each(?)\", [rows]");
     expect(signatureOf(lite, 'createComments')).toBe('createComments(rows: CreateCommentsRows[]): null');
@@ -475,8 +457,6 @@ describe('lowerBehaviors — the limits of a read', () => {
 // @verifies GEN-16
 // @verifies(ts) TYPE-1
 // @verifies(go) TYPE-1
-// @verifies(python) TYPE-1
-// @verifies(php) TYPE-1
 // @verifies(rust) TYPE-1
 describe('lowerBehaviors — the type of a column', () => {
   it('holds null, unless its property is declared without the `?`, or it is the primary key', async () => {
@@ -496,7 +476,7 @@ describe('lowerBehaviors — two databases (#217)', () => {
   });
 
   it('a read and a write name the database of their model, on every dialect', async () => {
-    for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+    for (const dialect of ['sqlite', 'postgres'] as const) {
       const source = await module(dialect, 'NamedDb');
       expect(bodyOf(source, 'usersOnB')[0]).toContain(`{ db: "${NAMED_DB}", `);
       expect(bodyOf(source, 'renameUserOnB')[0]).toContain(`{ db: "${NAMED_DB}", `);
@@ -507,13 +487,9 @@ describe('lowerBehaviors — two databases (#217)', () => {
 // @verifies GEN-11-01, GEN-19-01
 // @verifies(ts) GEN-11-01
 // @verifies(go) GEN-11-01
-// @verifies(python) GEN-11-01
-// @verifies(php) GEN-11-01
 // @verifies(rust) GEN-11-01
 // @verifies(ts) GEN-19-01, GEN-19-1
 // @verifies(go) GEN-19-01, GEN-19-1
-// @verifies(python) GEN-19-01, GEN-19-1
-// @verifies(php) GEN-19-01, GEN-19-1
 // @verifies(rust) GEN-19-01, GEN-19-1
 describe('lowerBehaviors — what cannot be generated', () => {
   it('says every place at once, with what to write', async () => {
@@ -622,7 +598,7 @@ describe('lowerBehaviors — what cannot be generated', () => {
 
   it('names the columns of no type to the leaf, for a language that reads them as text', async () => {
     const read = async (language: LowerSpec['language'], behavior: string): Promise<string> =>
-      (await lowerBehaviors({ source: file('./lower-repo.ts'), behavior, dialect: 'mysql', leafImport: LEAF, language })).source;
+      (await lowerBehaviors({ source: file('./lower-repo.ts'), behavior, dialect: 'postgres', leafImport: LEAF, language })).source;
     const go = await read('go', 'ScanRepo');
     expect(bodyOf(go, 'scans')[0]).toContain('cast: { bool: null, text: null, passthrough: ["scan"] }');
     expect(bodyOf(go, 'titles')[0]).not.toContain('cast:');
@@ -704,7 +680,7 @@ describe('a list where one value is taken', () => {
   });
 
   // @verifies COL-4-03, FR-024-05
-  it.each(['postgres', 'mysql', 'sqlite'] as const)('fails the generation of a value of another type than its column on %s', async (dialect) => {
+  it.each(['postgres', 'sqlite'] as const)('fails the generation of a value of another type than its column on %s', async (dialect) => {
     const message = await lower(dialect, 'OtherTypes', './lower-failures.ts').then(() => '', (e: Error) => e.message);
     const why = (method: string): string => new RegExp(`OtherTypes\\.${method}: (.*)`).exec(message)?.[1] ?? '';
     expect(why('equal')).toMatch(/a bigint is no value of a column declared @column\.text\(\).*\(in 'title'\)/);

@@ -1,4 +1,4 @@
-// The queryTimeout of a SQLite connection: the server of PostgreSQL and MySQL stops a statement over it, and here the
+// The queryTimeout of a SQLite connection: the server of PostgreSQL stops a statement over it, and here the
 // library does.
 
 package litedbmodel_runtime

@@ -30,9 +30,6 @@ func openApplications(t *testing.T, c rt.DBConfig) *sql.DB {
 	case "postgres":
 		return open("pgx", fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", c.User, c.Password, c.Host, c.Port, c.Database),
 			"SET application_name = 'mine'", "SET TimeZone = 'Asia/Tokyo'", "SET statement_timeout = 54321")
-	case "mysql":
-		return open("mysql", fmt.Sprintf("%s:%s@tcp(%s:%d)/%s", c.User, c.Password, c.Host, c.Port, c.Database),
-			"SET SESSION time_zone = '+09:00'", "SET SESSION lock_wait_timeout = 54321", "SET SESSION sql_mode = 'STRICT_ALL_TABLES'")
 	}
 	return open("sqlite", c.Database, "PRAGMA foreign_keys = OFF", "PRAGMA cache_size = 321")
 }
@@ -44,8 +41,6 @@ func settingsOf(t *testing.T, kind string, db *sql.DB) []string {
 	for _, query := range map[string][]string{
 		"sqlite":   {"PRAGMA foreign_keys", "PRAGMA cache_size", "PRAGMA journal_mode", "PRAGMA synchronous"},
 		"postgres": {"SELECT pg_backend_pid()", "SELECT name || '=' || setting FROM pg_settings ORDER BY name"},
-		"mysql": {"SELECT CONNECTION_ID()", `SELECT CONCAT(VARIABLE_NAME, '=', VARIABLE_VALUE) FROM performance_schema.session_variables
-			WHERE VARIABLE_NAME NOT IN ('timestamp', 'gtid_executed', 'statement_id') ORDER BY VARIABLE_NAME`},
 	}[kind] {
 		all = append(all, ownDatabase{outside: db}.see(t, query)...)
 	}
@@ -95,9 +90,6 @@ func TestATransactionWhoseGivenConnectionBreaksFailsAndRunsOnNoOther(t *testing.
 		ownSetConfig(t, db.writer, rt.DBConfigOptions{})
 		mine := openApplications(t, db.writer)
 		ask, end := "SELECT pg_backend_pid() AS id", "SELECT pg_terminate_backend(%v, 5000)"
-		if db.kind == "mysql" {
-			ask, end = "SELECT CONNECTION_ID() AS id", "KILL %v"
-		}
 		inRequest(t, ctx, func(ctx context.Context) error {
 			runs := 0
 			err := rt.WithAmbientTransaction(rt.BindLeafTransport(rt.ContextForDBCtx(ctx, mine), db.kind), func(tx context.Context) error {

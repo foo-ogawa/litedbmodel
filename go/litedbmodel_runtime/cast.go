@@ -6,8 +6,6 @@ import (
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/internal/wire"
 )
 
-// castColumns reads `cast`'s columns of `rows` as their declared type, in place (the TS `_CastColumns`): MySQL and
-// SQLite store a BOOLEAN as 0 / 1, SQLite a DECIMAL as an integer or a float.
 // @implements GEN-12, COL-8
 func castColumns(rows []wire.WireValue, cast wire.WireValue) {
 	for _, column := range cast.Get("bool").Items {

@@ -4,14 +4,14 @@ import { dirname, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeAllPools, DBModel, generateBehaviors, Middleware, type DBConfig } from '../../src';
 import { lowerBehaviors } from '../../src/scp/emit';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 import * as M from './said-models';
 
 const ROOT = resolve(__dirname, '../..');
 const source = resolve(__dirname, 'said-models.ts');
 const leafImport = resolve(ROOT, 'src/scp/leaf-transport.js');
-const LANGUAGES = ['go', 'python', 'php', 'rust'] as const;
-const DIALECTS = ['sqlite', 'postgres', 'mysql'] as const;
+const LANGUAGES = ['go', 'rust'] as const;
+const DIALECTS = ['sqlite', 'postgres'] as const;
 
 const inFilter = (column: string): string => `take it out of the filter, and write [${column}, group] in the conditions of each find, count, update and delete, with 'group' an argument of the method; a relation to the model is then read without it: read its rows by a find with the condition`;
 const find = "read its rows in a method that takes 'group': Post.find([[Post.group_id, group], [Post.author_id, ids]])";
@@ -34,8 +34,6 @@ const REFUSED: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 // @verifies(go) GEN-19-1, FR-014-03, FR-026-04, FR-030-09, FR-035-05
-// @verifies(python) GEN-19-1, FR-014-03, FR-026-04, FR-030-09, FR-035-05
-// @verifies(php) GEN-19-1, FR-014-03, FR-026-04, FR-030-09, FR-035-05
 // @verifies(rust) GEN-19-1, FR-014-03, FR-026-04, FR-030-09, FR-035-05
 describe.each(LANGUAGES)('%s: a declaration that reads what may change', (language) => {
   it.each(DIALECTS)('is refused on %s, with its place and what to write', async (dialect) => {
@@ -57,7 +55,7 @@ describe.each(LANGUAGES)('%s: a declaration that reads what may change', (langua
 
 const DATABASES: readonly (readonly [(typeof DIALECTS)[number], DBConfig])[] = [
   ['sqlite', { driver: 'sqlite', database: ':memory:' }],
-  ...(skipIntegrationTests ? [] : [['postgres', pgConfig], ['mysql', mysqlConfig]] as const),
+  ...(skipIntegrationTests ? [] : [['postgres', pgConfig]] as const),
 ];
 /** Asked for at each read, in the generated code. */
 const NOW: Record<string, readonly unknown[]> = { filtered: [], one: [1n], counted: ['live'], varying: ['none'], bySetting: [], byStore: [], owned: [] };
@@ -147,12 +145,12 @@ describe.each(DATABASES)('typescript on %s: the generated code, after what a dec
 });
 
 // REL-8: a row of another language reads its relations when they are used, whatever the method is
-it('python on sqlite: a relation that cannot be generated has no method, and is named', async () => {
+it('rust on sqlite: a relation that cannot be generated has no method, and is named', async () => {
   const warned: string[] = [];
   const warn = vi.spyOn(console, 'warn').mockImplementation((text: string) => void warned.push(text));
-  await generateBehaviors({ source, behavior: 'Steady', dialect: 'sqlite', lang: 'python', out: resolve(ROOT, 'conformance/.generated/said/steady.py'), leafImport });
+  await generateBehaviors({ source, behavior: 'Steady', dialect: 'sqlite', lang: 'rust', out: resolve(ROOT, 'conformance/.generated/said/steady.rs'), leafImport });
   warn.mockRestore();
   expect(warned.map((w) => /^generateBehaviors: Steady: a row has no method for the relation UserModel\.(\w+): ./.exec(w)?.[1])).toEqual(['bySetting', 'byStore', 'ordered', 'owned']);
-  const rows = readFileSync(resolve(ROOT, 'conformance/.generated/said/_steady_rows.py'), 'utf8');
-  expect([...rows.matchAll(/^    def (\w+)\(self\)/gm)].map((m) => m[1])).toEqual(['live']);
+  const rows = readFileSync(resolve(ROOT, 'conformance/.generated/said/steady.rs'), 'utf8');
+  expect([...rows.matchAll(/^    pub fn (\w+)\(&self\) -> Result</gm)].map((m) => m[1])).toEqual(['live']);
 }, 60_000);

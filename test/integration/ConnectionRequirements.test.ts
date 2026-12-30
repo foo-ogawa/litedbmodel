@@ -2,20 +2,20 @@
  * A connection the application opened itself, a transaction that keeps nothing, and a row read again when it is gone, on each
  * database.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import mysql from 'mysql2/promise';
+
 import { Pool } from 'pg';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, hasMany, Middleware, model, type ColumnsOf } from '../../src';
-import { contextForDriver, leafHandlers, leafHandlersAsync, mysqlConnectionPool, pgConnectionPool, PooledAsyncContext, transaction } from '../../src/scp';
+import { contextForDriver, leafHandlers, leafHandlersAsync, pgConnectionPool, PooledAsyncContext, transaction } from '../../src/scp';
 import { CONFIG, DIALECTS, type Dialect } from '../helpers/bound';
 import { generatedModule, type GeneratedModule } from '../helpers/generated-module';
 import { request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 import { Row } from './authored/connection-repo';
 
 const TABLE = ['DROP TABLE IF EXISTS cn_rows', 'CREATE TABLE cn_rows (id BIGINT PRIMARY KEY, name VARCHAR(9) NOT NULL)', "INSERT INTO cn_rows (id, name) VALUES (1, 'a')"];
@@ -73,21 +73,6 @@ const open: Record<Dialect, () => Promise<Opened>> = {
       names: async () => (await pool.query('SELECT name FROM cn_rows ORDER BY id')).rows.map((row: { name: string }) => row.name),
       rows: async () => (await m.rows()) as Rows,
       addInTransaction: (id, name, failure) => transaction(execAsync, async () => { await m.add({ id: Number(id), name }); if (failure) throw failure; }, {}, 'postgres'),
-      close: () => pool.end(),
-    };
-  },
-  async mysql() {
-    const { host, port, database, user, password } = mysqlConfig;
-    const pool = mysql.createPool({ host, port, database, user, password, allowPublicKeyRetrieval: true, connectionLimit: 1 });
-    for (const statement of [...TABLE, "SET SESSION time_zone = '+09:00'", 'SET SESSION lock_wait_timeout = 54321', "SET SESSION sql_mode = 'STRICT_ALL_TABLES'"]) await pool.query(statement);
-    const execAsync = new PooledAsyncContext(mysqlConnectionPool(pool as never));
-    const m = (await module('mysql')).bindJsonAsync(leafHandlersAsync({ execAsync, dialect: 'mysql' }));
-    const all = async (sql: string) => (await pool.query(sql))[0] as Record<string, string>[];
-    return {
-      state: async () => [await all('SELECT CONNECTION_ID() AS id'), await all("SHOW SESSION VARIABLES WHERE Variable_name NOT IN ('timestamp', 'gtid_executed', 'statement_id')")],
-      names: async () => (await all('SELECT name FROM cn_rows ORDER BY id')).map((row) => row.name),
-      rows: async () => (await m.rows()) as Rows,
-      addInTransaction: (id, name, failure) => transaction(execAsync, async () => { await m.add({ id: Number(id), name }); if (failure) throw failure; }, {}, 'mysql'),
       close: () => pool.end(),
     };
   },

@@ -66,7 +66,7 @@ var sqliteTwice = map[string]txOutcome{
 // @verifies MW-1-1, MW-1-01, TX-4, TX-10
 func TestATransactionWhoseStatementAMiddlewareDoesNotSimplyPassOn(t *testing.T) {
 	const table = "tx_control_middleware_go"
-	for _, dialect := range []string{"sqlite", "postgres", "mysql"} {
+	for _, dialect := range []string{"sqlite", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			own, outside := txControlDatabases(t, dialect)
 			own.SetMaxOpenConns(1)
@@ -204,8 +204,6 @@ func txControlDatabases(t *testing.T, dialect string) (own, outside *sql.DB) {
 		switch dialect {
 		case "postgres":
 			return openPgIso(t)
-		case "mysql":
-			return openMysqlReturningDSN(t, "")
 		}
 		db, err := sql.Open("sqlite", file)
 		if err != nil {

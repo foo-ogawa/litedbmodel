@@ -22,7 +22,6 @@ import (
 
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 
-	my "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/mysql"
 	pg "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/postgres"
 	selectstar "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/select_star"
 	lite "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/sqlite"
@@ -151,64 +150,11 @@ var ownModules = map[string]ownModule{
 			})
 		},
 	},
-	"mysql": {
-		createPost: func(ctx context.Context, id int64) error {
-			return failureOf(my.CreatePost(ctx, id, 1, "t", "live", "2024-01-01"))
-		},
-		createTag: func(ctx context.Context, id int64) error {
-			return failureOf(my.CreateTags(ctx, []my.TagRow{{Id: id, Post_id: 10}}))
-		},
-		renamePost: func(ctx context.Context, id int64) error { return failureOf(my.RenamePost(ctx, "t", id)) },
-		moveTag: func(ctx context.Context, id int64) error {
-			return failureOf(my.MoveTags(ctx, []my.TagMove{{Id: id, Label: "moved"}}))
-		},
-		removePost: func(ctx context.Context, id int64) error { return failureOf(my.RemovePost(ctx, id)) },
-		user: func(ctx context.Context) (string, string, []int64, error) {
-			u, err := my.UserWithPosts(ctx, 1)
-			if err != nil {
-				return "", "", nil, err
-			}
-			ids := []int64{}
-			posts, err := u.Posts(ctx)
-			if err != nil {
-				return "", "", nil, err
-			}
-			tags, err := posts[0].Tags(ctx)
-			for _, tag := range tags {
-				ids = append(ids, tag.Id)
-			}
-			return *u.Name, *posts[0].Title, newTags(ids), err
-		},
-		isUser: func(ctx context.Context) (bool, error) {
-			u, err := my.UserWithPosts(ctx, 1)
-			return u != nil, err
-		},
-		posts:      func(ctx context.Context) error { return failureOf(my.Posts(ctx, 1)) },
-		postsByIDs: func(ctx context.Context) error { return failureOf(my.PostsByIds(ctx, []int64{10, 11})) },
-		lockPost:   func(ctx context.Context) error { return failureOf(my.PostsForUpdate(ctx, 10)) },
-		lockByID:   func(ctx context.Context) error { return failureOf(my.PostsByIdsForUpdate(ctx, []int64{10})) },
-		sharePost:  func(ctx context.Context) error { return failureOf(my.PostsForShare(ctx, 10)) },
-		reread: func(ctx context.Context, change func()) ([][]int64, error) {
-			posts, err := my.PostsByIds(ctx, []int64{10})
-			if err != nil {
-				return nil, err
-			}
-			return rereadTags(change, posts[0].ClearRelations, func() ([]int64, error) {
-				tags, err := posts[0].Tags(ctx)
-				ids := []int64{}
-				for _, tag := range tags {
-					ids = append(ids, tag.Id)
-				}
-				return newTags(ids), err
-			})
-		},
-	},
 }
 
 // deadlocks is the failure of a deadlock, given by a statement.
 var deadlocks = map[string]string{
 	"postgres": "DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$",
-	"mysql":    "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'again'",
 }
 
 func rereadTags(change, clear func(), read func() ([]int64, error)) ([][]int64, error) {
@@ -251,7 +197,7 @@ func onOwnDatabases(t *testing.T, kinds []string, run func(t *testing.T, ctx con
 			db := ownDatabase{ownModule: ownModules[kind], kind: kind}
 			db.writer, db.reader = ownConfig(t, kind, ownWriter), ownConfig(t, kind, ownReader)
 			if kind != "sqlite" {
-				admin := ownConfig(t, kind, map[string]string{"postgres": envOr("TEST_DB_NAME", "testdb"), "mysql": "mysql"}[kind])
+				admin := ownConfig(t, kind, map[string]string{"postgres": envOr("TEST_DB_NAME", "testdb")}[kind])
 				conn := openOwn(t, admin)
 				for _, name := range []string{ownReader, ownWriter} {
 					ownExec(t, conn, "DROP DATABASE IF EXISTS "+name+map[string]string{"postgres": " WITH (FORCE)"}[kind], "CREATE DATABASE "+name)
@@ -288,9 +234,6 @@ func ownConfig(t *testing.T, kind, database string) rt.DBConfig {
 	case "postgres":
 		return rt.DBConfig{Driver: kind, Host: envOr("TEST_DB_HOST", "127.0.0.1"), Port: port("TEST_DB_PORT", "5433"), Database: database,
 			User: envOr("TEST_DB_USER", "testuser"), Password: envOr("TEST_DB_PASSWORD", "testpass")}
-	case "mysql":
-		return rt.DBConfig{Driver: kind, Host: envOr("TEST_MYSQL_HOST", "127.0.0.1"), Port: port("TEST_MYSQL_PORT", "3307"), Database: database,
-			User: envOr("TEST_MYSQL_ROOT_USER", "root"), Password: envOr("TEST_MYSQL_ROOT_PASSWORD", "testpass")}
 	}
 	return rt.DBConfig{Driver: kind, Database: filepath.Join(t.TempDir(), database+".db")}
 }
@@ -300,8 +243,6 @@ func openOwn(t *testing.T, c rt.DBConfig) *sql.DB {
 	switch c.Driver {
 	case "postgres":
 		return openLive(t, rt.OpenPostgres, fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", c.User, c.Password, c.Host, c.Port, c.Database))
-	case "mysql":
-		return openLive(t, rt.OpenMysql, fmt.Sprintf("%s:%s@tcp(%s:%d)/%s", c.User, c.Password, c.Host, c.Port, c.Database))
 	}
 	return openLive(t, func(path string) (*sql.DB, error) { return rt.OpenSqlite(path, rt.SqliteOptions{}) }, c.Database)
 }
@@ -372,16 +313,13 @@ func undone(t *testing.T, ctx context.Context, work func(ctx context.Context) er
 }
 
 var (
-	everyDatabase = []string{"sqlite", "postgres", "mysql"}
-	servers       = []string{"postgres", "mysql"}
+	everyDatabase = []string{"sqlite", "postgres"}
+	servers       = []string{"postgres"}
 )
 
 // breaks ends the session the statements of ctx run on, from outside.
 func (db ownDatabase) breaks(t *testing.T, ctx context.Context) error {
 	ask, end := "SELECT pg_backend_pid() AS id", "SELECT pg_terminate_backend(%v, 5000)"
-	if db.kind == "mysql" {
-		ask, end = "SELECT CONNECTION_ID() AS id", "KILL %v"
-	}
 	found, err := rt.DBModel.Execute(ctx, ask, nil)
 	if err != nil {
 		return err
@@ -393,7 +331,7 @@ func (db ownDatabase) breaks(t *testing.T, ctx context.Context) error {
 
 // @verifies TX-4, FR-040
 func TestAConnectionThatBrokeBeforeTheBeginIsReplacedAndOneThatBreaksLaterIsNot(t *testing.T) {
-	onOwnDatabases(t, []string{"postgres", "mysql"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
+	onOwnDatabases(t, []string{"postgres"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
 		options := rt.DefaultTransactionOptions()
 		options.RetryOnError, options.RetryLimit = false, 1
 		inRequest(t, ctx, func(ctx context.Context) error {
@@ -608,7 +546,7 @@ func TestTwoDatabasesHaveConnectionsAndTransactionsOfTheirOwn(t *testing.T) {
 					t.Errorf("%s: %s, want %s", when, got, want)
 				}
 			}
-			if session := map[string]string{"postgres": "SELECT pg_backend_pid() AS s", "mysql": "SELECT CONNECTION_ID() AS s"}[db.kind]; session != "" {
+			if session := map[string]string{"postgres": "SELECT pg_backend_pid() AS s"}[db.kind]; session != "" {
 				mine, err := rt.DBModel.Query(ctx, session, nil)
 				theirs, otherErr := other.Query(ctx, session, nil)
 				if err != nil || otherErr != nil || fmt.Sprint(mine) == fmt.Sprint(theirs) {
@@ -672,11 +610,8 @@ func TestARelationToATableOfAnotherSchemaAndToOneOfAnotherDatabaseGivesItsRows(t
 		ownExec(t, openOwn(t, db.reader), "UPDATE conf_items SET id = id + 100")
 		db.outside.SetMaxOpenConns(1) // a database is attached to a connection
 		attach := map[string]string{
-			"sqlite": "ATTACH DATABASE '" + filepath.Join(t.TempDir(), "other.db") + "' AS scp_other", "postgres": "CREATE SCHEMA scp_other", "mysql": "CREATE DATABASE scp_other",
+			"sqlite": "ATTACH DATABASE '" + filepath.Join(t.TempDir(), "other.db") + "' AS scp_other", "postgres": "CREATE SCHEMA scp_other",
 		}[db.kind]
-		if db.kind == "mysql" {
-			ownExec(t, db.outside, "DROP DATABASE IF EXISTS scp_other")
-		}
 		ownExec(t, db.outside, attach, "CREATE TABLE scp_other.conf_badges (id INT PRIMARY KEY, member_id INT NOT NULL, label TEXT)",
 			"INSERT INTO scp_other.conf_badges (id, member_id, label) VALUES (1, 1, 'gold'), (2, 2, 'tin'), (3, 1, 'iron')")
 		inRequest(t, ctx, func(ctx context.Context) error {
@@ -763,7 +698,6 @@ func TestARelationToAModelOfAnotherDatabaseGivesItsRows(t *testing.T) {
 		}
 		keys := map[string]string{
 			"sqlite": "IN (SELECT value FROM json_each(?))", "postgres": "= ANY(?::bigint[])",
-			"mysql": "IN (SELECT j.v FROM JSON_TABLE(?, '$[*]' COLUMNS(v BIGINT PATH '$')) j)",
 		}[db.kind]
 		type post struct {
 			author int64
@@ -892,10 +826,9 @@ func TestOnceTheWriterWasUsedTheReadsOfTheRequestGoToIt(t *testing.T) {
 // @verifies FR-005-01, FR-005-02
 func TestTheRelationsTheTransactionsAndTheRawSQLOfARequestUseOneConnection(t *testing.T) {
 	onOwnDatabases(t, servers, func(t *testing.T, ctx context.Context, db ownDatabase) {
-		session := map[string]string{"postgres": "SELECT pg_backend_pid() AS s", "mysql": "SELECT CONNECTION_ID() AS s"}[db.kind]
+		session := map[string]string{"postgres": "SELECT pg_backend_pid() AS s"}[db.kind]
 		sessions := map[string]string{
 			"postgres": "SELECT pid FROM pg_stat_activity WHERE datname = '" + ownWriter + "' AND pid <> pg_backend_pid()",
-			"mysql":    "SELECT id FROM information_schema.processlist WHERE db = '" + ownWriter + "' AND id <> CONNECTION_ID()",
 		}[db.kind]
 		db.outside.SetMaxOpenConns(1)
 		inRequest(t, ctx, func(ctx context.Context) error {
@@ -976,8 +909,6 @@ func TestTheStatementAHookAndTheLoggerAreGivenIsTheOneTheDatabaseGets(t *testing
 	onOwnDatabases(t, everyDatabase, func(t *testing.T, ctx context.Context, db ownDatabase) {
 		last := map[string]string{
 			"postgres": "SELECT query FROM pg_stat_activity WHERE datname = '" + ownWriter + "' AND pid <> pg_backend_pid()",
-			"mysql": "SELECT p.sql_text FROM performance_schema.prepared_statements_instances p JOIN performance_schema.threads t ON t.thread_id = p.owner_thread_id" +
-				" WHERE t.processlist_db = '" + ownWriter + "' AND t.processlist_id <> CONNECTION_ID()",
 		}[db.kind]
 		db.outside.SetMaxOpenConns(1)
 		log := &statementLog{}
@@ -994,7 +925,7 @@ func TestTheStatementAHookAndTheLoggerAreGivenIsTheOneTheDatabaseGets(t *testing
 				if db.kind == "sqlite" {
 					ctx = rt.BindLeafTransport(rt.ContextForDBCtx(ctx, sentDB{db.outside, &sent}), db.kind)
 				}
-				for i, call := range []func(context.Context) error{db.posts, db.postsByIDs} {
+				for _, call := range []func(context.Context) error{db.posts, db.postsByIDs} {
 					log.text = ""
 					if err := call(ctx); err != nil {
 						return struct{}{}, err
@@ -1006,11 +937,8 @@ func TestTheStatementAHookAndTheLoggerAreGivenIsTheOneTheDatabaseGets(t *testing
 					} else if got := db.see(t, last); !slices.Contains(got, hooked) {
 						t.Errorf("the hook got %q %v, the database %q", hooked, params, got)
 					}
-					// The list of two is one parameter, and on MySQL one for each value.
+					// The list of two is one parameter.
 					want := 1
-					if db.kind == "mysql" {
-						want += i
-					}
 					if len(params) != want {
 						t.Errorf("the hook got the params %v", params)
 					}
@@ -1243,11 +1171,8 @@ func TestAGeneratedReadKeepsEachValueUnderItsNameWhenTheColumnsMove(t *testing.T
 		ownExec(t, db.outside,
 			"CREATE TABLE accounts_extra (id INT, email VARCHAR(9), name VARCHAR(9), note VARCHAR(9))",
 			"INSERT INTO accounts_extra VALUES (1, 'e1', 'n1', 'x')")
-		// `email` goes to the end, and the columns after it move to the front; then a column goes first (MySQL), and one goes.
+		// `email` goes to the end, and the columns after it move to the front; then a column goes first
 		moves := [][]string{{"DROP COLUMN email", "ADD COLUMN email VARCHAR(9)"}}
-		if db.kind == "mysql" {
-			moves = append(moves, []string{"ADD COLUMN early VARCHAR(9) DEFAULT 'early' FIRST"})
-		}
 		moves = append(moves, []string{"DROP COLUMN note"})
 		text := func(p *string) string {
 			if p == nil {
@@ -1372,7 +1297,6 @@ func TestASelectWithIntoReachesTheWriter(t *testing.T) {
 		ownSetConfig(t, db.reader, rt.DBConfigOptions{WriterConfig: &db.writer})
 		sent := map[string][2]string{
 			"postgres": {"SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1", "SELECT n FROM own_into"},
-			"mysql":    {"SELECT name INTO @own_into FROM conf_users WHERE id = 1", "SELECT @own_into AS n"},
 		}[db.kind]
 		inRequest(t, ctx, func(ctx context.Context) error {
 			if _, err := rt.DBModel.Execute(ctx, sent[0], nil); err != nil {
@@ -1417,9 +1341,6 @@ func TestSQLOutsideARequestIsAnErrorAndATransactionIsARequestOfItsOwn(t *testing
 func TestAWriteWhoseConnectionIsLostIsNotSentAgain(t *testing.T) {
 	onOwnDatabases(t, servers, func(t *testing.T, ctx context.Context, db ownDatabase) {
 		ask, end, sleep := "SELECT pg_backend_pid() AS id", "SELECT pg_terminate_backend(%v, 5000)", "pg_sleep(1)"
-		if db.kind == "mysql" {
-			ask, end, sleep = "SELECT CONNECTION_ID() AS id", "KILL %v", "(SELECT SLEEP(1)) AS s"
-		}
 		inRequest(t, ctx, func(ctx context.Context) error {
 			found, err := rt.DBModel.Execute(ctx, ask, nil)
 			if err != nil {
@@ -1523,28 +1444,6 @@ func TestARowReadWithForShareIsSharedWithAnotherReadAndAWriteOfItWaits(t *testin
 	})
 }
 
-// @verifies RAW-2-2
-func TestRawSQLSetsAndReleasesASavepointOnMySQL(t *testing.T) {
-	onOwnDatabases(t, []string{"mysql"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
-		inRequest(t, ctx, func(ctx context.Context) error {
-			return rt.DBModel.Transaction(ctx, func(tx context.Context) error {
-				if err := db.createTag(tx, 900); err != nil {
-					return err
-				}
-				if _, err := rt.DBModel.Execute(tx, "SAVEPOINT s", nil); err != nil {
-					return err
-				}
-				if err := db.createTag(tx, 901); err != nil {
-					return err
-				}
-				_, err := rt.DBModel.Execute(tx, "RELEASE SAVEPOINT s", nil)
-				return err
-			})
-		})
-		db.wantTags(t, "after the savepoint was released", "900", "901")
-	})
-}
-
 // @verifies SQL-1-2
 func TestTheValuesOfNumberedPlaceholdersGoByTheirNumbersOnPostgres(t *testing.T) {
 	onOwnDatabases(t, []string{"postgres"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
@@ -1560,22 +1459,6 @@ func TestTheValuesOfNumberedPlaceholdersGoByTheirNumbersOnPostgres(t *testing.T)
 				if rows, err := rt.DBModel.Query(ctx, c.sql, c.params); err != nil || fmt.Sprint(rows) != c.want {
 					t.Errorf("%s: %v, %v", c.sql, rows, err)
 				}
-			}
-			return nil
-		})
-	})
-}
-
-// @verifies SEC-2
-func TestAFailureOnMySQLHoldsNeitherTheStatementNorItsValues(t *testing.T) {
-	onOwnDatabases(t, []string{"mysql"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
-		inRequest(t, ctx, func(ctx context.Context) error {
-			_, err := rt.DBModel.Query(ctx, "SELECT nope_column FROM conf_tags WHERE label = ?", []any{"a-secret-value"})
-			if err == nil {
-				t.Fatal("the statement did not fail")
-			}
-			if text := fmt.Sprintf("%+v", err); !strings.Contains(text, "Unknown column 'nope_column'") || strings.Contains(text, "a-secret-value") || strings.Contains(text, "conf_tags") {
-				t.Errorf("the failure: %s", text)
 			}
 			return nil
 		})
@@ -1634,9 +1517,6 @@ func TestATransactionOfAnotherDatabaseEndsByItself(t *testing.T) {
 func TestAFunctionThatSavedItsWritesItselfIsNotRunAgain(t *testing.T) {
 	onOwnDatabases(t, everyDatabase, func(t *testing.T, ctx context.Context, db ownDatabase) {
 		saves := []string{"COMMIT", "-- app\nCOMMIT /* go to end */"}
-		if db.kind == "mysql" {
-			saves = append(saves, "CREATE TABLE own_t (id INT)", "CREATE TABLE conf_tags (id INT)") // the second is there already
-		}
 		for _, statement := range saves {
 			ownExec(t, db.outside, "DELETE FROM conf_tags WHERE id >= 900")
 			runs := 0
@@ -1706,7 +1586,7 @@ func TestAFailureHandledBeforeACommitOfItsOwnIsToldThatNothingWasSaved(t *testin
 // @verifies TX-10-4, TX-1, TX-13
 func TestAFunctionThatSavedAPartAndHandledADeadlockAfterItIsNotRunAgain(t *testing.T) {
 	for _, last := range []string{"", "COMMIT"} {
-		onOwnDatabases(t, []string{"postgres", "mysql"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
+		onOwnDatabases(t, []string{"postgres"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
 			runs := 0
 			options := rt.DefaultTransactionOptions()
 			options.RetryDurationMs = 1
@@ -1823,9 +1703,6 @@ func TestOnSqliteTheRelationsTheTransactionsAndTheRawSQLUseOneConnection(t *test
 func TestAConnectionLostAtTheCommitIsNotTriedAgain(t *testing.T) {
 	onOwnDatabases(t, servers, func(t *testing.T, ctx context.Context, db ownDatabase) {
 		ask, end := "SELECT pg_backend_pid() AS id", "SELECT pg_terminate_backend(%v, 5000)"
-		if db.kind == "mysql" {
-			ask, end = "SELECT CONNECTION_ID() AS id", "KILL %v"
-		}
 		runs, id := 0, any(nil)
 		_, err := rt.WithMiddlewareScope(ctx, func(ctx context.Context) (struct{}, error) {
 			rt.RegisterMiddleware(ctx, rt.NewMiddleware(rt.MiddlewareConfig{Execute: func(_ any, next rt.ExecNext, sql string, args []any) (any, error) {
@@ -1848,28 +1725,6 @@ func TestAConnectionLostAtTheCommitIsNotTriedAgain(t *testing.T) {
 			t.Errorf("%d runs, %v", runs, err)
 		}
 		db.wantTags(t, "after the failure")
-	})
-}
-
-// @verifies CRUD-4-1
-func TestAMiddlewareIsGivenTheWriteMySQLIsSentWithoutReturning(t *testing.T) {
-	onOwnDatabases(t, []string{"mysql"}, func(t *testing.T, ctx context.Context, db ownDatabase) {
-		var writes []string
-		inRequest(t, ctx, func(ctx context.Context) error {
-			return failureOf(rt.WithMiddlewareScope(ctx, func(ctx context.Context) (struct{}, error) {
-				rt.RegisterMiddleware(ctx, rt.NewMiddleware(rt.MiddlewareConfig{Execute: func(_ any, next rt.ExecNext, sql string, args []any) (any, error) {
-					if strings.HasPrefix(sql, "DELETE") {
-						writes = append(writes, sql)
-					}
-					return next(sql, args)
-				}}).Descriptor())
-				undone(t, ctx, func(tx context.Context) error { return failureOf(my.RemovePostsByAuthorReturning(tx, 1)) })
-				return struct{}{}, nil
-			}))
-		})
-		if len(writes) != 1 || strings.Contains(writes[0], "RETURNING") {
-			t.Errorf("the middleware got %q", writes)
-		}
 	})
 }
 
@@ -1900,13 +1755,8 @@ func TestATransactionAfterABeginOfTheApplicationIsNotBegunAndThatTransactionStay
 			err = errors.Join(err, run("COMMIT"), rt.DBModel.Transaction(ctx, work, rt.TransactionOptions{Connection: conn}))
 			db.wantTags(t, "after the next transaction", "901")
 
-			// MySQL ends it before it creates a table
 			err = errors.Join(err, run("BEGIN"), run("CREATE TABLE conf_own (id INT)"))
-			if db.kind == "mysql" {
-				err = errors.Join(err, rt.DBModel.Transaction(ctx, func(context.Context) error { return nil }))
-			} else {
-				refused(ctx)
-			}
+			refused(ctx)
 			return errors.Join(err, run("COMMIT"))
 		})
 	})

@@ -1,5 +1,3 @@
-//! `close_all_pools()` on PostgreSQL and MySQL: the server no longer has the sessions of the library.
-
 #![cfg(feature = "livedb")]
 
 use std::sync::Mutex;
@@ -8,13 +6,11 @@ use litedbmodel_runtime::internal::{execute_sql, StatementIntent};
 use litedbmodel_runtime::middleware::Middleware;
 use litedbmodel_runtime::{
     close_all_pools, for_driver, ConfigDialect, DBConfig, DBConfigOptions, DBModel, Driver,
-    MysqlDriver, PostgresDriver, TransactionOptions,
+    PostgresDriver, TransactionOptions,
 };
 
 mod common;
-use common::{
-    env, first_i64, mysql_url, pg_conn_string, require_live_db, scoped_execute, MYSQL_DB,
-};
+use common::{env, first_i64, pg_conn_string, require_live_db, scoped_execute};
 
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
 
@@ -96,27 +92,5 @@ fn close_all_pools_ends_the_postgres_sessions() {
         "SELECT pg_backend_pid()",
         "SELECT COUNT(*) FROM pg_stat_activity WHERE pid =",
         &PostgresDriver::connect(&pg_conn_string()).expect("probe"),
-    );
-}
-
-// @verifies CONF-4-01, CONF-4, FR-041-01
-#[test]
-fn close_all_pools_ends_the_mysql_sessions() {
-    require_live_db(GATE);
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let config = DBConfig {
-        driver: Some(ConfigDialect::Mysql),
-        host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-        port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-        database: MYSQL_DB.to_string(),
-        user: Some(env("TEST_MYSQL_USER", "testuser")),
-        password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-        ..DBConfig::default()
-    };
-    closes_the_sessions(
-        config,
-        "SELECT CONNECTION_ID()",
-        "SELECT COUNT(*) FROM information_schema.processlist WHERE id =",
-        &MysqlDriver::connect(&mysql_url()).expect("probe"),
     );
 }

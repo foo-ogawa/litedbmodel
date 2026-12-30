@@ -5,7 +5,7 @@
  *
  * The repository is copied to dist/docs-check, every embed region in the copy is blanked, the
  * generators run there, and the documents are compared with the working tree, which is never written.
- * The API references of the language runtimes need their toolchains: python3, php, go and cargo
+ * The API references of the language runtimes need their toolchains: go and cargo
  * (Rust 1.100, the rustdoc JSON format the reader takes).
  * Blanking makes an unrendered region fail: `embedoc build` reports a failed embed load as a
  * warning and exits 0, leaving the region untouched.
@@ -31,7 +31,7 @@ const REGION = /^(<!--@embedoc:(?!end-->)(.*?)-->\n)([\s\S]*?)(^<!--@embedoc:end
 
 // The documents embedoc writes into (see embedoc.config.yaml).
 // @implements DOCS-1
-const docsIn = (root) => globSync(['README.md', '{go,rust,python,php}/README.md', 'docs/**/*.{md,svg}'], { cwd: root });
+const docsIn = (root) => globSync(['README.md', '{go,rust}/README.md', 'docs/**/*.{md,svg}'], { cwd: root });
 // @implements DOCS-1
 const regionsOf = (text) => [...text.matchAll(REGION)].map((m) => ({ marker: m[2], body: m[3] }));
 // @implements DOCS-1
@@ -78,12 +78,12 @@ const problems = [];
 // Every code block a reader sees comes from a test that runs. The API pages are generated whole, so only
 // the sources they are generated from (JSDoc, the example tests) are checked for them.
 // @implements DOCS-1
-const GENERATED = /^docs\/api\/((python|php|go|rust)\/)?(classes|functions|interfaces)\//;
+const GENERATED = /^docs\/api\/((go|rust)\/)?(classes|functions|interfaces)\//;
 // @implements DOCS-1
 const INSTALL = /^\s*(npm install|go get|pip install|cargo add) \S/;
 // The READMEs and docs/ are written by embedoc: outside the blocks only headings, blank lines and install commands.
 // @implements DOCS-1
-const WRITTEN = /^((go|python|php|rust)\/)?README\.md$|^docs\/.*\.md$/;
+const WRITTEN = /^((go|rust)\/)?README\.md$|^docs\/.*\.md$/;
 // @implements DOCS-1
 const INSTALL_BLOCK = /^```[^\n]*\n[ \t]*(npm install|go get|pip install|cargo add) \S[^\n]*\n```[ \t]*$/gm;
 

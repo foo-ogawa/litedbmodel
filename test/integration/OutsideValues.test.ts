@@ -2,7 +2,7 @@
  * A value that the body of a method reads from outside is the one at the call, with the generated TypeScript imported: a
  * find, an update and a delete read and write the rows of the value they are called with.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';

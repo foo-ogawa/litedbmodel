@@ -1,7 +1,7 @@
 /**
- * litedbmodel - An ORM for PostgreSQL, MySQL and SQLite that keeps the SQL it runs visible and safe to operate.
+ * litedbmodel - An ORM for PostgreSQL and SQLite that keeps the SQL it runs visible and safe to operate.
  *
- * Supports PostgreSQL, MySQL and SQLite databases.
+ * Supports PostgreSQL and SQLite databases.
  *
  * @packageDocumentation
  */
@@ -130,7 +130,6 @@ export type {
   LimitConfig,
   ModelOptions,
   DBConfigOptions,
-  Mysql2ConnectionOptions,
   PostgresConnectionOptions,
   PostgresSslOptions,
   PkeyResult,
@@ -146,7 +145,7 @@ export {
 export { isConnectionError } from './connection-errors';
 
 // ============================================
-// Code generation (`@behavior` methods → go / rust / python / php / typescript)
+// Code generation (`@behavior` methods → go / rust / typescript)
 // ============================================
 export { generateBehaviors, lowerBehaviors } from './generate';
 export type { GenerateSpec, LowerSpec } from './scp/emit';

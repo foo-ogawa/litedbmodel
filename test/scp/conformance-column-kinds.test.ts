@@ -43,14 +43,14 @@ const expected = {
 
 it.each(Object.entries(expected))('%s', (name, row) => {
   const found = vectors.filter((v) => v.case === name);
-  expect(found.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);
+  expect(found.map((v) => v.dialect).sort()).toEqual(['postgres', 'sqlite']);
   for (const v of found) {
     expect(v.expectedResult).toStrictEqual([row]);
     expect(v.expectedDbState![0].rows).toStrictEqual([{ id: row.id }]);
   }
 });
 
-it.each(['sqlite', 'postgres', 'mysql'])('arrays of many rows are written by one statement and read back [%s]', (dialect) => {
+it.each(['sqlite', 'postgres'])('arrays of many rows are written by one statement and read back [%s]', (dialect) => {
   const get = (name: string) => vectors.find((v) => v.dialect === dialect && v.case === name)!;
   const at = (time: string) => expect.stringMatching(new RegExp(`^${time.replace(' ', '[ T]').replace('.', '\\.')}0*Z?$`));
   const none = { texts: null, ints: null, numbers: null, flags: null, times: null };

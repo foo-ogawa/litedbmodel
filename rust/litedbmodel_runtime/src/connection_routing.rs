@@ -11,8 +11,8 @@
 //!
 //! The TS reference's pool abstraction is `AsyncConnectionPool` (`acquire`/`release`). In the rust
 //! runtime the [`Driver`] trait IS the pool: each live [`Driver`](crate::driver::Driver)
-//! ([`PostgresDriver`](crate::livedb::PostgresDriver) / [`MysqlDriver`](crate::livedb::MysqlDriver))
-//! owns its OWN internal async connection pool (`deadpool-postgres` / `deadpool` of `sqlx`
+//! ([`PostgresDriver`](crate::livedb::PostgresDriver))
+//! owns its OWN internal async connection pool (`deadpool-postgres`
 //! connections), and the synchronous `prepare(sql).all()/run()` facade checks out one pooled
 //! connection per call. So a
 //! [`ReaderWriterPools`] here is a pair of `Arc<dyn Driver + Sync>` and a [`ConnectionRegistry`] is a
@@ -59,12 +59,11 @@ use crate::seam::{StatementIntent, TxConnection};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigDialect {
     Postgres,
-    Mysql,
     Sqlite,
 }
 
 /// The default bound on getting a connection ([`ConnectionConfig::connect_timeout_millis`]): the v1
-/// pg/mysql drivers' `config.timeout || 30` seconds.
+/// PostgreSQL drivers' `config.timeout || 30` seconds.
 // @implements CONF-8
 pub(crate) const DEFAULT_CONNECT_TIMEOUT_MILLIS: u64 = 30_000;
 /// The default time an unused pooled connection stays open ([`ConnectionConfig::idle_timeout_millis`]).
@@ -92,8 +91,8 @@ pub struct ConnectionConfig {
     pub user: Option<String>,
     /// Password.
     pub password: Option<String>,
-    /// Per-statement timeout in MILLISECONDS, applied as a session `statement_timeout` (PG) /
-    /// `max_execution_time` (MySQL) so a runaway query is aborted by the SERVER. `0`/absent ⇒ no
+    /// Per-statement timeout in MILLISECONDS, applied as a session `statement_timeout`.
+    /// Zero or absent disables the statement
     /// timeout. Default 0.
     pub query_timeout: Option<u64>,
     /// Enable TCP keepalive on pooled connections. Default false.
@@ -111,11 +110,8 @@ pub struct ConnectionConfig {
     pub idle_timeout_millis: Option<u64>,
     /// PG `search_path` set on each pooled connection at checkout (schema routing).
     pub search_path: Option<String>,
-    /// MySQL connection charset / PG `client_encoding` set on each pooled connection.
+    /// PostgreSQL `client_encoding` set on each pooled connection.
     pub charset: Option<String>,
-    /// TLS and public key settings of a MySQL connection. On another driver it makes
-    /// `build_routing_config` fail.
-    pub mysql: Option<MysqlOptions>,
     /// TLS settings of a PostgreSQL connection. On another driver, `postgres.ssl` makes `build_routing_config` fail.
     pub postgres: Option<PostgresOptions>,
 }
@@ -128,7 +124,7 @@ pub struct PostgresOptions {
     pub ssl: Option<PostgresSsl>,
 }
 
-/// The TLS of a PostgreSQL connection, with the fields of [`MysqlSsl`]. `ca`, `cert` and `key` are PEM.
+/// The TLS of a PostgreSQL connection. `ca`, `cert` and `key` are PEM.
 // @implements CONF-5
 #[derive(Clone, Default)]
 pub struct PostgresSsl {
@@ -150,55 +146,6 @@ impl std::fmt::Debug for PostgresSsl {
     // @implements CONF-5
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PostgresSsl")
-            .field("ca", &self.ca.is_some())
-            .field("cert", &self.cert.is_some())
-            .field("key", &self.key.is_some())
-            .field("reject_unauthorized", &self.reject_unauthorized)
-            .field("verify_identity", &self.verify_identity)
-            .finish()
-    }
-}
-
-/// The MySQL-only connection security settings (the TypeScript `DBConfig.mysql2`).
-// @implements CONF-2
-#[derive(Debug, Clone, Default)]
-pub struct MysqlOptions {
-    /// Connect over TLS; a server without TLS fails the connection. `None` ⇒ no TLS.
-    pub ssl: Option<MysqlSsl>,
-    /// The server's trusted RSA public key (PEM). The MySQL driver (sqlx) cannot be given one, so setting it
-    /// fails the pool.
-    pub server_public_key: Option<Vec<u8>>,
-    /// Lets the driver ask the server for its public key on a connection without TLS. sqlx does so whenever it
-    /// needs the key and cannot be told not to: `None` and `Some(true)` are that, and `Some(false)` fails the
-    /// pool unless `ssl` keeps it from asking.
-    pub allow_public_key_retrieval: Option<bool>,
-}
-
-/// The TLS of a MySQL connection (the TypeScript `mysql2.ssl`). `ca`, `cert` and `key` are PEM.
-// @implements CONF-2
-#[derive(Clone, Default)]
-pub struct MysqlSsl {
-    /// Signs the server's certificate. `None` ⇒ the system's roots. sqlx trusts the system's roots beside `ca`:
-    /// a certificate one of them signed for the host is accepted too.
-    pub ca: Option<Vec<u8>>,
-    /// The client's certificate.
-    pub cert: Option<Vec<u8>>,
-    /// The private key of `cert`.
-    pub key: Option<Vec<u8>>,
-    /// Checks the server's certificate. `None` ⇒ `true`. `Some(false)` checks nothing.
-    pub reject_unauthorized: Option<bool>,
-    /// Checks that the certificate names the configured host. `None` ⇒ `true`. sqlx cannot hold a certificate
-    /// to `ca` alone, so `Some(false)` with `ca` fails the pool: without the name check, a certificate the
-    /// system's roots signed for any host would be accepted.
-    pub verify_identity: Option<bool>,
-}
-
-/// Leaves the private key out.
-// @implements CONF-2
-impl std::fmt::Debug for MysqlSsl {
-    // @implements CONF-2
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MysqlSsl")
             .field("ca", &self.ca.is_some())
             .field("cert", &self.cert.is_some())
             .field("key", &self.key.is_some())
@@ -235,7 +182,6 @@ impl ConnectionConfig {
                 .unwrap_or(DEFAULT_IDLE_TIMEOUT_MILLIS),
             search_path: self.search_path.clone(),
             charset: self.charset.clone(),
-            mysql: self.mysql.clone(),
             postgres: self.postgres.clone(),
         }
     }
@@ -261,7 +207,6 @@ pub struct ResolvedConnectionConfig {
     pub idle_timeout_millis: u64,
     pub search_path: Option<String>,
     pub charset: Option<String>,
-    pub mysql: Option<MysqlOptions>,
     pub postgres: Option<PostgresOptions>,
 }
 
@@ -1059,7 +1004,7 @@ pub enum PoolRole {
 /// A driver's pool FACTORY (Phase C / #88 — the rust analogue of the TS `PoolFactory`): BUILD a pool
 /// from a [`ResolvedConnectionConfig`] + a [`PoolRole`], returning the constructed [`Driver`]. This is
 /// where the CONSTRUCTION knobs — pool sizing (`min_pool`/`max_pool`) + `keep_alive` — reach the real
-/// driver (`PostgresDriver::connect_with_config` / `MysqlDriver::connect_with_config`), because those
+/// driver (`PostgresDriver::connect_with_config`), because those
 /// are pool-CONSTRUCTION options a pre-built pool can no longer accept. [`build_routing_config`] OWNS
 /// the call to this factory with the RESOLVED config, so the configured sizing is the SOLE source of
 /// the pool's cap — there is no second raw pool-construction path. `role` lets a factory build a
@@ -1067,7 +1012,7 @@ pub enum PoolRole {
 /// config; a factory that returns the SAME driver for both roles collapses to single-pool.
 ///
 /// The module stays driver-AGNOSTIC: the factory is supplied by the caller (this module constructs no
-/// live driver — `pg_pool_factory` / `mysql_pool_factory` live behind the `livedb` feature). `Fn` (not
+/// live driver — `pg_pool_factory` lives behind the `livedb` feature). `Fn` (not
 /// `FnMut`) + `Send + Sync` so a builder can call it once per role.
 // @implements CONF-1, CONF-8
 pub type PoolFactory<'f> =
@@ -1145,18 +1090,6 @@ pub fn build_routing_config(setups: Vec<ConnectionSetup<'_>>) -> Result<RoutingH
     // A TLS setting must not be dropped without notice: every setup is looked at before a pool is built.
     for s in &setups {
         let driver = s.config.driver.unwrap_or(ConfigDialect::Postgres);
-        if driver != ConfigDialect::Mysql && s.config.mysql.is_some() {
-            return Err(SqlFailure {
-                wrapped: None,
-                kind: "driver_error".into(),
-                policy: "fail".into(),
-                sqlite_code: None,
-                message: format!(
-                    "litedbmodel: Mysql settings (TLS, public key) apply to MySQL only (driver {})",
-                    format!("{driver:?}").to_lowercase()
-                ),
-            });
-        }
         if driver != ConfigDialect::Postgres
             && s.config.postgres.as_ref().is_some_and(|p| p.ssl.is_some())
         {
@@ -1204,21 +1137,6 @@ pub fn pg_pool_factory(
 ) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
     |config: &ResolvedConnectionConfig, _role: PoolRole| {
         let driver = crate::livedb::PostgresDriver::connect_with_config(config)?;
-        Ok(BuiltPool {
-            pool: Arc::new(driver),
-        })
-    }
-}
-
-/// A [`PoolFactory`] for the live MySQL driver (Phase C / #88): constructs a [`MysqlDriver`] from a
-/// [`ResolvedConnectionConfig`] via `connect_with_config`, applying the pool SIZING (`max_pool` /
-/// `min_pool`) AT CONSTRUCTION. Behind the `livedb` feature.
-// @implements CONF-1, CONF-8
-#[cfg(feature = "livedb")]
-pub fn mysql_pool_factory(
-) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
-    |config: &ResolvedConnectionConfig, _role: PoolRole| {
-        let driver = crate::livedb::MysqlDriver::connect_with_config(config)?;
         Ok(BuiltPool {
             pool: Arc::new(driver),
         })

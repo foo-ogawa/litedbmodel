@@ -24,7 +24,7 @@ func TestATransactionControlStatementSaysWhetherATransactionIsOpen(t *testing.T)
 		{"ROLLBACK WORK TO SAVEPOINT x", 0},
 		{"COMMIT RELEASE", 0},
 		{"SAVEPOINT x", 0},
-		{"SET NAMES utf8mb4", 0},
+		{"SET NAMES UTF8", 0},
 	} {
 		if got := txControlEffect(c.sql); got != c.effect {
 			t.Errorf("%s: %d, want %d", c.sql, got, c.effect)

@@ -17,12 +17,11 @@ Use the high-level API the ordinary way, and the SQL it generates is fast. You d
 - **Composite keys**: relations and writes take keys of several columns.
 - **The number of SQL parameters**: on PostgreSQL and SQLite a list is bound as one parameter (for a list of tuples on PostgreSQL,
   one per column), so the SQL does not change with the length of the list, and a log groups the statements of one operation as one.
-  On MySQL each value is a parameter ([details](./docs/usage.md#lists-and-sql-parameters)).
-- **Reusing prepared statements**: TypeScript on PostgreSQL (from the second run) and SQLite (not on MySQL), Go, PHP, and Rust on
+- **Reusing prepared statements**: TypeScript on PostgreSQL (from the second run) and SQLite, Go and Rust on
   PostgreSQL and SQLite.
 - **Building relations**: the rows come back as the objects of your classes, with their relations.
 
-An ORM for PostgreSQL, MySQL and SQLite that keeps the SQL it runs visible and safe to operate.
+An ORM for PostgreSQL and SQLite that keeps the SQL it runs visible and safe to operate.
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-2,DOC-3,DOC-4,DOC-5,DOC-6,DOC-7" list="true"-->
@@ -31,11 +30,11 @@ An ORM for PostgreSQL, MySQL and SQLite that keeps the SQL it runs visible and s
 - Relations load in batches: a relation is read for all the parent rows together, not with one query per parent row.
 - Hard limits stop a query that loads more rows than expected.
 - Reads can go to a replica, with reads after a commit kept on the writer.
-- Runtimes in Go, Rust, Python and PHP run the code generated from declarations.
+- Runtimes in Go and Rust run the code generated from declarations.
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-33"-->
-Runtimes: [Go](./go/README.md) · [Rust](./rust/README.md) · [Python](./python/README.md) · [PHP](./php/README.md)
+Runtimes: [Go](./go/README.md) · [Rust](./rust/README.md)
 <!--@embedoc:end-->
 
 ## Philosophy
@@ -158,7 +157,7 @@ Node.js 22 or later is required.
 <!--@embedoc:end-->
 
 ```bash
-npm install litedbmodel@alpha pg   # MySQL: mysql2 · SQLite: better-sqlite3
+npm install litedbmodel@alpha pg   # SQLite: better-sqlite3
 ```
 
 <!--@embedoc:explanation id="DOC-98"-->
@@ -203,7 +202,7 @@ check this.
 ## Generate code from your models
 
 <!--@embedoc:explanation id="DOC-108"-->
-`DBModel` is all you need to query. To run your queries as generated code, in TypeScript or in Go, Rust, Python and PHP,
+`DBModel` is all you need to query. To run your queries as generated code, in TypeScript or in Go and Rust,
 write them as `@behavior` static methods, and generate.
 
 Generating code needs the compiler API of TypeScript 5 or 6: `npm install --save-dev typescript@6`. A project on TypeScript 7
@@ -281,8 +280,8 @@ export function titlesOf(id: bigint): Promise<(string | undefined)[]> {
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-111"-->
-For the other languages, set `lang` to `'rust'`, `'python'` or `'php'`: see [Go](./go/README.md) · [Rust](./rust/README.md) ·
-[Python](./python/README.md) · [PHP](./php/README.md). A method that cannot be generated is reported when you generate:
+For Rust, set `lang` to `'rust'`. See [Go](./go/README.md) · [Rust](./rust/README.md).
+A method that cannot be generated is reported when you generate:
 TypeScript names it on the console and runs it as you wrote it (generating fails only when no method can be generated);
 for the other languages generating fails and names each place. See [Usage](./docs/usage.md) for more on `@behavior` methods.
 <!--@embedoc:end-->
@@ -294,8 +293,7 @@ A relation the method did not read can still be read from the returned row, in e
 use, by one statement for all the rows of the same read. Reading a relation in the method (`await user?.posts`) only
 reads it ahead: the type and the way you read it stay the same.
 
-On the class above, whose method reads the posts ahead, in TypeScript (where the property is a `Promise`), Go, Rust,
-Python and PHP:
+On the class above, whose method reads the posts ahead, in TypeScript (where the property is a `Promise`), Go and Rust:
 <!--@embedoc:end-->
 
 <!--@embedoc:code_snippet file="test/examples/api-generate.test.ts" block_start="^\s*// #region generate-relation " block_end="^\s*// #endregion$"-->
@@ -330,20 +328,6 @@ if let Some(user) = user_repo::withPosts(1)? {
         titles.push(post.title.clone());
     }
 }
-```
-<!--@embedoc:end-->
-
-<!--@embedoc:code_snippet file="python/tests/test_examples.py" region="readme-relation" lang="python"-->
-```python
-user = user_repo.with_posts(1)
-titles = [post.title for post in user.posts] if user else []
-```
-<!--@embedoc:end-->
-
-<!--@embedoc:code_snippet file="php/tests/ExamplesTest.php" region="readme-relation" lang="php"-->
-```php
-$user = $repo::withPosts(1);
-$titles = array_map(static fn ($post) => $post->title, $user?->posts() ?? []);
 ```
 <!--@embedoc:end-->
 
@@ -416,7 +400,7 @@ const rows = await User.query('SELECT u.* FROM users u JOIN orders o ON o.user_i
 ## Column Decorators
 
 <!--@embedoc:explanation id="DOC-145"-->
-`@column.bigintArray()` declares a `BIGINT[]` column (JSON text on MySQL and SQLite). Its value is `(bigint | null)[]`:
+`@column.bigintArray()` declares a `BIGINT[]` column (JSON text on SQLite). Its value is `(bigint | null)[]`:
 values past the safe integers of a `number` are read and written as they are. `@column.intArray()` gives `number[]`.
 <!--@embedoc:end-->
 
@@ -460,7 +444,7 @@ Parse a datetime when you need a `Date`: `new Date(user.created_at)`. PostgreSQL
 `2024-06-15 10:30:00+00` — a space, not a `T`; `new Date()` accepts that form as-is. Do not "repair"
 it into `2024-06-15T10:30:00+00`, which is an `Invalid Date` (a `T` form needs `+00:00`).
 
-A string from a column with **no** timezone (`timestamp`, MySQL `datetime`) has no offset to parse, so
+A string from a column with **no** timezone (`timestamp`) has no offset to parse, so
 `new Date()` reads it as LOCAL time. Declare the column `timestamptz` when the value is an instant —
 that is a schema decision no client-side conversion can substitute for.
 <!--@embedoc:end-->

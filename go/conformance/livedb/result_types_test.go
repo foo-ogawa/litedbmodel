@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	my "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/mysql"
 	pg "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/postgres"
 	lite "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/sqlite"
 )
@@ -17,7 +16,6 @@ func TestARelationAKeyAndAComputedColumnHaveAnOrdinaryType(t *testing.T) {
 	for db, of := range map[string]rows{
 		"sqlite":   {(*lite.ConfPost).Author, (*lite.ConfPost).Tags, func(*lite.ConfPost, context.Context) (*lite.ConfUser, error) { return nil, nil }, func(*lite.ConfPost, context.Context) ([]lite.ConfTag, error) { return nil, nil }, lite.ConfPost{}, lite.ConfPostPkeyResult{}, lite.ConfAuthorReport{}, lite.ConfMessageBounds{}},
 		"postgres": {(*pg.ConfPost).Author, (*pg.ConfPost).Tags, func(*pg.ConfPost, context.Context) (*pg.ConfUser, error) { return nil, nil }, func(*pg.ConfPost, context.Context) ([]pg.ConfTag, error) { return nil, nil }, pg.ConfPost{}, pg.ConfPostPkeyResult{}, pg.ConfAuthorReport{}, pg.ConfMessageBounds{}},
-		"mysql":    {(*my.ConfPost).Author, (*my.ConfPost).Tags, func(*my.ConfPost, context.Context) (*my.ConfUser, error) { return nil, nil }, func(*my.ConfPost, context.Context) ([]my.ConfTag, error) { return nil, nil }, my.ConfPost{}, my.ConfPostPkeyResult{}, my.ConfAuthorReport{}, my.ConfMessageBounds{}},
 	} {
 		t.Run(db, func(t *testing.T) {
 			for _, relation := range [][2]any{{of.author, of.one}, {of.tags, of.list}} {

@@ -16,10 +16,6 @@ use litedbmodel_runtime::{
 };
 
 
-#[path = "../src/gen/mysql.rs"]
-#[allow(non_camel_case_types, dead_code, clippy::all)] // generated; linted as in livedb_runner (src/main.rs)
-#[rustfmt::skip]
-mod mysql;
 #[path = "../src/gen/postgres.rs"]
 #[allow(non_camel_case_types, dead_code, clippy::all)]
 #[rustfmt::skip]
@@ -169,7 +165,6 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
         database: database.into(),
         user: Some(env(user.0, user.1)),
         password: Some(env(password, "testpass")),
-        // Where nothing listens, MySQL is tried until the wait ends: the run gate shortens it.
         timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..DBConfig::default()
     };
@@ -179,12 +174,6 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
             ("TEST_DB_PORT", "5433"),
             ("TEST_DB_USER", "testuser"),
             "TEST_DB_PASSWORD",
-        ),
-        ConfigDialect::Mysql => server(
-            "TEST_MYSQL_HOST",
-            ("TEST_MYSQL_PORT", "3307"),
-            ("TEST_MYSQL_ROOT_USER", "root"),
-            "TEST_MYSQL_ROOT_PASSWORD",
         ),
         ConfigDialect::Sqlite => {
             let file = format!("{database}-{}.db", std::process::id());
@@ -244,10 +233,7 @@ impl Database {
                 "1",
                 "set LITEDBMODEL_LIVEDB=1 (see livedb-gates.env)"
             );
-            let (admin, force) = match kind {
-                ConfigDialect::Postgres => (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)"),
-                _ => ("mysql".into(), ""),
-            };
+            let (admin, force) = (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)");
             let admin = config(kind, &admin);
             // There has to be a configuration before another base is made.
             DBModel::set_config(admin.clone(), DBConfigOptions::default()).unwrap();
@@ -274,7 +260,6 @@ impl Database {
         let m = match kind {
             ConfigDialect::Sqlite => module!(sqlite),
             ConfigDialect::Postgres => module!(postgres),
-            ConfigDialect::Mysql => module!(mysql),
         };
         Database {
             m,
@@ -320,18 +305,10 @@ fn other_request<R: Send>(
 
 /// End the session the statements of the request run on, from outside.
 fn breaks(db: &Database, kind: ConfigDialect) -> Done {
-    let postgres = kind == ConfigDialect::Postgres;
-    let ask = if postgres {
-        "SELECT pg_backend_pid() AS id"
-    } else {
-        "SELECT CONNECTION_ID() AS id"
-    };
+    assert_eq!(kind, ConfigDialect::Postgres);
+    let ask = "SELECT pg_backend_pid() AS id";
     let id = text(DBModel::execute(ask, &[])?.rows[0].get("id").unwrap());
-    let end = if postgres {
-        format!("SELECT pg_terminate_backend({id}, 5000)::text AS v")
-    } else {
-        format!("KILL {id}")
-    };
+    let end = format!("SELECT pg_terminate_backend({id}, 5000)::text AS v");
     apart(&db.writer, vec![end]);
     std::thread::sleep(Duration::from_millis(100));
     Ok(())
@@ -384,14 +361,6 @@ fn a_connection_that_broke_before_the_begin_is_replaced_and_one_that_breaks_late
     );
 }
 
-// @verifies TX-4, FR-040
-#[test]
-fn a_connection_that_broke_before_the_begin_is_replaced_and_one_that_breaks_later_is_not_mysql() {
-    a_connection_that_broke_before_the_begin_is_replaced_and_one_that_breaks_later_is_not(
-        ConfigDialect::Mysql,
-    );
-}
-
 fn a_connection_that_was_given_is_not_replaced_when_it_breaks(kind: ConfigDialect) {
     let db = Database::open(kind);
     let runs = Mutex::new(0);
@@ -433,12 +402,6 @@ fn a_connection_that_was_given_is_not_replaced_when_it_breaks(kind: ConfigDialec
 #[test]
 fn a_connection_that_was_given_is_not_replaced_when_it_breaks_postgres() {
     a_connection_that_was_given_is_not_replaced_when_it_breaks(ConfigDialect::Postgres);
-}
-
-// @verifies TX-4, FR-033-03
-#[test]
-fn a_connection_that_was_given_is_not_replaced_when_it_breaks_mysql() {
-    a_connection_that_was_given_is_not_replaced_when_it_breaks(ConfigDialect::Mysql);
 }
 
 // @verifies CONF-8, CONF-10
@@ -501,12 +464,6 @@ fn a_write_outside_a_transaction_fails_and_sends_nothing_postgres() {
     a_write_outside_a_transaction_fails_and_sends_nothing(ConfigDialect::Postgres);
 }
 
-// @verifies FR-008-02, FR-008-04, TX-9-01
-#[test]
-fn a_write_outside_a_transaction_fails_and_sends_nothing_mysql() {
-    a_write_outside_a_transaction_fails_and_sends_nothing(ConfigDialect::Mysql);
-}
-
 fn a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing(kind: ConfigDialect) {
     let db = Database::open(kind);
     let sent = Arc::new(Mutex::new(Vec::new()));
@@ -540,12 +497,6 @@ fn a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing_postgre
     a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing(ConfigDialect::Postgres);
 }
 
-// @verifies FR-008-03
-#[test]
-fn a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing_mysql() {
-    a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing(ConfigDialect::Mysql);
-}
-
 fn with_rollback_only_the_value_is_given_and_no_write_is_kept(kind: ConfigDialect) {
     let db = Database::open(kind);
     let work = || {
@@ -573,12 +524,6 @@ fn with_rollback_only_the_value_is_given_and_no_write_is_kept_postgres() {
     with_rollback_only_the_value_is_given_and_no_write_is_kept(ConfigDialect::Postgres);
 }
 
-// @verifies FR-007-03
-#[test]
-fn with_rollback_only_the_value_is_given_and_no_write_is_kept_mysql() {
-    with_rollback_only_the_value_is_given_and_no_write_is_kept(ConfigDialect::Mysql);
-}
-
 fn two_databases_have_connections_and_transactions_of_their_own(kind: ConfigDialect) {
     let db = Database::open(kind);
     let options = DBConfigOptions {
@@ -601,7 +546,6 @@ fn two_databases_have_connections_and_transactions_of_their_own(kind: ConfigDial
     let session = match kind {
         ConfigDialect::Sqlite => None,
         ConfigDialect::Postgres => Some("SELECT pg_backend_pid() AS v"),
-        ConfigDialect::Mysql => Some("SELECT CONNECTION_ID() AS v"),
     };
     Middleware::run(|| {
         if let Some(sql) = session {
@@ -637,12 +581,6 @@ fn two_databases_have_connections_and_transactions_of_their_own_postgres() {
     two_databases_have_connections_and_transactions_of_their_own(ConfigDialect::Postgres);
 }
 
-// @verifies FR-037-01, FR-037-03
-#[test]
-fn two_databases_have_connections_and_transactions_of_their_own_mysql() {
-    two_databases_have_connections_and_transactions_of_their_own(ConfigDialect::Mysql);
-}
-
 fn another_connection_sees_the_rows_of_a_transaction_from_its_commit_on(kind: ConfigDialect) {
     let db = Database::open(kind);
     Middleware::run(|| {
@@ -669,12 +607,6 @@ fn another_connection_sees_the_rows_of_a_transaction_from_its_commit_on_postgres
     another_connection_sees_the_rows_of_a_transaction_from_its_commit_on(ConfigDialect::Postgres);
 }
 
-// @verifies FR-007-01, FR-007-05, FR-007-06, FR-036-03
-#[test]
-fn another_connection_sees_the_rows_of_a_transaction_from_its_commit_on_mysql() {
-    another_connection_sees_the_rows_of_a_transaction_from_its_commit_on(ConfigDialect::Mysql);
-}
-
 fn the_writes_of_an_inner_transaction_go_when_the_outer_one_fails(kind: ConfigDialect) {
     let db = Database::open(kind);
     let nested = || {
@@ -699,12 +631,6 @@ fn the_writes_of_an_inner_transaction_go_when_the_outer_one_fails_sqlite() {
 #[test]
 fn the_writes_of_an_inner_transaction_go_when_the_outer_one_fails_postgres() {
     the_writes_of_an_inner_transaction_go_when_the_outer_one_fails(ConfigDialect::Postgres);
-}
-
-// @verifies FR-007-02, FR-007-04
-#[test]
-fn the_writes_of_an_inner_transaction_go_when_the_outer_one_fails_mysql() {
-    the_writes_of_an_inner_transaction_go_when_the_outer_one_fails(ConfigDialect::Mysql);
 }
 
 fn once_the_writer_was_used_the_reads_of_the_request_go_to_it(kind: ConfigDialect) {
@@ -748,20 +674,11 @@ fn once_the_writer_was_used_the_reads_of_the_request_go_to_it_postgres() {
     once_the_writer_was_used_the_reads_of_the_request_go_to_it(ConfigDialect::Postgres);
 }
 
-// @verifies FR-018-01, FR-018-02, FR-036-01, FR-036-02, FR-036-05, FR-008-06
-#[test]
-fn once_the_writer_was_used_the_reads_of_the_request_go_to_it_mysql() {
-    once_the_writer_was_used_the_reads_of_the_request_go_to_it(ConfigDialect::Mysql);
-}
-
 fn the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connection(
     kind: ConfigDialect,
 ) {
     let db = Database::open(kind);
-    let session = match kind {
-        ConfigDialect::Postgres => "SELECT pg_backend_pid() AS s",
-        _ => "SELECT CONNECTION_ID() AS s",
-    };
+    let session = "SELECT pg_backend_pid() AS s";
     // A second connection would wait for the only one of the pool, and fail.
     let one = DBConfig {
         max: Some(1),
@@ -794,31 +711,11 @@ fn the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connectio
     );
 }
 
-// @verifies FR-005-01, FR-005-02
-#[test]
-fn the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connection_mysql() {
-    the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connection(
-        ConfigDialect::Mysql,
-    );
-}
-
 fn a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given(kind: ConfigDialect) {
     let db = Database::open(kind);
-    // PostgreSQL raises the failure of a deadlock by a statement. MySQL has no such statement that can be prepared: there
-    // another connection holds the row, and the wait for it fails.
-    let (statements, said) = match kind {
-        ConfigDialect::Postgres => (
-            vec!["DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$"],
-            "40P01",
-        ),
-        _ => (
-            vec![
-                "SET SESSION innodb_lock_wait_timeout = 1",
-                "UPDATE conf_posts SET title = 'mine' WHERE id = 10",
-            ],
-            "1205",
-        ),
-    };
+    // PostgreSQL raises the failure of a deadlock by a statement.
+    let statements = ["DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$"];
+    let said = "40P01";
     let (held, is_held) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let config = db.writer.clone();
@@ -873,12 +770,6 @@ fn a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given_postgres(
     a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given(ConfigDialect::Postgres);
 }
 
-// @verifies FR-032-04, TX-10
-#[test]
-fn a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given_mysql() {
-    a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given(ConfigDialect::Mysql);
-}
-
 #[derive(Default)]
 struct Log(Mutex<String>);
 
@@ -896,13 +787,7 @@ impl LogReceiver for Log {
 
 fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(kind: ConfigDialect) {
     let db = Database::open(kind);
-    let got = match kind {
-        ConfigDialect::Postgres => format!("SELECT query AS v FROM pg_stat_activity WHERE datname = '{WRITER}' AND pid <> pg_backend_pid()"),
-        _ => format!(
-            "SELECT p.sql_text AS v FROM performance_schema.prepared_statements_instances p JOIN performance_schema.threads t ON t.thread_id = p.owner_thread_id \
-             WHERE t.processlist_db = '{WRITER}' AND t.processlist_id <> CONNECTION_ID()"
-        ),
-    };
+    let got = format!("SELECT query AS v FROM pg_stat_activity WHERE datname = '{WRITER}' AND pid <> pg_backend_pid()");
     let log = Arc::new(Log::default());
     let options = DBConfigOptions {
         logger: Some(log.clone()),
@@ -917,8 +802,7 @@ fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(ki
             next(sql, params)
         });
         use_middleware(&create_middleware(Some(hook), None::<fn()>));
-        // A list is one param, and on MySQL one for each value.
-        let of_list = if kind == ConfigDialect::Mysql { 2 } else { 1 };
+        let of_list = 1;
         for (call, count) in [(db.m.posts, 1), (db.m.posts_by_ids, of_list)] {
             log.0.lock().unwrap().clear();
             ok(call());
@@ -937,14 +821,6 @@ fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(ki
 fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets_postgres() {
     the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(
         ConfigDialect::Postgres,
-    );
-}
-
-// @verifies FR-022-03
-#[test]
-fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets_mysql() {
-    the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(
-        ConfigDialect::Mysql,
     );
 }
 
@@ -996,12 +872,6 @@ fn sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in_postgres() {
     sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in(ConfigDialect::Postgres);
 }
 
-// @verifies RAW-1-01, RAW-2-01, FR-008-05, FR-022-01, TX-9-1
-#[test]
-fn sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in_mysql() {
-    sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in(ConfigDialect::Mysql);
-}
-
 fn sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own(
     kind: ConfigDialect,
 ) {
@@ -1040,14 +910,6 @@ fn sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own_p
     );
 }
 
-// @verifies FR-006-02
-#[test]
-fn sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own_mysql() {
-    sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own(
-        ConfigDialect::Mysql,
-    );
-}
-
 fn a_row_read_again_is_as_it_is_now(kind: ConfigDialect) {
     let db = Database::open(kind);
     Middleware::run(|| {
@@ -1074,12 +936,6 @@ fn a_row_read_again_is_as_it_is_now_postgres() {
     a_row_read_again_is_as_it_is_now(ConfigDialect::Postgres);
 }
 
-// @verifies FR-043-03, FR-043-05
-#[test]
-fn a_row_read_again_is_as_it_is_now_mysql() {
-    a_row_read_again_is_as_it_is_now(ConfigDialect::Mysql);
-}
-
 fn a_relation_is_as_it_is_now_when_it_is_read_again(kind: ConfigDialect) {
     let db = Database::open(kind);
     let add = || {
@@ -1099,12 +955,6 @@ fn a_relation_is_as_it_is_now_when_it_is_read_again_sqlite() {
 #[test]
 fn a_relation_is_as_it_is_now_when_it_is_read_again_postgres() {
     a_relation_is_as_it_is_now_when_it_is_read_again(ConfigDialect::Postgres);
-}
-
-// @verifies FR-043-04
-#[test]
-fn a_relation_is_as_it_is_now_when_it_is_read_again_mysql() {
-    a_relation_is_as_it_is_now_when_it_is_read_again(ConfigDialect::Mysql);
 }
 
 fn two_requests_at_the_same_time_are_apart(kind: ConfigDialect) {
@@ -1144,20 +994,12 @@ fn two_requests_at_the_same_time_are_apart_postgres() {
     two_requests_at_the_same_time_are_apart(ConfigDialect::Postgres);
 }
 
-// @verifies FR-006-03, FR-018-03
-#[test]
-fn two_requests_at_the_same_time_are_apart_mysql() {
-    two_requests_at_the_same_time_are_apart(ConfigDialect::Mysql);
-}
-
 /// The statement that gives the session of a request, and the one that ends the session `id` from another connection.
 fn session_of(kind: ConfigDialect) -> (&'static str, fn(&str) -> String) {
-    match kind {
-        ConfigDialect::Postgres => ("SELECT pg_backend_pid() AS s", |id| {
-            format!("SELECT pg_terminate_backend({id}, 5000)::text AS v")
-        }),
-        _ => ("SELECT CONNECTION_ID() AS s", |id| format!("KILL {id}")),
-    }
+    assert_eq!(kind, ConfigDialect::Postgres);
+    ("SELECT pg_backend_pid() AS s", |id| {
+        format!("SELECT pg_terminate_backend({id}, 5000)::text AS v")
+    })
 }
 
 fn session(ask: &str) -> String {
@@ -1167,10 +1009,7 @@ fn session(ask: &str) -> String {
 fn a_write_whose_connection_is_lost_is_not_sent_again(kind: ConfigDialect) {
     let db = Database::open(kind);
     let (ask, end) = session_of(kind);
-    let sleep = match kind {
-        ConfigDialect::Postgres => "pg_sleep(1)",
-        _ => "(SELECT SLEEP(1)) AS s",
-    };
+    let sleep = "pg_sleep(1)";
     let write =
         format!("INSERT INTO conf_tags (id, post_id, label) SELECT 900, 10, 'w' FROM {sleep}");
     let failed = Middleware::run(|| {
@@ -1191,12 +1030,6 @@ fn a_write_whose_connection_is_lost_is_not_sent_again(kind: ConfigDialect) {
 #[test]
 fn a_write_whose_connection_is_lost_is_not_sent_again_postgres() {
     a_write_whose_connection_is_lost_is_not_sent_again(ConfigDialect::Postgres);
-}
-
-// @verifies FR-032-01
-#[test]
-fn a_write_whose_connection_is_lost_is_not_sent_again_mysql() {
-    a_write_whose_connection_is_lost_is_not_sent_again(ConfigDialect::Mysql);
 }
 
 fn a_connection_lost_at_the_commit_is_not_tried_again(kind: ConfigDialect) {
@@ -1232,12 +1065,6 @@ fn a_connection_lost_at_the_commit_is_not_tried_again(kind: ConfigDialect) {
 #[test]
 fn a_connection_lost_at_the_commit_is_not_tried_again_postgres() {
     a_connection_lost_at_the_commit_is_not_tried_again(ConfigDialect::Postgres);
-}
-
-// @verifies FR-032-03
-#[test]
-fn a_connection_lost_at_the_commit_is_not_tried_again_mysql() {
-    a_connection_lost_at_the_commit_is_not_tried_again(ConfigDialect::Mysql);
 }
 
 fn a_write_and_the_reads_of_what_it_wrote_go_to_the_writer(kind: ConfigDialect) {
@@ -1276,12 +1103,6 @@ fn a_write_and_the_reads_of_what_it_wrote_go_to_the_writer_postgres() {
     a_write_and_the_reads_of_what_it_wrote_go_to_the_writer(ConfigDialect::Postgres);
 }
 
-// @verifies FR-008-01
-#[test]
-fn a_write_and_the_reads_of_what_it_wrote_go_to_the_writer_mysql() {
-    a_write_and_the_reads_of_what_it_wrote_go_to_the_writer(ConfigDialect::Mysql);
-}
-
 fn a_duplicate_key_is_not_tried_again(kind: ConfigDialect) {
     let db = Database::open(kind);
     let tries = Mutex::new(0);
@@ -1306,12 +1127,6 @@ fn a_duplicate_key_is_not_tried_again_sqlite() {
 #[test]
 fn a_duplicate_key_is_not_tried_again_postgres() {
     a_duplicate_key_is_not_tried_again(ConfigDialect::Postgres);
-}
-
-// @verifies FR-032-05
-#[test]
-fn a_duplicate_key_is_not_tried_again_mysql() {
-    a_duplicate_key_is_not_tried_again(ConfigDialect::Mysql);
 }
 
 fn a_request_takes_the_connections_it_uses_and_gives_them_back(kind: ConfigDialect) {
@@ -1382,12 +1197,6 @@ fn a_request_takes_the_connections_it_uses_and_gives_them_back_postgres() {
     a_request_takes_the_connections_it_uses_and_gives_them_back(ConfigDialect::Postgres);
 }
 
-// @verifies FR-005-03, FR-005-05
-#[test]
-fn a_request_takes_the_connections_it_uses_and_gives_them_back_mysql() {
-    a_request_takes_the_connections_it_uses_and_gives_them_back(ConfigDialect::Mysql);
-}
-
 fn the_reads_go_on_while_columns_are_added_and_dropped(kind: ConfigDialect) {
     let db = Database::open(kind);
     let one = DBConfig {
@@ -1435,12 +1244,6 @@ fn the_reads_go_on_while_columns_are_added_and_dropped_sqlite() {
 #[test]
 fn the_reads_go_on_while_columns_are_added_and_dropped_postgres() {
     the_reads_go_on_while_columns_are_added_and_dropped(ConfigDialect::Postgres);
-}
-
-// @verifies SQL-4, PERF-1-1
-#[test]
-fn the_reads_go_on_while_columns_are_added_and_dropped_mysql() {
-    the_reads_go_on_while_columns_are_added_and_dropped(ConfigDialect::Mysql);
 }
 
 // @verifies SQL-4, PERF-1-1
@@ -1504,10 +1307,7 @@ fn a_value_stays_in_its_column_when_the_columns_move(kind: ConfigDialect) {
             read,
         )
     };
-    let mut changes = vec!["DROP COLUMN a", "ADD COLUMN b VARCHAR(9) DEFAULT 'B'"];
-    if kind == ConfigDialect::Mysql {
-        changes.push("ADD COLUMN f VARCHAR(9) DEFAULT 'F' FIRST");
-    }
+    let changes = vec!["DROP COLUMN a", "ADD COLUMN b VARCHAR(9) DEFAULT 'B'"];
     Middleware::run(|| {
         assert_eq!(ok(labels()), [Some("LABEL".to_string())]);
         for change in changes {
@@ -1529,12 +1329,6 @@ fn a_value_stays_in_its_column_when_the_columns_move_sqlite() {
 #[test]
 fn a_value_stays_in_its_column_when_the_columns_move_postgres() {
     a_value_stays_in_its_column_when_the_columns_move(ConfigDialect::Postgres);
-}
-
-// @verifies SQL-4, GEN-14-04
-#[test]
-fn a_value_stays_in_its_column_when_the_columns_move_mysql() {
-    a_value_stays_in_its_column_when_the_columns_move(ConfigDialect::Mysql);
 }
 
 // @verifies TX-8, SQL-4
@@ -1588,16 +1382,10 @@ fn raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when
 
 fn a_select_with_into_reaches_the_writer(kind: ConfigDialect) {
     let _db = open_with_writer(kind);
-    let (into, kept) = match kind {
-        ConfigDialect::Postgres => (
-            "SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1",
-            "SELECT n FROM own_into",
-        ),
-        _ => (
-            "SELECT name INTO @own_into FROM conf_users WHERE id = 1",
-            "SELECT @own_into AS n",
-        ),
-    };
+    let (into, kept) = (
+        "SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1",
+        "SELECT n FROM own_into",
+    );
     let rows = Middleware::run(|| {
         ok(DBModel::execute(into, &[]));
         ok(DBModel::query(kept, &[]))
@@ -1625,23 +1413,8 @@ fn raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when
 
 // @verifies FR-036-04
 #[test]
-fn raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when_it_may_write_mysql(
-) {
-    raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when_it_may_write(
-        ConfigDialect::Mysql,
-    );
-}
-
-// @verifies FR-036-04
-#[test]
 fn a_select_with_into_reaches_the_writer_postgres() {
     a_select_with_into_reaches_the_writer(ConfigDialect::Postgres);
-}
-
-// @verifies FR-036-04
-#[test]
-fn a_select_with_into_reaches_the_writer_mysql() {
-    a_select_with_into_reaches_the_writer(ConfigDialect::Mysql);
 }
 
 fn a_row_read_with_for_update_is_locked_until_the_transaction_ends(kind: ConfigDialect) {
@@ -1715,12 +1488,6 @@ fn a_row_read_with_for_update_is_locked_until_the_transaction_ends_postgres() {
     a_row_read_with_for_update_is_locked_until_the_transaction_ends(ConfigDialect::Postgres);
 }
 
-// @verifies FR-043-01, CRUD-9-01
-#[test]
-fn a_row_read_with_for_update_is_locked_until_the_transaction_ends_mysql() {
-    a_row_read_with_for_update_is_locked_until_the_transaction_ends(ConfigDialect::Mysql);
-}
-
 fn a_row_read_with_for_share_is_shared_with_another_read(kind: ConfigDialect) {
     let db = Database::open(kind);
     let writer = db.writer.clone();
@@ -1763,12 +1530,6 @@ fn a_row_read_with_for_share_is_shared_with_another_read_postgres() {
     a_row_read_with_for_share_is_shared_with_another_read(ConfigDialect::Postgres);
 }
 
-// @verifies FR-043-01, CRUD-9-02
-#[test]
-fn a_row_read_with_for_share_is_shared_with_another_read_mysql() {
-    a_row_read_with_for_share_is_shared_with_another_read(ConfigDialect::Mysql);
-}
-
 // @verifies SQL-1-2
 #[test]
 fn the_values_of_numbered_placeholders_go_by_their_numbers_postgres() {
@@ -1796,31 +1557,8 @@ fn the_values_of_numbered_placeholders_go_by_their_numbers_postgres() {
     }));
 }
 
-// @verifies SEC-2
-#[test]
-fn a_failure_has_the_statement_and_none_of_its_values_mysql() {
-    let _db = Database::open(ConfigDialect::Mysql);
-    let failure = Middleware::run(|| {
-        DBModel::query(
-            "SELECT nope_column FROM conf_tags WHERE label = ?",
-            &[Value::Str("a-secret-value".to_string())],
-        )
-    })
-    .unwrap_err();
-    let text = format!("{failure:?} {failure}");
-    assert!(text.contains("Unknown column 'nope_column'"), "{text}");
-    assert!(
-        text.contains("WHERE label = ?") && !text.contains("a-secret-value"),
-        "{text}"
-    );
-}
-
 fn a_function_that_saved_its_writes_itself_is_not_run_again(kind: ConfigDialect) {
-    let mut saves = vec!["COMMIT", "-- app\nCOMMIT /* go to end */"];
-    if kind == ConfigDialect::Mysql {
-        saves.push("CREATE TABLE own_t (id INT)");
-        saves.push("CREATE TABLE conf_tags (id INT)"); // it is there already
-    }
+    let saves = vec!["COMMIT", "-- app\nCOMMIT /* go to end */"];
     for statement in saves {
         let db = Database::open(kind);
         let runs = Mutex::new(0);
@@ -1864,12 +1602,6 @@ fn a_function_that_saved_its_writes_itself_is_not_run_again_sqlite() {
 #[test]
 fn a_function_that_saved_its_writes_itself_is_not_run_again_postgres() {
     a_function_that_saved_its_writes_itself_is_not_run_again(ConfigDialect::Postgres);
-}
-
-// @verifies TX-10-4, TX-1, TX-10
-#[test]
-fn a_function_that_saved_its_writes_itself_is_not_run_again_mysql() {
-    a_function_that_saved_its_writes_itself_is_not_run_again(ConfigDialect::Mysql);
 }
 
 // PostgreSQL undoes the whole transaction on the failure of a statement; the others undo the statement alone.
@@ -1934,16 +1666,7 @@ fn a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved_p
     );
 }
 
-// @verifies TX-10-4, TX-13, FR-007-01
-#[test]
-fn a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved_mysql() {
-    a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved(
-        ConfigDialect::Mysql,
-    );
-}
-
 // @verifies TX-10-4, TX-1, TX-13
-// MySQL has no statement that can be prepared and raises the failure of a deadlock.
 #[test]
 fn a_function_that_saved_a_part_and_handled_a_deadlock_after_it_is_not_run_again_postgres() {
     for last in [None, Some("COMMIT")] {
@@ -2001,12 +1724,6 @@ fn a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open_sqlite() {
 #[test]
 fn a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open_postgres() {
     a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open(ConfigDialect::Postgres);
-}
-
-// @verifies TX-1, FR-007-01
-#[test]
-fn a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open_mysql() {
-    a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open(ConfigDialect::Mysql);
 }
 
 fn after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_one(
@@ -2071,14 +1788,6 @@ fn after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_on
     );
 }
 
-// @verifies TX-10-4, TX-9-01, TX-10, FR-008-02
-#[test]
-fn after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_one_mysql() {
-    after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_one(
-        ConfigDialect::Mysql,
-    );
-}
-
 fn a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_its_rows(
     kind: ConfigDialect,
 ) {
@@ -2090,16 +1799,12 @@ fn a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_
             format!("ATTACH DATABASE '{}' AS scp_other", other.display())
         }
         ConfigDialect::Postgres => "CREATE SCHEMA scp_other".to_string(),
-        ConfigDialect::Mysql => "CREATE DATABASE scp_other".to_string(),
     };
-    let mut all = vec![
+    let all = vec![
         make.clone(),
         "CREATE TABLE scp_other.conf_badges (id INT PRIMARY KEY, member_id INT NOT NULL, label TEXT)".to_string(),
         "INSERT INTO scp_other.conf_badges (id, member_id, label) VALUES (1, 1, 'gold'), (2, 2, 'tin'), (3, 1, 'iron')".to_string(),
     ];
-    if kind == ConfigDialect::Mysql {
-        all.insert(0, "DROP DATABASE IF EXISTS scp_other".to_string());
-    }
     apart(&db.writer, all);
     apart(
         &db.reader,
@@ -2188,14 +1893,6 @@ fn a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_
     );
 }
 
-// @verifies FR-030-08, FR-037-02
-#[test]
-fn a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_its_rows_mysql() {
-    a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_its_rows(
-        ConfigDialect::Mysql,
-    );
-}
-
 // @verifies FR-004-01, FR-004-04, FR-001-02
 #[test]
 fn a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again_sqlite() {
@@ -2211,38 +1908,6 @@ fn a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads
     a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again(
         ConfigDialect::Postgres,
     );
-}
-
-// @verifies FR-004-01, FR-004-04, FR-001-02
-#[test]
-fn a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again_mysql() {
-    a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again(
-        ConfigDialect::Mysql,
-    );
-}
-
-// @verifies CRUD-4-1
-#[test]
-fn a_middleware_is_given_the_write_mysql_is_sent_without_returning() {
-    let _db = Database::open(ConfigDialect::Mysql);
-    let sent = Arc::new(Mutex::new(Vec::new()));
-    let log = sent.clone();
-    ok(Middleware::run(|| {
-        let hook = SqlHookFn(move |sql: &str, params: &[Value], next: &SqlNext| {
-            log.lock().unwrap().push(sql.to_string());
-            next(sql, params)
-        });
-        use_middleware(&create_middleware(Some(hook), None::<fn()>));
-        undone(|| mysql::removePostsByAuthorReturning(1).map(drop));
-        Ok::<(), BehaviorError>(())
-    }));
-    let sent = sent.lock().unwrap();
-    let writes: Vec<&String> = sent
-        .iter()
-        .filter(|sql| sql.starts_with("DELETE"))
-        .collect();
-    assert_eq!(writes.len(), 1, "{sent:?}");
-    assert!(!writes[0].contains("RETURNING"), "{writes:?}");
 }
 
 fn a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays(
@@ -2286,14 +1951,9 @@ fn a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transact
         DBModel::transaction(work, options).unwrap();
         assert_eq!(db.tags(), ["901"]);
 
-        // MySQL ends it before it creates a table
         run("BEGIN");
         run("CREATE TABLE conf_own (id INT)");
-        if kind == ConfigDialect::Mysql {
-            DBModel::transaction(|| Ok(()), TransactionOptions::default()).unwrap();
-        } else {
-            refused(None);
-        }
+        refused(None);
         run("COMMIT");
     });
 }
@@ -2312,14 +1972,6 @@ fn a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transact
 {
     a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays(
         ConfigDialect::Postgres,
-    );
-}
-
-// @verifies TX-10-3, TX-10-03
-#[test]
-fn a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays_mysql() {
-    a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays(
-        ConfigDialect::Mysql,
     );
 }
 
@@ -2353,10 +2005,4 @@ fn a_transaction_the_application_left_open_ends_with_its_request_sqlite() {
 #[test]
 fn a_transaction_the_application_left_open_ends_with_its_request_postgres() {
     a_transaction_the_application_left_open_ends_with_its_request(ConfigDialect::Postgres);
-}
-
-// @verifies TX-10-3
-#[test]
-fn a_transaction_the_application_left_open_ends_with_its_request_mysql() {
-    a_transaction_the_application_left_open_ends_with_its_request(ConfigDialect::Mysql);
 }

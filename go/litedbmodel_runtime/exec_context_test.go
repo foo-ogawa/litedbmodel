@@ -1,7 +1,7 @@
 // Unit tests for the ExecutionContext + central seamExecute/seamRun seam (Phase A / #77, go). No live DB —
 // an in-proc SQLite (:memory:) is the driver; these pin the seam funnel, empty-middleware
 // passthrough, middleware wrap+delegate, per-execution *sql.Tx ownership (commit / rollback /
-// decided-rollback), and the tx-scoped connectionFor resolution. The live PG/MySQL concurrent-tx
+// decided-rollback), and the tx-scoped connectionFor resolution. The live PG concurrent-tx
 // isolation + atomicity proof lives in tx_isolation_test.go.
 
 package litedbmodel_runtime

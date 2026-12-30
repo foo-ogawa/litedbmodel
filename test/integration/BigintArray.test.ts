@@ -2,23 +2,23 @@
  * `bigintArray()`: the elements of a `BIGINT[]` column are `bigint`s, exact past the safe integers of a `number`, on every
  * database and in `DBModel` and the generated code alike.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import mysql from 'mysql2/promise';
+
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel } from '../../src';
-import { configurePgDeboxTypeParsers, contextForConnection, leafHandlers, leafHandlersAsync, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool, PooledAsyncContext, transaction } from '../../src/scp';
+import { configurePgDeboxTypeParsers, contextForConnection, leafHandlers, leafHandlersAsync, pgConnectionPool, PooledAsyncContext, transaction } from '../../src/scp';
 import { connectionForDriver } from '../../src/scp/exec-context';
 import { boundAndDirect, CONFIG, DIALECTS, type Dialect } from '../helpers/bound';
 import { generatedModule, type Methods } from '../helpers/generated-module';
 import { BigintArrays, BigintMethods } from '../scp/bigint-array-repo';
 
-const TYPE: Record<Dialect, string> = { sqlite: 'TEXT', postgres: 'BIGINT[]', mysql: 'JSON' };
+const TYPE: Record<Dialect, string> = { sqlite: 'TEXT', postgres: 'BIGINT[]' };
 const ENDS = [-9223372036854775808n, -9007199254740993n, -1n, 0n, 9007199254740993n, 9223372036854775807n, null];
 const SMALL = [1n, 2n];
 
@@ -33,8 +33,8 @@ async function seamOf(dialect: Dialect, file: string): Promise<{ methods: Method
   const { host, port, database, user, password } = CONFIG[dialect];
   const at = { host, port, database, user, password };
   if (dialect === 'postgres') configurePgDeboxTypeParsers(pg.types as never);
-  const pool = dialect === 'postgres' ? new pg.Pool(at) : mysql.createPool({ ...at, allowPublicKeyRetrieval: true, ...mysqlDeboxPoolOptions } as never);
-  const ctx = new PooledAsyncContext(dialect === 'postgres' ? pgConnectionPool(pool as never) : mysqlConnectionPool(pool as never));
+  const pool = new pg.Pool(at);
+  const ctx = new PooledAsyncContext(pgConnectionPool(pool as never));
   const methods = module.bindAsync(leafHandlersAsync({ execAsync: ctx, dialect })) as Methods;
   return { methods, inTransaction: (write) => transaction(ctx, write as () => Promise<unknown>, {}, dialect), close: () => pool.end() };
 }
@@ -86,7 +86,7 @@ describe.each(DIALECTS)('bigintArray() on %s', (dialect) => {
 // @verifies GEN-8-1, COL-8-01
 describe.each(DIALECTS)('bigintArray() called by the application, on %s', (dialect) => {
   const row = (id: bigint, ids: (bigint | null)[] = ENDS) => ({ id, ids });
-  const past = { sqlite: `'[9223372036854775807,-9223372036854775808,null]'`, postgres: `'{9223372036854775807,-9223372036854775808,NULL}'`, mysql: `'[9223372036854775807,-9223372036854775808,null]'` }[dialect];
+  const past = { sqlite: `'[9223372036854775807,-9223372036854775808,null]'`, postgres: `'{9223372036854775807,-9223372036854775808,NULL}'` }[dialect];
   boundAndDirect({
     source: 'test/scp/bigint-array-repo.ts',
     behavior: 'BigintMethods',
@@ -106,7 +106,7 @@ describe.each(DIALECTS)('bigintArray() called by the application, on %s', (diale
 // A read outside a transaction takes a connection of the pool, where the rows are made as the generated code reads them.
 // @verifies GEN-8-1, COL-8-01
 describe.each(DIALECTS)('bigintArray() read outside a transaction, on %s', (dialect) => {
-  const past = { sqlite: `'[9223372036854775807,-9223372036854775808,null]'`, postgres: `'{9223372036854775807,-9223372036854775808,NULL}'`, mysql: `'[9223372036854775807,-9223372036854775808,null]'` }[dialect];
+  const past = { sqlite: `'[9223372036854775807,-9223372036854775808,null]'`, postgres: `'{9223372036854775807,-9223372036854775808,NULL}'` }[dialect];
   boundAndDirect({
     source: 'test/scp/bigint-array-repo.ts',
     behavior: 'BigintMethods',

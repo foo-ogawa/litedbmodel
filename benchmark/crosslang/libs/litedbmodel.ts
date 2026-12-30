@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { note, sent, MYSQL, PG, POOL, type Dialect, type Library } from './library.js';
+import { note, sent, PG, POOL, type Dialect, type Library } from './library.js';
 
 /**
  * litedbmodel: the methods of `behaviors.ts`, compiled beside a build of the library in `root`. `generated`: the code
@@ -12,7 +12,7 @@ export async function open(root: string, d: Dialect, generated: boolean): Promis
   if (generated) await import(`${root}/benchmark/crosslang-build/ts-cell/bench_${d}.js`);
   const off = (): void => {};
   const logger = { debug: (m: string) => (d === 'sqlite' && m.startsWith('SQL: ') ? note(m.slice(5)) : undefined), info: off, warn: off, error: off };
-  const config = d === 'sqlite' ? { database: ':memory:', driver: d } : d === 'postgres' ? { driver: d, ...PG, max: POOL } : { driver: d, ...MYSQL, mysql2: { allowPublicKeyRetrieval: true }, max: POOL };
+  const config = d === 'sqlite' ? { database: ':memory:', driver: d } : { driver: d, ...PG, max: POOL };
   DBModel.setConfig(config, sent === undefined ? {} : { logger });
   const plain = async (v: any): Promise<unknown> => {
     if (Array.isArray(v)) return Promise.all(v.map(plain));

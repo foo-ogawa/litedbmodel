@@ -2,7 +2,7 @@
  * A list given in place of one value of a key or of a write fails before a statement is sent, and names the column, with a
  * middleware and without one; an array column and a JSON column are written and read as they were given.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';
@@ -50,7 +50,7 @@ describe.each(DIALECTS)('a list in place of one value of a key or a write on %s'
     await DBModel.execute('DROP TABLE IF EXISTS list_pair_rows');
     await DBModel.execute('DROP TABLE IF EXISTS list_kept_rows');
     await DBModel.execute('CREATE TABLE list_pair_rows (a INT, b INT, name VARCHAR(20), n INT, PRIMARY KEY (a, b))');
-    const [tags, doc] = { sqlite: ['TEXT', 'TEXT'], postgres: ['TEXT[]', 'JSONB'], mysql: ['JSON', 'JSON'] }[dialect];
+    const [tags, doc] = { sqlite: ['TEXT', 'TEXT'], postgres: ['TEXT[]', 'JSONB'] }[dialect];
     await DBModel.execute(`CREATE TABLE list_kept_rows (id INT PRIMARY KEY, tags ${tags}, doc ${doc})`);
   });
   beforeEach(async () => {

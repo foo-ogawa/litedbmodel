@@ -69,7 +69,7 @@ class TaggedModel extends DBModel {
 // @implements MODEL-1
 export const Tagged = TaggedModel as typeof TaggedModel & ColumnsOf<TaggedModel>;
 
-/** A `JSONB` column a string argument is written to: in Go, Python, PHP and Rust the string is the text of the document. */
+/** A `JSONB` column a string argument is written to: in Go and Rust the string is the text of the document. */
 // @implements GEN-12-4
 @model('tk_docs')
 class DocModel extends DBModel {

@@ -11,7 +11,6 @@ import (
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 	leaf "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/layers/gen/leaf"
 	"github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/layers/replay"
-	mysql "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchmysql"
 	full "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchpostgres"
 	"github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchpostgres/models"
 )
@@ -54,7 +53,7 @@ func Layer1() map[string]func(context.Context) (any, error) {
 // Layer2 are the operations over a driver that answers from memory: each call is one request, and a write one transaction.
 // @implements BENCH-2
 func Layer2() map[string]func(context.Context) (any, error) {
-	db, mysqlDB := replay.OpenDB(), replay.OpenMysql()
+	db := replay.OpenDB()
 	request := func(body func(context.Context) (any, error)) func(context.Context) (any, error) {
 		return func(ctx context.Context) (out any, err error) {
 			err = rt.Middleware.Run(ctx, func(ctx context.Context) (err error) {
@@ -73,7 +72,7 @@ func Layer2() map[string]func(context.Context) (any, error) {
 			return out, err
 		})
 	}
-	email, created, nested := replay.InputOf("findUnique").Email, replay.InputOf("create"), replay.InputOf("nestedCreate")
+	email, created := replay.InputOf("findUnique").Email, replay.InputOf("create")
 	var rows []full.NewUser
 	for _, r := range replay.InputOf("createMany").Rows {
 		rows = append(rows, full.NewUser{Email: r.Email, Name: r.Name})
@@ -99,15 +98,5 @@ func Layer2() map[string]func(context.Context) (any, error) {
 		}),
 		"create":     write(func(ctx context.Context) (*struct{}, error) { return full.Create(ctx, created.Email, created.Name) }),
 		"createMany": write(func(ctx context.Context) (*struct{}, error) { return full.CreateMany(ctx, rows) }),
-		"nestedCreate": func(ctx context.Context) (out any, err error) {
-			err = rt.Middleware.Run(ctx, func(ctx context.Context) error {
-				ctx = rt.BindLeafTransport(rt.ContextForDBCtx(ctx, mysqlDB), "mysql")
-				return rt.WithAmbientTransaction(ctx, func(ctx context.Context) (err error) {
-					out, err = mysql.NestedCreate(ctx, nested.Email, nested.Name, nested.Title)
-					return err
-				})
-			})
-			return out, err
-		},
 	}
 }

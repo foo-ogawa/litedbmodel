@@ -82,9 +82,7 @@ of the tx's own database, which resolves the pin — runs on it. A statement nam
 connection; a no-op shape change on the single-db path (routing nil). Reads/writes OUTSIDE a transaction still name their DB per statement
 ([statementIntent.DB]) — this answers the one question a statement intent cannot reach, because a
 transaction is opened by the boundary, not by a statement. Shares the primary db + middleware + Go
-context + pinned tx connection + routing + writer/read-only markers. Go analogue of python
-`with_connection_name`; the `connection` argument of rust `transaction_on` / the TS
-`withTransactionAsync` / php `routedTransaction` names the same thing.
+context + pinned tx connection + routing + writer/read-only markers.
 
 Inside a transaction it is the ctx of the transaction already open on that database, or, when there is none, one
 outside any, whose Transaction opens its own.

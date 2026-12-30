@@ -2,7 +2,7 @@
 //!
 //! Each integration test file is its own crate, so this is the one module the live suites can share
 //! — the SSoT for "this suite needs a real database", for how each of them REACHES the dockerized
-//! PG:5433 / MySQL:3307, for the SERVER-side witness of an open transaction, and for the seam
+//! PG:5433, for the SERVER-side witness of an open transaction, and for the seam
 //! observer that records the statements a boundary issues.
 
 // Every test crate compiles this whole module and uses the part its own suite needs, so an item is
@@ -49,12 +49,6 @@ pub fn env(k: &str, d: &str) -> String {
         .unwrap_or_else(|| d.to_string())
 }
 
-/// The rust port's OWN MySQL database on the shared docker MySQL, so the other four ports running
-/// the same stack never collide with it (`test/fixtures/livedb-grants.sql` creates the `scp_%`
-/// family and grants `testuser` all of it).
-// @implements CI-1
-pub const MYSQL_DB: &str = "scp_rust";
-
 // @implements CI-1
 pub fn pg_conn_string() -> String {
     format!(
@@ -67,42 +61,11 @@ pub fn pg_conn_string() -> String {
     )
 }
 
-// @implements CI-1
-pub fn mysql_url() -> String {
-    format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env("TEST_MYSQL_USER", "testuser"),
-        env("TEST_MYSQL_PASSWORD", "testpass"),
-        env("TEST_MYSQL_HOST", "127.0.0.1"),
-        env("TEST_MYSQL_PORT", "3307"),
-        MYSQL_DB,
-    )
-}
-
-/// The MySQL PROBE's own connection. `information_schema.innodb_trx` — the only server-side witness
-/// of an open transaction — requires the `PROCESS` privilege, which `testuser` does not have
-/// (`test/fixtures/livedb-grants.sql` grants it the `scp_%` databases only, and the runtime under
-/// test needs nothing more). So the probe alone connects as root, exactly as the compose healthcheck
-/// does (`docker-compose.test.yml:64,73`).
-// @implements CI-1
-pub fn mysql_probe_url() -> String {
-    format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env("TEST_MYSQL_ROOT_USER", "root"),
-        env("TEST_MYSQL_ROOT_PASSWORD", "rootpass"),
-        env("TEST_MYSQL_HOST", "127.0.0.1"),
-        env("TEST_MYSQL_PORT", "3307"),
-        MYSQL_DB,
-    )
-}
-
 /// How many connections hold an OPEN transaction, asked of the SERVER — the one witness a pool
 /// cannot talk its caller out of. One per dialect, for [`open_tx_count`].
 // @implements TX-10
 pub const PG_OPEN_TX: &str =
     "SELECT count(*) AS c FROM pg_stat_activity WHERE state='idle in transaction'";
-// @implements TX-10
-pub const MYSQL_OPEN_TX: &str = "SELECT COUNT(*) AS c FROM information_schema.innodb_trx";
 
 /// The first cell of the first row, as an i64 — a `COUNT(*)` probe's whole result.
 // @implements TX-10
@@ -124,9 +87,7 @@ pub fn first_i64(rows: &[WireValue]) -> i64 {
 /// transaction still open holds it for as long as it sits there, so no amount of waiting turns that
 /// red green.
 ///
-/// Each reading is taken 150ms after the previous one. MySQL's `information_schema.innodb_trx` is a
-/// snapshot the server refreshes only when it is read more than 100ms after its last refresh, so a
-/// reading taken sooner can predate the transaction it is asked about and report 0.
+/// Each reading is taken 150ms after the previous one.
 // @implements TX-10
 pub fn open_tx_count(probe: &ExecutionContext, sql: &str) -> i64 {
     let mut last = -1;

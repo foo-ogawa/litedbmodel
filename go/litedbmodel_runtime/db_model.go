@@ -15,12 +15,12 @@ import (
 )
 
 // DBConfig is the database configuration of [DBModel.SetConfig] and [DBModel.CreateDBBase]. The fields
-// are those of the TypeScript DBConfig (Mysql is its mysql2), plus MinPool and SearchPath. Timeout and
-// QueryTimeout are in seconds. A field whose absence would change the result (Mysql settings on another
+// are those of the TypeScript DBConfig, plus MinPool and SearchPath. Timeout and
+// QueryTimeout are in seconds. A field whose absence would change the result (Postgres settings on another
 // driver) makes SetConfig fail; a field the driver has no use for (a SearchPath on SQLite, ...) is ignored. Text goes in UTF-8.
 // @implements CONF-1
 type DBConfig struct {
-	// Driver is "postgres" (the default), "mysql" or "sqlite".
+	// Driver is "postgres" (the default) or "sqlite".
 	Driver string
 	// Host, Port, User and Password locate a server database; Database is its name, or the file of SQLite.
 	Host     string
@@ -47,9 +47,6 @@ type DBConfig struct {
 	MinPool *int
 	// SearchPath is the PostgreSQL search_path (ignored by the other drivers).
 	SearchPath string
-	// Mysql holds the TLS and public key settings of a MySQL connection. On another driver it makes SetConfig
-	// fail: a TLS setting must not be dropped without notice.
-	Mysql *MysqlOptions
 	// Postgres holds the TLS settings of a PostgreSQL connection. On another driver, Postgres.SSL makes SetConfig
 	// fail.
 	Postgres *PostgresOptions
@@ -80,9 +77,9 @@ func toConnectionConfig(c DBConfig) ConnectionConfig {
 		v := *p * 1000
 		return &v
 	}
-	// A max of 0 is 10 connections for PostgreSQL, and no limit for MySQL.
+	// A max of 0 is 10 connections for PostgreSQL.
 	maxPool := c.Max
-	if maxPool != nil && *maxPool == 0 && c.Driver != "mysql" {
+	if maxPool != nil && *maxPool == 0 {
 		maxPool = nil
 	}
 	charset := ""
@@ -94,7 +91,7 @@ func toConnectionConfig(c DBConfig) ConnectionConfig {
 		QueryTimeout: secondsToMillis(c.QueryTimeout), KeepAlive: c.KeepAlive,
 		KeepAliveInitialDelayMillis: c.KeepAliveInitialDelayMillis, MinPool: c.MinPool, MaxPool: maxPool,
 		ConnectTimeoutMillis: secondsToMillis(c.Timeout), IdleTimeoutMillis: c.IdleTimeoutMillis,
-		SearchPath: c.SearchPath, Charset: charset, Mysql: c.Mysql, Postgres: c.Postgres,
+		SearchPath: c.SearchPath, Charset: charset, Postgres: c.Postgres,
 	}
 }
 
@@ -229,7 +226,7 @@ func buildDB(config DBConfig, options DBConfigOptions) (*dbEntry, error) {
 // SetConfig configures the default database for the whole process: it builds the pools and routing from
 // config and options alone — nothing of an earlier call stays (the writer, the pools);
 // the earlier pools are closed. Databases registered with [DBModel.CreateDBBase] are kept. The dialect
-// follows config.Driver ("postgres", "mysql" or "sqlite"; empty means "postgres").
+// follows config.Driver ("postgres" or "sqlite"; empty means "postgres").
 // @implements CONF-1, CONF-1-1
 func (dbModel) SetConfig(config DBConfig, options DBConfigOptions) error {
 	if err := replaceDB(defaultConnection, config, options); err != nil {
@@ -286,8 +283,6 @@ func poolFactoryFor(dialect string) (PoolFactory, error) {
 	switch dialect {
 	case "postgres":
 		return PgPoolFactory(), nil
-	case "mysql":
-		return MysqlPoolFactory(), nil
 	case "sqlite":
 		return sqlitePoolFactory, nil
 	}

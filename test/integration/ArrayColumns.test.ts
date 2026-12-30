@@ -2,18 +2,18 @@
  * The array families in generated code: a list is stored as `DBModel` stores it, and is read with the same elements on every
  * database. The values are those the other languages read too (`GEN-12`): an integer is a `bigint`, a time the text of the column.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import mysql from 'mysql2/promise';
+
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel } from '../../src';
 import { getColumnMeta } from '../../src/decorators';
-import { configurePgDeboxTypeParsers, contextForConnection, leafHandlers, leafHandlersAsync, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool, PooledAsyncContext, transaction } from '../../src/scp';
+import { configurePgDeboxTypeParsers, contextForConnection, leafHandlers, leafHandlersAsync, pgConnectionPool, PooledAsyncContext, transaction } from '../../src/scp';
 import { connectionForDriver } from '../../src/scp/exec-context';
 import { boundAndDirect, CONFIG, DIALECTS, type Dialect } from '../helpers/bound';
 import { generatedModule, type GeneratedModule, type Methods } from '../helpers/generated-module';
@@ -22,7 +22,7 @@ import { ArrayColumns, ArrayMethods } from '../scp/array-columns-repo';
 const TYPES: Record<Dialect, readonly string[]> = {
   sqlite: ['TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT'],
   postgres: ['TEXT[]', 'INT[]', 'NUMERIC[]', 'BOOLEAN[]', 'TIMESTAMP[]'],
-  mysql: ['JSON', 'JSON', 'JSON', 'JSON', 'JSON'],
+
 };
 const LISTS = {
   texts: ['', '水', 'a"b\\,{}'], ints: [-2147483648, 2147483647], numbers: [-0.25, null, 0.1, 3], flags: [false, null, true],
@@ -49,8 +49,8 @@ function seamOf(dialect: Dialect, file: string): Seam {
   const { host, port, database, user, password } = CONFIG[dialect];
   const at = { host, port, database, user, password };
   if (dialect === 'postgres') configurePgDeboxTypeParsers(pg.types as never);
-  const pool = dialect === 'postgres' ? new pg.Pool(at) : mysql.createPool({ ...at, allowPublicKeyRetrieval: true, ...mysqlDeboxPoolOptions } as never);
-  const ctx = new PooledAsyncContext(dialect === 'postgres' ? pgConnectionPool(pool as never) : mysqlConnectionPool(pool as never));
+  const pool = new pg.Pool(at);
+  const ctx = new PooledAsyncContext(pgConnectionPool(pool as never));
   const leaves = leafHandlersAsync({ execAsync: ctx, dialect });
   const rows = async (sql: string): Promise<unknown[]> => { const r = await (pool as pg.Pool).query(sql); return dialect === 'postgres' ? r.rows : (r as unknown as [unknown[]])[0]; };
   return { bind: (m) => m.bindJsonAsync(leaves), inTransaction: (write) => transaction(ctx, write as () => Promise<unknown>, {}, dialect), rows, close: () => pool.end() };
@@ -88,7 +88,7 @@ describe.each(DIALECTS)('%s', (dialect) => {
         await changeMany({ rows: [{ id: 5, ...LISTS }, { id: 6, ...LISTS }] });
         await writeOwn({ id: 11, otherId: 12 });
       });
-      const text = (name: string): string => ({ sqlite: name, postgres: `${name}::text`, mysql: `CAST(${name} AS CHAR)` })[dialect];
+      const text = (name: string): string => ({ sqlite: name, postgres: `${name}::text` })[dialect];
       const stored = async (id: number): Promise<unknown> => (await seam.rows(`SELECT ${names.map((name) => `${text(name)} AS ${name}`).join(', ')} FROM array_columns WHERE id = ${id}`))[0];
       const ofDBModel = await stored(0);
       for (const id of written) expect(await stored(id), `the row ${id}`).toEqual(ofDBModel);
@@ -143,7 +143,7 @@ it('a batch write on PostgreSQL is the statement DBModel sends', async () => {
 /** The list column of each dialect, with a list of the ends of the safe integers and two of an element past them. */
 const RANGE: Record<Dialect, readonly [string, string, string, string]> = {
   postgres: ['BIGINT[]', `'{-9007199254740991,9007199254740991}'`, `'{9007199254740993}'`, `'{9223372036854775807}'`],
-  mysql: ['JSON', `'[-9007199254740991,9007199254740991]'`, `'[9007199254740993]'`, `'[1000000000000000000000]'`],
+
   sqlite: ['TEXT', `'[-9007199254740991,9007199254740991]'`, `'[9007199254740993]'`, `'[1000000000000000000000]'`],
 };
 

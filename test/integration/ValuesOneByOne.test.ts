@@ -3,42 +3,24 @@
  * tuples that mix texts and numbers, lists beside a null or another condition, ranges between a text and a number, columns whose type the declaration does not say or
  * that holds another one, and the keys of a relation.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, hasMany, Middleware, model } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 type Family = 'bigint' | 'datetime' | 'decimal' | 'float' | 'text';
 /** What a call takes: values of the column, or of it and of `n`, which is 1 in every row, or the ends of a range. */
 type Way = 'between' | 'keys' | 'list' | 'other' | 'tuples';
 
-const NEAR = ['1.5', '1.50000000000000001', '7', '7.00000000000000001'];
-const TEXTS = ['1.5', '7', '07', '70', '10'];
-const LONG = ['7', '9007199254740992', '9007199254740993'];
-const CASES: [dialect: 'mysql' | 'postgres', type: string, family: Family, rows: string[], way: Way, values: unknown[], expected: string][] = [
-  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'keys', ['7', '1.5'], '1,3'],
-  ['mysql', 'BIGINT', 'bigint', LONG, 'keys', [7n, 9007199254740993n], '1,3'],
-  ['mysql', 'VARCHAR(40)', 'text', ['abc', '1.5', "it's", 'x'], 'tuples', ['abc', '1.5', "it's"], '1,2,3'],
-  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'tuples', ['1.5'], '1'],
-  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'tuples', ['1.5', 7n], '1,3'],
-  ['mysql', 'DECIMAL(40,20)', 'text', NEAR, 'other', ['1.5', '7'], '1,3'],
-  ['mysql', 'DATETIME', 'text', ['2026-01-02 03:04:05', '2026-01-02 12:04:05'], 'other', ['2026-01-02T12:04:05+09:00', '2020-01-01 00:00:00'], '1'],
-  ['mysql', 'DATETIME', 'datetime', ['2026-01-02 03:04:05', '2026-01-02 12:04:05'], 'keys', ['2026-01-02T12:04:05+09:00'], '1'],
-  ['mysql', 'TIMESTAMP', 'datetime', ['2026-01-02 03:04:05', '2026-01-02 12:04:05', '2026-01-03 00:00:00'], 'keys', ['2026-01-02T12:04:05+09:00', '2026-01-03 00:00:00'], '1,3'],
-  ['mysql', 'BIGINT UNSIGNED', 'bigint', ['7', '18446744073709551614', '18446744073709551615'], 'list', [18446744073709551614n, null], '2'],
-  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['7', 7n], '2,3'],
-  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', [1n, '7'], '1,2,3'],
-  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['0', 7n], '1,2,3'],
-  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'between', ['1.5', 7n], '1,2,3'],
-  ['mysql', 'BIGINT', 'bigint', LONG, 'between', [7n, 9007199254740992n], '1,2'],
-  ['mysql', 'BIGINT', 'bigint', LONG, 'between', [9007199254740993n, 10n ** 30n], '3'],
+const CASES: [dialect: 'postgres', type: string, family: Family, rows: string[], way: Way, values: unknown[], expected: string][] = [
+
   ['postgres', 'REAL', 'float', ['1.5', '0.1', '2'], 'tuples', [1.5, 0.1], '1,2'],
 ];
 
 // @verifies SQL-2, COND-13, COND-14, CRUD-5, CRUD-6
-describe.skipIf(skipIntegrationTests).each([['mysql', mysqlConfig], ['postgres', pgConfig]] as const)('values of one statement on %s', (dialect, config) => {
+describe.skipIf(skipIntegrationTests).each([ ['postgres', pgConfig]] as const)('values of one statement on %s', (dialect, config) => {
   const Base = DBModel.createDBBase(config);
   const own = CASES.filter(([of]) => of === dialect);
   const table = (i: number): string => `one_by_one_${dialect}_${i}`;
@@ -92,10 +74,7 @@ describe.skipIf(skipIntegrationTests).each([['mysql', mysqlConfig], ['postgres',
     });
   });
 
-  // A DECIMAL of MySQL writes a number in one way and a column of texts in several, a NUMERIC of PostgreSQL with the zeros it was given.
-  const KEYS: [parent: string, child: string, parents: string[], expected: string[]][] = dialect === 'mysql'
-    ? [['VARCHAR(40)', 'VARCHAR(40)', ['1.5', '1.50', '1.500', '7'], ['1', '2', '', '3']], ['VARCHAR(40)', 'VARCHAR(40)', ['1.50'], ['2']], ['DECIMAL(10,2)', 'DECIMAL(10,4)', ['1.5', '7'], ['1,2', '3']], ['DECIMAL(10,2)', 'DECIMAL(10,2)', ['1.5'], ['1,2']]]
-    : [['NUMERIC', 'NUMERIC', ['1.5', '1.50', '7.0'], ['1,2', '1,2', '3']], ['NUMERIC(10,2)', 'NUMERIC(10,4)', ['1.5'], ['1,2']]];
+  const KEYS: [parent: string, child: string, parents: string[], expected: string[]][] = [['NUMERIC', 'NUMERIC', ['1.5', '1.50', '7.0'], ['1,2', '1,2', '3']], ['NUMERIC(10,2)', 'NUMERIC(10,4)', ['1.5'], ['1,2']]];
   it.each(KEYS)('a relation of keys declared decimal, %s to %s, of %j', async (parent, child, parents, expected) => {
     const [of, to] = [`one_by_one_${dialect}_parent`, `one_by_one_${dialect}_child`];
     @model(to)

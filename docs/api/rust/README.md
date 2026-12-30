@@ -28,7 +28,6 @@ distinct from [`crate::tx_options::Dialect`] so it carries the config-file defau
 | Member | Value | Description | Defined in |
 | ------ | ------ | ------ | ------ |
 | <a id="postgres"></a> `Postgres` |  |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
-| <a id="mysql"></a> `Mysql` |  |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
 | <a id="sqlite"></a> `Sqlite` |  |  | [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs) |
 
 ***
@@ -218,7 +217,6 @@ Parse the dialect name the bundle carries (fail-closed on an unknown value).
 | Member | Value | Description | Defined in |
 | ------ | ------ | ------ | ------ |
 | <a id="postgres"></a> `Postgres` |  |  | [src/tx_options.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/tx_options.rs) |
-| <a id="mysql"></a> `Mysql` |  |  | [src/tx_options.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/tx_options.rs) |
 | <a id="sqlite"></a> `Sqlite` |  |  | [src/tx_options.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/tx_options.rs) |
 
 ***
@@ -277,8 +275,6 @@ Why [`blocking`] did not return the closure's value.
 - [ConnectionConfig](classes/ConnectionConfig.md)
 - [PostgresOptions](classes/PostgresOptions.md)
 - [PostgresSsl](classes/PostgresSsl.md)
-- [MysqlOptions](classes/MysqlOptions.md)
-- [MysqlSsl](classes/MysqlSsl.md)
 - [ResolvedConnectionConfig](classes/ResolvedConnectionConfig.md)
 - [RoutingConfig](classes/RoutingConfig.md)
 - [BuiltPool](classes/BuiltPool.md)
@@ -296,7 +292,6 @@ Why [`blocking`] did not return the closure's value.
 - [ExecutionContext](classes/ExecutionContext.md)
 - [AcquiredConnection](classes/AcquiredConnection.md)
 - [PostgresDriver](classes/PostgresDriver.md)
-- [MysqlDriver](classes/MysqlDriver.md)
 - [SqlHookFn](classes/SqlHookFn.md)
 - [Dyn](classes/Dyn.md)
 - [MethodCall](classes/MethodCall.md)
@@ -338,7 +333,7 @@ Defined in: [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel
 A driver's pool FACTORY (Phase C / #88 — the rust analogue of the TS `PoolFactory`): BUILD a pool
 from a [`ResolvedConnectionConfig`] + a [`PoolRole`], returning the constructed [`Driver`]. This is
 where the CONSTRUCTION knobs — pool sizing (`min_pool`/`max_pool`) + `keep_alive` — reach the real
-driver (`PostgresDriver::connect_with_config` / `MysqlDriver::connect_with_config`), because those
+driver (`PostgresDriver::connect_with_config`), because those
 are pool-CONSTRUCTION options a pre-built pool can no longer accept. [`build_routing_config`] OWNS
 the call to this factory with the RESOLVED config, so the configured sizing is the SOLE source of
 the pool's cap — there is no second raw pool-construction path. `role` lets a factory build a
@@ -346,7 +341,7 @@ distinct replica pool for the reader vs. the writer (e.g. a different host) whil
 config; a factory that returns the SAME driver for both roles collapses to single-pool.
 
 The module stays driver-AGNOSTIC: the factory is supplied by the caller (this module constructs no
-live driver — `pg_pool_factory` / `mysql_pool_factory` live behind the `livedb` feature). `Fn` (not
+live driver — `pg_pool_factory` lives behind the `livedb` feature). `Fn` (not
 `FnMut`) + `Send + Sync` so a builder can call it once per role.
 
 ***
@@ -446,7 +441,6 @@ Version mirrored from package.json by scripts/sync-versions.mjs (SSoT).
 
 - [build\_routing\_config](functions/build_routing_config.md)
 - [pg\_pool\_factory](functions/pg_pool_factory.md)
-- [mysql\_pool\_factory](functions/mysql_pool_factory.md)
 - [close\_all\_pools](functions/close_all_pools.md)
 - [for\_driver](functions/for_driver.md)
 - [for\_routing](functions/for_routing.md)

@@ -32,24 +32,10 @@ describe('the places of the values a write gives', () => {
   });
 
   it('SQLite: a field of the records in a batch', async () => {
-    expect((await calls('sqlite', 'python')).filter((c) => c.includes('Many'))).toEqual([
+    expect((await calls('sqlite', 'go')).filter((c) => c.includes('Many'))).toEqual([
       `Doc.createMany:${DOC};tenant_id=@,title!@`,
       `Doc.updateMany:${DOC};id!@,tenant_id=@,title=@`,
       `Member.createMany:${MEMBER};tenant_id=@,user_id=@,role=@`,
-    ]);
-  });
-
-  it('MySQL: the values the keys of the written rows are known by are read only', async () => {
-    expect(await calls('mysql', 'rust')).toEqual([
-      `Doc.create:${DOC};slug!0,tenant_id!1,title=2`, // `upsert`: its keys are read by the columns of the conflict
-      `Doc.create:${DOC};slug=0,tenant_id=1,title=2`,
-      `Doc.create:${DOC};tenant_id=0,title=1`,
-      `Doc.createMany:${DOC};tenant_id=@,title!@`,
-      `Doc.find:${DOC}`,
-      `Doc.update:${DOC};title=0`,
-      `Doc.updateMany:${DOC};id!@,tenant_id=@,title=@`,
-      `Member.create:${MEMBER};role=0,tenant_id!1,user_id!2`,
-      `Member.createMany:${MEMBER};tenant_id!@,user_id!@,role=@`,
     ]);
   });
 

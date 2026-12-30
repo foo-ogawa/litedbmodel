@@ -5,7 +5,7 @@ import { rowFiles } from '../../src/scp/emit/row-types';
 
 type Spec = Parameters<typeof rowFiles>[1];
 type Language = Parameters<typeof rowFiles>[0];
-const EMITTER = { go: 'go-typed-native', rust: 'rust-typed-native', python: 'python-native', php: 'php-native' } as const;
+const EMITTER = { go: 'go-typed-native', rust: 'rust-typed-native' } as const;
 const write = (language: Language, ...rows: { readonly name: string; readonly columns: readonly string[]; readonly document?: string }[]): ReturnType<typeof rowFiles> =>
   rowFiles(language, {
     behavior: 'Repo', name: 'repo', dir: 'gen', within: 'repo',
@@ -21,8 +21,6 @@ const write = (language: Language, ...rows: { readonly name: string; readonly co
 it.each([
   ['go', { name: 'User', columns: ['user_id', 'userId', 'UserId'] }, undefined],
   ['rust', { name: 'User', columns: ['self', 'self_'] }, "'self' and 'self_' of the row User are both 'self_' in the generated code: rename one"],
-  ['python', { name: 'User', columns: ['class', 'class_', 'class__'] }, undefined],
-  ['php', { name: 'User', columns: ['this', 'this_'] }, undefined],
 ] as const)('%s: the columns of a row', (language, row, failure) => {
   if (failure === undefined) expect(() => write(language, row)).not.toThrow();
   else expect(() => write(language, row)).toThrow(failure);
@@ -31,7 +29,6 @@ it.each([
 // @verifies GEN-7
 it.each([
   ['rust', 'Option', 'p_Option'],
-  ['php', 'List', 'BC_List'],
 ] as const)('%s: the models %s and %s', (language, one, other) => {
   expect(() => write(language, { name: one, columns: ['id'] }, { name: other, columns: ['id'] })).toThrow(`'${one}' and '${other}' of the rows of Repo are both '${other}' in the generated code: rename one`);
 });
@@ -41,8 +38,6 @@ it.each([
 it.each([
   ['rust', 'RowGroup', 'RowGroup as _RowGroup'],
   ['rust', 'PartialEq', '::std::cmp::PartialEq'],
-  ['python', 'RowGroup', 'RowGroup as _RowGroup'],
-  ['php', 'RowGroup', 'RowGroup as _RowGroup'],
 ] as const)('%s: a JSON column of the type %s', (language, name, part) => {
   const { files } = write(language, { name: 'User', columns: ['id'], document: name });
   expect([...files.values()].join('\n')).toContain(part);

@@ -2,7 +2,7 @@
  * A column declared JSON: the generated code gives what `find` gives, with a middleware and without one. A JSON string
  * stays the string it is, whatever is written in it.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';
@@ -20,10 +20,7 @@ const CASES: Record<Dialect, readonly (readonly [type: string, values: readonly 
     ['JSON', [`'${JSON.stringify(TEXT)}'`, `'${TEXT}'`], [TEXT, { a: 1 }]],
     ['TEXT', [`'${TEXT}'`, "'abc'"], [TEXT, 'abc']],
   ],
-  mysql: [
-    ['JSON', [`JSON_QUOTE('${TEXT}')`, `'${TEXT}'`, `'"abc"'`, "'5'"], [TEXT, { a: 1 }, 'abc', 5]],
-    ['TEXT', [`'${TEXT}'`, "'abc'"], [TEXT, 'abc']],
-  ],
+
   sqlite: [['JSON', [`'${JSON.stringify(TEXT)}'`, `'${TEXT}'`, `'"abc"'`, "'5'", "'abc'"], [TEXT, { a: 1 }, 'abc', 5, null]]],
 };
 const AT = '2026-01-02 03:04:05';

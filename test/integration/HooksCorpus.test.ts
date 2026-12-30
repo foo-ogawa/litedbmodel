@@ -1,6 +1,6 @@
 /**
- * What the hooks of a middleware do, written once for the five languages (`conformance/vectors-livedb/hooks.json`): here on the
- * methods of `conformance/declarations.ts` as TypeScript runs them while a middleware is registered. SQLite, PostgreSQL, MySQL.
+ * What the hooks of a middleware do, written once for the three languages (`conformance/vectors-livedb/hooks.json`): here on the
+ * methods of `conformance/declarations.ts` as TypeScript runs them while a middleware is registered.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { closeAllPools, createMiddleware, DBModel, Middleware, sql, type Conds, 
 import { getColumnMeta } from '../../src/decorators';
 import { Conformance } from '../../conformance/declarations';
 import { SCHEMA } from '../../conformance/harness';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 interface Relations { readonly [name: string]: Relations }
 interface Hook {
@@ -47,7 +47,7 @@ const corpus: { vectors: { name: string; entry: string; input: Record<string, un
 
 const DATABASES: readonly (readonly [string, DBConfig])[] = [
   ['sqlite', { driver: 'sqlite', database: ':memory:' }],
-  ...(skipIntegrationTests ? [] : [['postgres', pgConfig], ['mysql', mysqlConfig]] as const),
+  ...(skipIntegrationTests ? [] : [['postgres', pgConfig]] as const),
 ];
 
 type Next = (...args: unknown[]) => Promise<unknown>;
@@ -143,8 +143,7 @@ describe.each(DATABASES)('the hooks of a middleware on %s', (dialect, config) =>
       for (const v of vectors) await call(v.entry, v.input);
       await DBModel.execute(statements.raw[0], [statements.raw[1]]);
     }));
-    // TypeScript writes its statements otherwise than the generated code (`SELECT *`): what each does, and to which table.
-    // On MySQL each value of a list or of a batch is a parameter here, and the generated code has one for all. On SQLite a row of a
+    // TypeScript writes its statements otherwise than the generated code (`SELECT *`): what each does, and to which table. On SQLite a row of a
     // batch is the list of its values here, and a record of them there.
     const apart = (params: readonly unknown[]): unknown[] => params.flatMap((p) => {
       if (dialect === 'postgres' || typeof p !== 'string' || !p.startsWith('[')) return [p];

@@ -26,9 +26,7 @@ use crate::errors::{LimitExceededError, SqlFailure};
 use crate::middleware::{
     method_hooks_registered, query_args, run_method, split_call, Dyn, MethodCall, MethodKind,
 };
-use crate::seam::{
-    self, ExecutionContext, KeyRead, ReadSpec, StatementIntent, TxDecision, WrittenKeys,
-};
+use crate::seam::{self, ExecutionContext, ReadSpec, StatementIntent, TxDecision};
 use crate::sql_render::{final_sql, FinalSql};
 use crate::tx_options::check_write_allowed;
 use crate::wire::BehaviorError;
@@ -380,8 +378,7 @@ pub(crate) fn statement<'s>(
 
 /// The statement rendered for the database it runs on (the database it names, or for an unnamed statement inside a
 /// transaction, the one the transaction is on), and its params as the driver binds them: PostgreSQL binds a list
-/// natively (`= ANY($1)`) and the MySQL / SQLite binders JSON-encode it, MySQL's numbers as
-/// [`mysql_value`](crate::value_codec::mysql_value) gives them.
+/// natively (`= ANY($1)`). SQLite binds the list as JSON.
 // @implements GEN-15, SQL-1, SQL-2
 pub(crate) fn prepared<'s>(
     ctx: &ExecutionContext<'_, '_>,
@@ -389,16 +386,9 @@ pub(crate) fn prepared<'s>(
     params: Vec<WireValue>,
     intent: &StatementIntent,
 ) -> Result<(FinalSql<'s>, Vec<Value>), SqlFailure> {
-    let mut values: Vec<Value> = params.into_iter().map(Value::from).collect();
+    let values: Vec<Value> = params.into_iter().map(Value::from).collect();
     let dialect = ctx.dialect(intent);
-    let rendered = final_sql(sql, dialect, &mut values);
-    if dialect == "mysql" {
-        for v in &mut values {
-            if let Value::Arr(items) = v {
-                (items.iter_mut()).for_each(|e| crate::value_codec::mysql_value(e, 1));
-            }
-        }
-    }
+    let rendered = final_sql(sql, dialect, &values);
     Ok((rendered, values))
 }
 
@@ -411,51 +401,6 @@ pub(crate) fn statement_intent(write: bool, db: Option<String>) -> StatementInte
         db,
         read: None,
     }
-}
-
-/// Does the `keys` record read before the write ([`WrittenKeys::before`])?
-// @implements CRUD-4-1
-fn reads_before(keys: &WireRow) -> bool {
-    keys.entries
-        .iter()
-        .any(|(name, v)| name == "before" && *v != WireValue::Null)
-}
-
-/// The `keys` record of a write on MySQL as the connection runs it (leaves.ts `keysOf`): each read built and bound
-/// as the write is. The read before the write has the write's WHERE, its last part (`last`).
-// @implements CRUD-4-1, CRUD-3
-fn written_keys(
-    ctx: &ExecutionContext<'_, '_>,
-    mut keys: WireRow,
-    last: Option<WireRow>,
-    intent: &StatementIntent,
-) -> Result<WrittenKeys, SqlFailure> {
-    let read = |v: WireValue, last: Option<WireRow>| -> Result<Option<KeyRead>, SqlFailure> {
-        let Some(mut r) = opt_row(v) else {
-            return Ok(None);
-        };
-        let (sql, tail) = (text(arg(&mut r, "sql")), text(arg(&mut r, "tail")));
-        let (sql, params) = statement(&sql, list(arg(&mut r, "params")), last.map(|p| vec![p]))
-            .expect("the write ran with this part");
-        let mut full = sql.into_owned();
-        full.push_str(&tail);
-        let (rendered, params) = prepared(ctx, &full, params, intent)?;
-        let changed = matches!(rendered, FinalSql::Rendered(_)).then(|| rendered.to_string());
-        drop(rendered);
-        Ok(Some(KeyRead {
-            sql: changed.unwrap_or(full),
-            params,
-        }))
-    };
-    Ok(WrittenKeys {
-        id_column: string(arg(&mut keys, "idColumn")),
-        before: read(arg(&mut keys, "before"), last)?,
-        after: read(arg(&mut keys, "after"), None)?,
-        anchor_sql: string(arg(&mut keys, "anchorSql")),
-        counted: boolean(arg(&mut keys, "counted")),
-        skips_duplicate: boolean(arg(&mut keys, "skipsDuplicate")),
-        duplicates: read(arg(&mut keys, "duplicates"), None)?,
-    })
 }
 
 /// Fails when a statement read more rows than its cap (`None`: it has none). The cap surfaces
@@ -488,15 +433,13 @@ fn shaped(
 }
 
 /// The rows leaves' shared body: build the statement, render it, and read its rows through the central
-/// [`seam::execute`] seam on the AMBIENT context. `keys` is the `keys` record of a write on MySQL
-/// ([`WrittenKeys`]).
+/// [`seam::execute`] seam on the ambient context.
 // @implements GEN-15, RW-1
 pub(crate) fn read_rows(
     sql: &str,
     params: Vec<WireValue>,
     opts: ExecOptions,
     write: bool,
-    keys: Option<WireRow>,
     site: MethodSite,
 ) -> Result<Vec<WireValue>, BehaviorError> {
     let db = opts.db.clone();
@@ -506,9 +449,9 @@ pub(crate) fn read_rows(
                 .map_err(sql_failure_to_behavior_error)?;
         }
         if method_hooks_registered() {
-            return method_rows(ctx, sql, params, opts, write, keys, site);
+            return method_rows(ctx, sql, params, opts, write, site);
         }
-        rows_of(ctx, sql, params, opts, write, keys, |s, p, i| {
+        rows_of(ctx, sql, params, opts, write, |s, p, i| {
             seam::execute(ctx, s, p, i)
         })
     })
@@ -523,30 +466,18 @@ pub(crate) fn rows_of(
     params: Vec<WireValue>,
     opts: ExecOptions,
     write: bool,
-    keys: Option<WireRow>,
     run: impl FnOnce(&str, &[Value], &StatementIntent) -> Result<Vec<WireValue>, SqlFailure>,
 ) -> Result<Vec<WireValue>, BehaviorError> {
-    let last = match (&keys, &opts.parts) {
-        (Some(k), Some(parts)) if reads_before(k) => parts.last().cloned(),
-        _ => None,
-    };
     let Some((sql, params)) = statement(sql, params, opts.parts) else {
         return Ok(Vec::new());
     };
     let mut intent = statement_intent(write, opts.db);
-    // The spec of the read: the plan of the keys of a MySQL write's rows, and the passthrough columns, whose bytes the
-    // driver reads as their base64 text. A statement with neither has none.
-    let returning = keys
-        .map(|k| written_keys(ctx, k, last, &intent))
-        .transpose()
-        .map_err(sql_failure_to_behavior_error)?;
     let binary = opts
         .cast
         .as_ref()
         .map_or_else(Vec::new, |c| c.passthroughs.clone());
-    let read = returning.is_some() || !binary.is_empty() || !opts.fields.is_empty();
+    let read = !binary.is_empty() || !opts.fields.is_empty();
     intent.read = read.then_some(ReadSpec {
-        returning,
         binary,
         each: None,
         numbers: opts.fields,
@@ -566,7 +497,6 @@ pub(crate) fn method_rows(
     params: Vec<WireValue>,
     mut opts: ExecOptions,
     write: bool,
-    keys: Option<WireRow>,
     site: MethodSite,
 ) -> Result<Vec<WireValue>, BehaviorError> {
     let (model, kind, ..) = split_call(site.call);
@@ -621,14 +551,10 @@ pub(crate) fn method_rows(
         rows,
         Some(|r| r),
         |call, params, parts| {
-            let (mut opts, mut keys) = (opts.clone(), keys.clone());
+            let mut opts = opts.clone();
             opts.parts = parts;
-            if let (Some(call), Some(keys)) = (call, keys.as_mut()) {
-                call.statement().borrow().set_keys(keys);
-            }
-            let (sql, params) =
-                conditioned(call, site, sql, params, &mut opts.parts, keys.as_mut())?;
-            rows_of(ctx, &sql, params, opts, write, keys, run)
+            let (sql, params) = conditioned(call, site, sql, params, &mut opts.parts)?;
+            rows_of(ctx, &sql, params, opts, write, run)
         },
     )
 }
@@ -652,7 +578,6 @@ pub fn execute_sql(
         params,
         opts.map(exec_options).unwrap_or_default(),
         false,
-        None,
         MethodSite {
             call,
             lead,
@@ -686,8 +611,7 @@ pub(crate) fn write_rows(
                 |call, params, parts| {
                     let mut opts = opts.clone();
                     opts.parts = parts;
-                    let (sql, params) =
-                        conditioned(call, site, sql, params, &mut opts.parts, None)?;
+                    let (sql, params) = conditioned(call, site, sql, params, &mut opts.parts)?;
                     changes_of(ctx, &sql, params, opts)
                 },
             );
@@ -739,14 +663,12 @@ fn changes_of(
     Ok(info.changes)
 }
 
-/// The `writeReturningSQL` leaf: run the write through the row seam and return the rows it wrote — those of its
-/// RETURNING (`keys` is `None`), or what `keys` says on MySQL, which has no RETURNING ([`WrittenKeys`]).
+/// Run the write and return the rows of its RETURNING clause.
 // @implements CRUD-4-1
 #[allow(clippy::too_many_arguments)]
 pub fn write_returning_sql(
     sql: &str,
     params: Vec<WireValue>,
-    keys: Option<WireRow>,
     call: &str,
     lead: &str,
     at: i64,
@@ -758,7 +680,6 @@ pub fn write_returning_sql(
         params,
         opts.map(exec_options).unwrap_or_default(),
         true,
-        keys,
         MethodSite {
             call,
             lead,
@@ -861,9 +782,7 @@ fn middleware_failure(message: String) -> SqlFailure {
 }
 
 /// The statement with the conditions of `call` at its WHERE, joined with AND: one item more in its last part
-/// when it has parts, else at `site`. Their params bind where their text goes. On MySQL, the read of the keys
-/// before the write (`keys`) ends where the write's WHERE does, so it takes them at its end; with parts, it
-/// reads the write's last part, the one they are in.
+/// when it has parts, else at `site`. Their params bind where their text goes.
 // @implements GEN-13
 fn conditioned(
     call: Option<&MethodCall>,
@@ -871,7 +790,6 @@ fn conditioned(
     sql: &str,
     mut params: Vec<WireValue>,
     parts: &mut Option<Vec<WireRow>>,
-    keys: Option<&mut WireRow>,
 ) -> Result<(String, Vec<WireValue>), BehaviorError> {
     let Some((call, (cond, cond_params))) = call.and_then(|c| Some((c, c.conditions()?))) else {
         return Ok((sql.to_string(), params));
@@ -916,28 +834,6 @@ fn conditioned(
                 params.splice(n..n, cond_params.iter().cloned());
                 format!("{}{}{cond}{}", &sql[..at], site.lead, &sql[at..])
             };
-            let before = keys
-                .and_then(|k| field_mut(k, "before"))
-                .and_then(|v| match v {
-                    WireValue::Row(r) => Some(r),
-                    _ => None,
-                });
-            if let Some(before) = before {
-                let (WireValue::Str(text), WireValue::List(read)) =
-                    (arg(before, "sql"), arg(before, "params"))
-                else {
-                    unreachable!("declared a string and a list")
-                };
-                let mut read = read.items;
-                let (at, n) = (text.len(), read.len());
-                let text = place(&text, &mut read, at, n);
-                before
-                    .entries
-                    .push(("sql".into(), WireValue::Str(text.into())));
-                before
-                    .entries
-                    .push(("params".into(), WireValue::List(WireList { items: read })));
-            }
             let (at, n) = (site.at as usize, site.params_at as usize);
             let sql = place(sql, &mut params, at, n);
             Ok((sql, params))
@@ -1096,7 +992,7 @@ pub fn fraction_key_of(text: &str) -> String {
     .concat()
 }
 
-/// The `numeral` leaf: `text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite would
+/// The `numeral` leaf: `text`, given for a DECIMAL column, as it is. One that writes no number fails: SQLite would
 /// take it for another value.
 // @implements COL-4, GEN-11
 pub fn numeral(text: &str) -> Result<String, BehaviorError> {
@@ -1209,9 +1105,7 @@ mod tests {
             .map(|mut w| boolean(arg(&mut w, "returning")));
         match returning {
             None => execute_sql(&sql, params, "", "", 0, 0, Some(record)).map(wlist),
-            Some(true) => {
-                write_returning_sql(&sql, params, None, "", "", 0, 0, Some(record)).map(wlist)
-            }
+            Some(true) => write_returning_sql(&sql, params, "", "", 0, 0, Some(record)).map(wlist),
             Some(false) => write_sql(&sql, params, "", "", 0, 0, Some(record))
                 .map(|n| wlist(vec![wrow(&[("changes", WireValue::int(n))])])),
         }
@@ -1344,7 +1238,7 @@ mod tests {
     // The RELATION runaway guard (#160), on the RAW child rows of a guarded relation child fetch: over
     // the cap ⇒ a LOUD failure carrying the byte-identical `LimitExceededError` message and the EXACT
     // batch count; within the cap ⇒ the rows, unchanged; NO guard port ⇒ never checked (the
-    // byte-unchanged uncapped path). The rust leg of "the same behaviour in all five languages" — the
+    // byte-unchanged uncapped path). The rust leg of "the same behaviour in all three languages" — the
     // twin of the go `TestExecuteSQL_RelationGuardOnRawChildRows` and the TS conformance guard vectors,
     // proven against a real in-memory sqlite rather than by inspection.
     // @verifies LIMIT-1, GEN-10, LIMIT-1-01, GEN-10-01, FR-031-01
@@ -1531,7 +1425,7 @@ mod tests {
     // A transaction is ONE connection on ONE database, so the two cannot both be honored.
     //
     // The whole matrix is asserted, the NORMAL cases included: an unnamed in-body statement, and one
-    // naming the tx's OWN database, must NOT become loud. The rust leg; twins in TS / go / python / php.
+    // naming the tx's OWN database, must NOT become loud. The rust leg; twins in TS / go .
     // A writer scope of one database leaves the reads of another database on that database's reader.
     // @verifies RW-3, MDB-1
     #[test]
@@ -1696,7 +1590,7 @@ mod tests {
         let sent: Sent = Arc::default();
         let routing = RoutingConfig {
             registry: ConnectionRegistry::from_default(ReaderWriterPools::single(Arc::new(Keeps(
-                "mysql",
+                "sqlite",
                 Sent::default(),
             ))))
             .add(
@@ -1733,7 +1627,7 @@ mod tests {
     }
 
     // #217 R2 — a NON-ROUTED ctx rejects a named statement IDENTICALLY inside a transaction and outside
-    // it. The guard used to sit BEFORE the pin on the TS/php planes and AFTER it here, so "a named
+    // it. The guard used to sit BEFORE the pin on the TS planes and AFTER it here, so "a named
     // statement in a non-routed tx" threw in two languages and ran silently in three.
     // @verifies GEN-6, GEN-6-1
     #[test]
@@ -1772,12 +1666,7 @@ mod tests {
     }
 
     // #217 (2nd remand) — the READ-ONLY / WRITER DERIVATION of a tx-scoped ctx must carry the
-    // transaction's connection NAME. Such a derivation keeps the PIN, so dropping the name leaves a ctx
-    // that still resolves the transaction's connection while claiming to be on another database: a
-    // statement naming the tx's OWN database gets a FALSE LOUD, and one naming the other database RUNS on
-    // the pinned connection. php was the language that dropped it; rust carries it in `with_read_only` /
-    // `with_writer` — this pins that, because the R1 gates only used the ctx the tx boundary hands the
-    // body DIRECTLY. Driven through the central seam, which is where `connection_for` is called.
+    // transaction's connection NAME. Driven through the central seam, which is where `connection_for` is called.
     // @verifies GEN-6, RW-3
     #[test]
     fn named_db_agreement_survives_the_read_only_and_writer_derivations() {
@@ -1870,11 +1759,7 @@ mod tests {
     // #217 (the TRANSACTION half, the rust twin of go's #215) — WHICH database a COVERED transaction
     // opens on is the CTX's answer. A statement names its db in its own `StatementIntent`; a transaction
     // has no statement to carry one, and this boundary takes only a body — so the name rides on the ctx
-    // (`with_connection_name`) and the ONE acquire point reads it (`tx_driver`). It used to be a
-    // PARAMETER of a second `…_isolated_on` entry point that `with_transaction_decided` called with
-    // `None`, so EVERY covered transaction opened on the DEFAULT connection's writer however the ctx was
-    // built — rust alone, since go (`WithConnectionName`), python (`with_connection_name`), TS
-    // (`withTransactionAsync(…, connection?)`) and php (`routedTransaction(…, ?string)`) all name it.
+    // (`with_connection_name`) and the ONE acquire point reads it (`tx_driver`).
     //
     // The transcript is the proof: the whole BEGIN…COMMIT envelope, the body's statement included, runs
     // on the NAMED connection and the default sees NOTHING.
@@ -1951,9 +1836,6 @@ mod tests {
     // name dropped to a wire null (the pre-#217 lowering) the SAME statement lands on the default and
     // fails, which is what a cross-DB relation did against its parent's database.
     //
-    // The rust leg of "the same behaviour in all five languages": the twin of the TS `leaves.test.ts`
-    // #217 tests, the go `TestExecuteSQL_NamedDBRoutesTheStatement`, the python
-    // `test_named_db_routes_the_statement` and the php `NamedDbRoutingTest`.
     // @verifies GEN-6, GEN-6-01, GEN-6-1
     #[test]
     fn named_db_routes_the_statement() {
@@ -2711,28 +2593,11 @@ mod tests {
                 WireValue::Null,
             )
         };
-        // A read before the write (MySQL) is not run either.
-        let keys = opt_row(wrow(&[
-            ("idColumn", s("")),
-            (
-                "before",
-                wrow(&[
-                    ("sql", s("SELECT id FROM users")),
-                    ("params", wlist(vec![])),
-                    ("tail", s(" ORDER BY id FOR UPDATE")),
-                ]),
-            ),
-            ("after", WireValue::Null),
-            ("anchorSql", s("")),
-            ("counted", WireValue::Bool(false)),
-            ("skipsDuplicate", WireValue::Bool(false)),
-            ("duplicates", WireValue::Null),
-        ]));
         let got = with_ambient_context(&ctx, || {
             with_ambient_transaction(&ctx, || {
                 Ok((
                     write_sql("UPDATE users", vec![], "", "", 0, 0, none())?,
-                    write_returning_sql("UPDATE users", vec![], keys, "", "", 0, 0, none())?,
+                    write_returning_sql("UPDATE users", vec![], "", "", 0, 0, none())?,
                     execute_sql("SELECT id FROM users", vec![], "", "", 0, 0, none())?,
                 ))
             })

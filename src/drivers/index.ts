@@ -22,11 +22,9 @@ export { defaultLogger } from './types';
 
 // SQL Builders
 export { postgresSqlBuilder, postgresTypeCast } from './PostgresSqlBuilder';
-export { mysqlSqlBuilder, mysqlTypeCast } from './MysqlSqlBuilder';
 export { sqliteSqlBuilder, sqliteTypeCast } from './SqliteSqlBuilder';
 
 import { postgresSqlBuilder } from './PostgresSqlBuilder';
-import { mysqlSqlBuilder } from './MysqlSqlBuilder';
 import { sqliteSqlBuilder } from './SqliteSqlBuilder';
 import type { SqlBuilder, DriverTypeCast } from './types';
 
@@ -38,8 +36,6 @@ export function getSqlBuilder(driverType: DriverType): SqlBuilder {
   switch (driverType) {
     case 'postgres':
       return postgresSqlBuilder;
-    case 'mysql':
-      return mysqlSqlBuilder;
     case 'sqlite':
       return sqliteSqlBuilder;
     default:
@@ -60,9 +56,6 @@ export { PostgresDriver, createPostgresDriver, closeAllPools } from './postgres'
 
 // SQLite Driver
 export { SqliteDriver, createSqliteDriver } from './sqlite';
-
-// MySQL Driver
-export { MysqlDriver, createMysqlDriver, closeAllMysqlPools } from './mysql';
 
 // PostgreSQL Helpers (re-exported from main module for backward compatibility)
 export {
@@ -104,27 +97,6 @@ export {
   SQLITE_TYPE_TO_TS,
 } from './SqliteHelper';
 
-// MySQL Helpers
-export {
-  castToDatetime as mysqlCastToDatetime,
-  castToBoolean as mysqlCastToBoolean,
-  castToIntegerArray as mysqlCastToIntegerArray,
-  castToStringArray as mysqlCastToStringArray,
-  castToJson as mysqlCastToJson,
-  Now as mysqlNow,
-  Null as mysqlNull,
-  True as mysqlTrue,
-  False as mysqlFalse,
-  jsonIntArray as mysqlJsonIntArray,
-  jsonStringArray as mysqlJsonStringArray,
-  jsonObject as mysqlJsonObject,
-  TimeAfter as mysqlTimeAfter,
-  DayAfter as mysqlDayAfter,
-  makeLikeString as mysqlMakeLikeString,
-  mysqlTypeToTsType,
-  MYSQL_TYPE_TO_TS,
-} from './MysqlHelper';
-
 // Import driver-specific cast helpers
 import {
   formatSqlCast as pgFormatSqlCast,
@@ -134,10 +106,6 @@ import {
   formatSqlCast as sqliteFormatSqlCast,
   needsSqlCast as sqliteNeedsSqlCast,
 } from './SqliteHelper';
-import {
-  formatSqlCast as mysqlFormatSqlCast,
-  needsSqlCast as mysqlNeedsSqlCast,
-} from './MysqlHelper';
 
 import type { SqlCastFormatter } from '../DBValues';
 
@@ -146,7 +114,7 @@ import type { SqlCastFormatter } from '../DBValues';
 // ============================================
 
 // @implements CONF-1
-export type DriverType = 'postgres' | 'sqlite' | 'mysql';
+export type DriverType = 'postgres' | 'sqlite';
 
 // ============================================
 // Driver-agnostic SQL Casting Utilities
@@ -172,8 +140,6 @@ export function formatSqlCast(
       return pgFormatSqlCast(placeholder, sqlCast);
     case 'sqlite':
       return sqliteFormatSqlCast(placeholder, sqlCast);
-    case 'mysql':
-      return mysqlFormatSqlCast(placeholder, sqlCast);
     default:
       return placeholder;
   }
@@ -193,8 +159,6 @@ export function needsSqlCast(sqlCast: string, driverType: DriverType): boolean {
       return pgNeedsSqlCast(sqlCast);
     case 'sqlite':
       return sqliteNeedsSqlCast(sqlCast);
-    case 'mysql':
-      return mysqlNeedsSqlCast(sqlCast);
     default:
       return false;
   }
@@ -215,6 +179,5 @@ export function getSqlCastFormatter(driverType: DriverType): SqlCastFormatter {
 const SQL_CAST_FORMATTERS: Readonly<Record<DriverType, SqlCastFormatter>> = {
   postgres: pgFormatSqlCast,
   sqlite: sqliteFormatSqlCast,
-  mysql: mysqlFormatSqlCast,
 };
 

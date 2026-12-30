@@ -1,5 +1,5 @@
 //! #240 — ONE transaction is ONE physical transaction on ONE connection the boundary OWNS, on the
-//! live POOLED seams (PG:5433 + MySQL:3307).
+//! live POOLED seams (PG:5433.
 //!
 //! N operations inside one `transaction()` produce exactly ONE BEGIN and ONE COMMIT, and the
 //! connection they run on belongs to the boundary from `acquire_tx` until it ends. The witness for
@@ -17,7 +17,7 @@
 //! INSERT autocommits on a connection that is not in the transaction, and the outside read sees it).
 //! Both pools here are `deadpool` pools and trip the first:
 //!
-//!   PG, MySQL  left: 1  right: 2  "the boundary still OWNS its connection, so the outside statement
+//!   PG  left: 1  right: 2  "the boundary still OWNS its connection, so the outside statement
 //!                                 needed a second"
 //!
 //! One claim each, so no claim is asserted twice:
@@ -33,7 +33,7 @@
 //!
 //! Gated behind the `livedb` feature AND `LITEDBMODEL_TX_BOUNDARY=1` (declared in `livedb-gates.env`)
 //! so the default `cargo test` (no DBs) never runs it. Bring up + run:
-//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //!   LITEDBMODEL_TX_BOUNDARY=1 cargo test -p litedbmodel_runtime --features livedb \
 //!     --test tx_boundary -- --nocapture
 
@@ -47,23 +47,19 @@ use litedbmodel_runtime::internal::WireValue;
 use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
 use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
-    create_middleware, for_driver, raw_execute, use_middleware, with_ambient_context,
-    with_middleware_scope, Driver, ExecutionContext, MysqlDriver, PostgresDriver,
-    TransactionOptions,
+    create_middleware, for_driver, use_middleware, with_ambient_context, with_middleware_scope,
+    Driver, ExecutionContext, PostgresDriver, TransactionOptions,
 };
 
 mod common;
 
-use common::{
-    first_i64, mysql_probe_url, mysql_url, observer, open_tx_count, pg_conn_string, MYSQL_OPEN_TX,
-    PG_OPEN_TX,
-};
+use common::{first_i64, observer, open_tx_count, pg_conn_string, PG_OPEN_TX};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements TX-10
 const GATE: &str = "LITEDBMODEL_TX_BOUNDARY";
 
-// rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// rust-namespaced so the other ports sharing docker PG:5433 never collide with it.
 // @implements TX-10
 const PG_SCHEMA: &str = "tx_boundary_rust";
 // @implements TX-10
@@ -89,7 +85,7 @@ fn rows_outside(driver: &dyn Driver, tbl: &str) -> i64 {
 }
 
 /// The ONE claim, against a live POOLED driver of either dialect. `total` reads that driver's pool
-/// size (`PostgresDriver::total_connections` / `MysqlDriver::total_connections`), the count of
+/// size (`PostgresDriver::total_connections`), the count of
 /// connections it has had to open.
 // @implements TX-10, REQ-2
 fn one_transaction_owns_one_connection(
@@ -224,75 +220,6 @@ fn one_transaction_owns_one_connection_pg() {
             &probe,
             PG_OPEN_TX,
         );
-    });
-}
-
-// @verifies TX-10, FR-007-01
-#[test]
-fn one_transaction_owns_one_connection_mysql() {
-    common::scoped(|| {
-        common::require_live_db(GATE);
-
-        let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        setup
-            .exec_ddl(&[
-                format!("DROP TABLE IF EXISTS {TBL}"),
-                format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
-            ])
-            .expect("mysql reset");
-
-        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-        let probe = for_driver(&probe_driver);
-
-        one_transaction_owns_one_connection(
-            &driver,
-            &|| driver.total_connections(),
-            TxDialect::Mysql,
-            TBL,
-            &probe,
-            MYSQL_OPEN_TX,
-        );
-    });
-}
-
-/// What follows a savepoint can be undone alone, and the rest of the transaction is saved.
-// @verifies RAW-2-2
-#[test]
-fn raw_execute_takes_savepoints_mysql() {
-    common::scoped(|| {
-        common::require_live_db(GATE);
-
-        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        driver
-            .exec_ddl(&[
-                "DROP TABLE IF EXISTS savepoints_rust".to_string(),
-                "CREATE TABLE savepoints_rust (id INT PRIMARY KEY)".to_string(),
-            ])
-            .expect("mysql reset");
-        let ctx = for_driver(&driver);
-        let insert = |id: u32| format!("INSERT INTO savepoints_rust (id) VALUES ({id})");
-        transaction(
-            &ctx,
-            TxDialect::Mysql,
-            &TransactionOptions::default(),
-            |tx| {
-                raw_execute(tx, &insert(1), &[], true)?;
-                raw_execute(tx, "SAVEPOINT s", &[], true)?;
-                raw_execute(tx, &insert(2), &[], true)?;
-                raw_execute(tx, "ROLLBACK TO SAVEPOINT s", &[], true)?;
-                raw_execute(tx, "RELEASE SAVEPOINT s", &[], true)?;
-                // It is one statement: a text of two runs neither.
-                let two = "SAVEPOINT t; DELETE FROM savepoints_rust";
-                assert!(raw_execute(tx, two, &[], true).is_err());
-                raw_execute(tx, &insert(3), &[], true).map(|_| ())
-            },
-        )
-        .expect("the transaction commits");
-
-        let sum = "SELECT CAST(COUNT(*) * 100 + SUM(id) AS SIGNED) AS n FROM savepoints_rust";
-        let rows = driver.prepare(sum).all(&[]).expect("rows");
-        assert_eq!(first_i64(&rows), 204, "the rows 1 and 3");
     });
 }
 

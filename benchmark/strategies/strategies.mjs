@@ -5,7 +5,7 @@
  *  - `staged`: a statement for each level that is used; the keys of the level above are a parameter.
  *  - `json`: one statement, whatever is used, with the levels below as JSON (that of Kysely's `jsonArrayFrom`).
  *
- *   node benchmark/strategies/strategies.mjs <postgres|mysql|sqlite> setup
+ *   node benchmark/strategies/strategies.mjs <postgres|sqlite> setup
  *   node … <db> check
  *   node … <db> time <set>       way,<db>,<way>,<op>,<levels>,<parents>,<first level>,<round trip µs>,<set>,<median µs>,<CPU µs>
  *   node … <db> size             size,<db>,<way>,<op>,<levels>,<parents>,<first level>,<statements>,<bytes>,<ms in the database>
@@ -16,21 +16,18 @@
 import { fork } from 'node:child_process';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { Kysely, MysqlDialect, PostgresDialect, SqliteDialect } from 'kysely';
+import { Kysely, PostgresDialect, SqliteDialect } from 'kysely';
 
 const env = process.env;
 const [db, mode, given = '0'] = process.argv.slice(2);
 const set = Number(given);
-const SERVER = db === 'mysql'
-  ? { host: env.TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(env.TEST_MYSQL_PORT ?? 3307), user: env.TEST_MYSQL_USER ?? 'testuser', password: env.TEST_MYSQL_PASSWORD ?? 'testpass', database: env.TEST_MYSQL_DB ?? 'testdb' }
-  : { host: env.TEST_DB_HOST ?? 'localhost', port: Number(env.TEST_DB_PORT ?? 5433), user: env.TEST_DB_USER ?? 'testuser', password: env.TEST_DB_PASSWORD ?? 'testpass', database: env.TEST_DB_NAME ?? 'testdb' };
+const SERVER = { host: env.TEST_DB_HOST ?? 'localhost', port: Number(env.TEST_DB_PORT ?? 5433), user: env.TEST_DB_USER ?? 'testuser', password: env.TEST_DB_PASSWORD ?? 'testpass', database: env.TEST_DB_NAME ?? 'testdb' };
 
 // ── the rows: 10,000 users of 5 posts of 4 comments, and the same under a key of two columns ─────────────────
 const NUMBERS = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)';
 const TEXT = db === 'postgres' ? (s) => `(${s})::text` : (s) => `CAST(${s} AS CHAR)`;
-const words = (...parts) => (db === 'mysql' ? `CONCAT(${parts.join(', ')})` : parts.join(' || '));
+const words = (...parts) => parts.join(" || ");
 const SETUP = [
-  ...(db === 'mysql' ? ['SET SESSION cte_max_recursion_depth = 10000'] : []),
   ...['way_t_comments', 'way_t_posts', 'way_t_users', 'way_comments', 'way_posts', 'way_users'].map((t) => `DROP TABLE IF EXISTS ${t}`),
   'CREATE TABLE way_users (id INT PRIMARY KEY, email VARCHAR(100) NOT NULL, name VARCHAR(100) NOT NULL, score INT NOT NULL)',
   'CREATE TABLE way_posts (id INT PRIMARY KEY, author_id INT NOT NULL, title VARCHAR(100) NOT NULL, content VARCHAR(200) NOT NULL)',
@@ -39,7 +36,7 @@ const SETUP = [
   'CREATE TABLE way_t_posts (tenant_id INT NOT NULL, post_id INT NOT NULL, user_id INT NOT NULL, title VARCHAR(100) NOT NULL, PRIMARY KEY (tenant_id, post_id))',
   'CREATE TABLE way_t_comments (tenant_id INT NOT NULL, comment_id INT NOT NULL, post_id INT NOT NULL, body VARCHAR(200) NOT NULL, PRIMARY KEY (tenant_id, comment_id))',
   // The names are in another order than the ids.
-  `INSERT INTO way_users ${db === 'mysql' ? NUMBERS : ''} ${db === 'mysql' ? '' : NUMBERS} SELECT i, ${words("'user'", TEXT('i'), "'@example.com'")}, ${words("'n'", TEXT('i * 7919 % 10007'))}, i % 100 FROM n`,
+  `INSERT INTO way_users ${NUMBERS} SELECT i, ${words("'user'", TEXT('i'), "'@example.com'")}, ${words("'n'", TEXT('i * 7919 % 10007'))}, i % 100 FROM n`,
   `INSERT INTO way_posts SELECT (u.id - 1) * 5 + k.k, u.id, ${words("'post '", TEXT('u.id'))}, ${words("'the content of a post of '", 'u.email')} FROM way_users u CROSS JOIN (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5) k`,
   `INSERT INTO way_comments SELECT (p.id - 1) * 4 + k.k, p.id, ${words("'a comment on '", 'p.title')} FROM way_posts p CROSS JOIN (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) k`,
   'INSERT INTO way_t_users SELECT 1 + id % 10, id, name, score FROM way_users',
@@ -47,7 +44,7 @@ const SETUP = [
   'INSERT INTO way_t_comments SELECT 1 + p.author_id % 10, c.id, c.post_id, c.body FROM way_comments c JOIN way_posts p ON p.id = c.post_id',
   'CREATE INDEX way_posts_author ON way_posts (author_id)', 'CREATE INDEX way_comments_post ON way_comments (post_id)',
   'CREATE INDEX way_t_posts_user ON way_t_posts (tenant_id, user_id)', 'CREATE INDEX way_t_comments_post ON way_t_comments (tenant_id, post_id)',
-  ...(db === 'mysql' ? ['ANALYZE TABLE way_users, way_posts, way_comments, way_t_users, way_t_posts, way_t_comments'] : [db === 'postgres' ? 'VACUUM ANALYZE' : 'ANALYZE']),
+  db === "postgres" ? "VACUUM ANALYZE" : "ANALYZE",
 ];
 
 // ── the statements ─────────────────────────────────────────────────────────────────────────
@@ -66,11 +63,10 @@ function byKeys([table, columns, , of]) {
   const [select, one] = [columns.map((c) => `t.${c}`).join(', '), of.length === 1];
   const tail = `ORDER BY t.${orderOf(table)}`;
   if (db === 'postgres') return one ? `SELECT ${select} FROM ${table} t WHERE t.${of[0]} = ANY($1::int[]) ${tail}` : `SELECT ${select} FROM ${table} t JOIN unnest($1::int[], $2::int[]) AS k(a, b) ON t.${of[0]} = k.a AND t.${of[1]} = k.b ${tail}`;
-  if (db === 'mysql') return `SELECT ${select} FROM JSON_TABLE(?, '$[*]' COLUMNS(${of.map((_, i) => `k${i} INT PATH '$${one ? '' : `[${i}]`}'`).join(', ')})) k STRAIGHT_JOIN ${table} t ON ${of.map((c, i) => `t.${c} = k.k${i}`).join(' AND ')} ${tail}`;
   return one ? `SELECT ${select} FROM ${table} t WHERE t.${of[0]} IN (SELECT value FROM json_each(?)) ${tail}` : `SELECT ${select} FROM ${table} t WHERE (t.${of[0]}, t.${of[1]}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ${tail}`;
 }
 const { jsonArrayFrom } = await import(`kysely/helpers/${db}`);
-const DIALECT = { postgres: PostgresDialect, mysql: MysqlDialect, sqlite: SqliteDialect }[db];
+const DIALECT = { postgres: PostgresDialect, sqlite: SqliteDialect }[db];
 const kysely = (options = db === 'sqlite' ? { database: undefined } : { pool: undefined }) => new Kysely({ dialect: new DIALECT(options) });
 function jsonQuery(k, op, first, parents) {
   const below = (eb, level, above) => {
@@ -151,10 +147,6 @@ async function connected(micros) {
   const { port } = await answer();
   const at = { ...SERVER, host: '127.0.0.1', port };
   const bytes = async () => (proxy.send('take'), (await answer()).bytes);
-  if (db === 'mysql') {
-    const client = await (await import('mysql2/promise')).createConnection({ ...at, allowPublicKeyRetrieval: true });
-    return { send: async (text, values) => (await client.query(text, values))[0], bytes, close: async () => { await client.end(); proxy.disconnect(); } };
-  }
   const { default: pg } = await import('pg');
   const client = new pg.Client(at);
   await client.connect();
@@ -213,10 +205,6 @@ if (mode === 'setup') {
         const rows = await plain(`EXPLAIN (ANALYZE, BUFFERS, FORMAT ${mode === 'plan' ? 'TEXT' : 'JSON'}) ${text}`, values);
         if (mode === 'plan') console.log(`-- ${way} ${named(c)}\n${text}\n${rows.map((r) => r['QUERY PLAN']).join('\n')}\n`);
         else ms += rows[0]['QUERY PLAN'][0]['Execution Time'] + rows[0]['QUERY PLAN'][0]['Planning Time'];
-      } else if (db === 'mysql') {
-        const [{ EXPLAIN: plan }] = await send(`EXPLAIN ANALYZE ${text}`, values);
-        if (mode === 'plan') console.log(`-- ${way} ${named(c)}\n${text}\n${plan}\n`);
-        else ms += Number(/actual time=[\d.]+\.\.([\d.]+)/.exec(plan)?.[1] ?? NaN);
       } else if (mode === 'plan') console.log(`-- ${way} ${named(c)}\n${text}\n${(await send(`EXPLAIN QUERY PLAN ${text}`, values)).map((r) => r.detail).join('\n')}\n`);
       else {
         const at = process.hrtime.bigint();
@@ -247,5 +235,5 @@ if (mode === 'setup') {
   const sides = { kysely: (c) => jsonQuery(k, c.op, c.first, c.parents).execute(), byHand: async (c) => (await pool.query(compiled[c.op].sql, [...compiled[c.op].parameters])).rows };
   for (const c of cases) for (const name of set % 2 === 0 ? ['kysely', 'byHand'] : ['byHand', 'kysely']) console.log(`library,${name},${c.op},${set},${await timed(100, () => sides[name](c))}`);
   await k.destroy();
-} else throw new Error('usage: node benchmark/strategies/strategies.mjs <postgres|mysql|sqlite> <setup|check|time|size|plan|library> [set]');
+} else throw new Error('usage: node benchmark/strategies/strategies.mjs <postgres|sqlite> <setup|check|time|size|plan|library> [set]');
 process.exit();

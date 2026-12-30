@@ -41,7 +41,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  * output is possible.
  *
  * The ROOT entry is CJS-ONLY. The v1 tree loads its optional drivers with a bare `require()`
- * (src/drivers/sqlite.ts, postgres.ts, mysql.ts), which esbuild can only turn into a shim that THROWS
+ * (src/drivers/sqlite.ts, postgres.ts), which esbuild can only turn into a shim that THROWS
  * in an ESM output — "Dynamic require of \"better-sqlite3\" is not supported" at the first connection.
  * A `.mjs` there would import cleanly and then fail to open a database, which is worse than not
  * shipping one: ESM consumers import the CJS bundle through node's interop and get named exports.
@@ -57,14 +57,14 @@ const ENTRIES = [
 const GENERATION = resolve(root, 'src/scp/emit');
 
 /**
- * External in every build: the three DB drivers. They are OPTIONAL peer dependencies the consumer
+ * External in every build: the two DB drivers. They are OPTIONAL peer dependencies the consumer
  * installs, and bundling them is not merely wasteful — esbuild turns their internal `require()` into
  * a dynamic require that an ESM output cannot perform, so `dist/index.mjs` failed at the first
  * connection with "Dynamic require of \"better-sqlite3\" is not supported". Only `better-sqlite3` was
- * listed before; the ESM root entry (#169) is the first output where pg / mysql2 mattered.
+ * listed before; the ESM root entry (#169) is the first output where pg mattered.
  */
 // @implements PUB-3
-const alwaysExternal = ['better-sqlite3', 'pg', 'mysql2', 'mysql2/promise', 'typescript'];
+const alwaysExternal = ['better-sqlite3', 'pg', 'typescript'];
 
 /**
  * The modules whose classes and marks tell what a value IS (`dbNull()`, a `sql` fragment, a condition, an

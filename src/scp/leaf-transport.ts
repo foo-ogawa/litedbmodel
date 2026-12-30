@@ -153,7 +153,7 @@ export interface _ExecOptions {
 }
 
 /**
- * The result columns a statement's rows declare as a type their database has no value of: MySQL and SQLite store a
+ * The result columns a statement's rows declare as a type their database has no value of: SQLite store a
  * BOOLEAN as `0` / `1`, SQLite a DECIMAL as an integer or a float. The transport reads them as the declared type.
  */
 // @implements COL-2, COL-8
@@ -164,37 +164,6 @@ export interface _CastColumns {
   readonly text?: string[] | null;
   /** The columns of no type the library casts (`@column.passthrough()`): bytes ⇒ base64, any other value ⇒ its text. TypeScript takes the value of the driver, an integer of SQLite as `find` gives it. */
   readonly passthrough?: string[] | null;
-}
-
-/** A read of primary keys on MySQL: `sql`, the last part of the write ({@link _StatementPart}) when it has parts, then `tail`. */
-// @implements CRUD-4-1
-export interface _KeyRead {
-  readonly sql: string;
-  readonly params: (unknown | null)[];
-  readonly tail: string;
-}
-
-/**
- * What a write on MySQL, which has no RETURNING, yields the primary keys of its rows by.
- *
- *  - `before`: read, and the rows locked, first. The rows are the answer; when there is none, the write is not run.
- *  - `after`: read after the write. The rows are the answer.
- *  - neither: the answer is one row, `{ <idColumn>: <insert id> }`, or one of no column when `idColumn` is `""`.
- */
-// @implements CRUD-4-1
-export interface _WrittenKeys {
-  /** The column the insert id is the value of, `""` when none is. */
-  readonly idColumn: string;
-  readonly before: _KeyRead | null;
-  readonly after: _KeyRead | null;
-  /** Run before the write, `""` when there is none. With it, `after` binds the insert id alone, and its `params` are empty. */
-  readonly anchorSql: string;
-  /** Fail unless the write wrote as many rows as were read. */
-  readonly counted: boolean;
-  /** A duplicate key (error 1062) is a row that was left out: the answer is empty. */
-  readonly skipsDuplicate: boolean;
-  /** Of a list, read once a duplicate failed the write: the text of a statement over the list, the first param of the write, or NULL. The rows of that one are its records, in order, that have the key of a row (`found`) or of another record, by any unique index; `keys` names the keys a record has in common with others. The write and `after` have three more params: the first and the last record they are of, and a JSON list of the numbers they leave out. */
-  readonly duplicates: _KeyRead | null;
 }
 
 /**
@@ -237,9 +206,9 @@ export class Db {
   // @implements GEN-4, CRUD-9
   @leaf static takeLock(sql: string, db?: string | null): Int { return declarationStub('takeLock', [sql, db]); }
 
-  /** A WRITE that yields the rows it wrote: those of its RETURNING (`keys` is `null`), or what `keys` says ({@link _WrittenKeys}). */
+  /** The rows returned by a write with RETURNING. */
   // @implements GEN-15, GEN-5, CRUD-4-1
-  @leaf static writeReturning<T>(sql: string, params: (unknown | null)[], keys: _WrittenKeys | null, call: string, lead: string, at: Int, paramsAt: Int, opts?: _ExecOptions | null): T[] { return declarationStub('writeReturning', [sql, params, keys, call, lead, at, paramsAt, opts]); }
+  @leaf static writeReturning<T>(sql: string, params: (unknown | null)[], call: string, lead: string, at: Int, paramsAt: Int, opts?: _ExecOptions | null): T[] { return declarationStub('writeReturning', [sql, params, call, lead, at, paramsAt, opts]); }
 
   /**
    * `DBModel.execute`: runs a raw statement through the execute middleware on the connection named `db` (`null` ⇒ the
@@ -302,12 +271,12 @@ export class Db {
   @leaf static seconds<A, B>(keys: _Pair<A, B>[]): B[] { return declarationStub('seconds', [keys]); }
 
   /**
-   * TypeScript, Python and PHP: gives each parent the children of its key, as its relation `relation` (`hasMany:posts`):
+   * TypeScript: gives each parent the children of its key, as its relation `relation` (`hasMany:posts`):
    * the list of them, or with `single` the first, or none. `keys` and `childKeys` are the key of each parent and child.
    */
   @leaf static attach<P, C, K>(parents: P[], keys: (K | null)[], children: C[], childKeys: (K | null)[], relation: string, single: boolean): P[] { return declarationStub('attach', [parents, keys, children, childKeys, relation, single]); }
 
-  /** TypeScript, Python and PHP: gives `parent` its children, as {@link Db.attach} gives each parent its own: a list, or one, or none. */
+  /** TypeScript: gives `parent` its children, as {@link Db.attach} gives each parent its own: a list, or one, or none. */
   @leaf static attachOne<P, C>(parent: P, children: C, relation: string): P { return declarationStub('attachOne', [parent, children, relation]); }
 
   /**
@@ -333,11 +302,11 @@ export class Db {
   // @implements REL-8
   @leaf static loadedOne<P, C>(parent: P, relation: string, children: C[]): P { return declarationStub('loadedOne', [parent, relation, children]); }
 
-  /** Go, Python and PHP: {@link Db.loadedMany}, whose `keys` are those the children were read for: the rows may change after. */
+  /** Go: {@link Db.loadedMany}, whose `keys` are those the children were read for: the rows may change after. */
   // @implements REL-8
   @leaf static loadedManyKeyed<P, C, K>(parents: P[], relation: string, children: C[], childKeys: (K | null)[], keys: K[]): P[] { return declarationStub('loadedManyKeyed', [parents, relation, children, childKeys, keys]); }
 
-  /** Go, Python and PHP: {@link Db.loadedOne}, with the key the children were read for. */
+  /** Go: {@link Db.loadedOne}, with the key the children were read for. */
   // @implements REL-8
   @leaf static loadedOneKeyed<P, C, K>(parent: P, relation: string, children: C[], key: K | null): P { return declarationStub('loadedOneKeyed', [parent, relation, children, key]); }
 
@@ -383,11 +352,11 @@ export class Db {
   // @implements COND-4
   @leaf static likeText(text: string, front: boolean, back: boolean): string { return declarationStub('likeText', [text, front, back]); }
 
-  /** The bytes of the `base64` text, in hex: how SQLite, which decodes no base64, takes them, and a list of records on MySQL. Another text fails. */
+  /** The bytes of the `base64` text, in hex: how SQLite, which decodes no base64, takes them, and a list of records. Another text fails. */
   // @implements GEN-12-5
   @leaf static hexText(base64: string): string { return declarationStub('hexText', [base64]); }
 
-  /** `text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite would take it for another value. */
+  /** `text`, given for a DECIMAL column, as it is. One that writes no number fails: SQLite would take it for another value. */
   // @implements COL-4, GEN-11
   @leaf static numeral(text: string): string { return declarationStub('numeral', [text]); }
 

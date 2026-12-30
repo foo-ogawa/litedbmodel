@@ -28,7 +28,7 @@ const leaves = () => {
   return {
     read: (sql: string, params: unknown[] = []) => query(sql, params, 'T.find', ' WHERE ', sql.length, params.length, null, ...AS_GIVEN),
     write: (sql: string, params: unknown[] = []) => writeSQL(sql, params, 'T.create', '', 0, 0, null),
-    writeReturning: (sql: string, params: unknown[] = []) => writeReturning(sql, params, null, 'T.create', '', 0, 0, null, ...AS_GIVEN),
+    writeReturning: (sql: string, params: unknown[] = []) => writeReturning(sql, params, 'T.create', '', 0, 0, null, ...AS_GIVEN),
   };
 };
 /** A hook that calls what follows it: these leaves are synchronous, and so is what it gives. */
@@ -84,10 +84,10 @@ describe('an execute hook, on the statements of the leaves on sqlite', () => {
     const seen: string[] = [];
     DBModel.use(Seen(seen));
     const ctx = new PooledAsyncContext(pool);
-    await withTransactionAsync(ctx, async () => undefined, { isolation: 'serializable' }, 'mysql');
-    await expect(withTransactionAsync(ctx, async () => { throw new Error('body'); }, {}, 'mysql')).rejects.toThrow('body');
-    await withTransactionAsync(ctx, async () => undefined, { rollbackOnly: true }, 'mysql');
-    expect(sent).toEqual(['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'BEGIN', 'COMMIT', 'BEGIN', 'ROLLBACK', 'BEGIN', 'ROLLBACK']);
+    await withTransactionAsync(ctx, async () => undefined, { isolation: 'serializable' }, 'postgres');
+    await expect(withTransactionAsync(ctx, async () => { throw new Error('body'); }, {}, 'postgres')).rejects.toThrow('body');
+    await withTransactionAsync(ctx, async () => undefined, { rollbackOnly: true }, 'postgres');
+    expect(sent).toEqual(['BEGIN ISOLATION LEVEL SERIALIZABLE', 'COMMIT', 'BEGIN', 'ROLLBACK', 'BEGIN', 'ROLLBACK']);
     expect(seen).toEqual(sent);
     // The same on the synchronous connection: a transaction the body ends with a rollback, and one whose body throws
     seen.length = 0;

@@ -1,3 +1,3 @@
 {{!-- One API page of a language runtime (docs/api/<language>/<kindDir>/<name>.md). Source links name
       the file only, as on the TypeScript pages (api_page.hbs). --}}
-{{{replace (replace (api_page this index_file="README.md") "(\.(?:py|php|go|rs)):\d+\]" "$1]") "\n@(?:implements|verifies) [^\n]*" ""}}}
+{{{replace (replace (api_page this index_file="README.md") "(\.(?:go|rs)):\d+\]" "$1]") "\n@(?:implements|verifies) [^\n]*" ""}}}

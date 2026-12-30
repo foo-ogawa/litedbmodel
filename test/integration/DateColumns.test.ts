@@ -1,8 +1,8 @@
 /**
- * A `Date` in a column of times is the instant, on the three databases, whichever way it is written or compared. A column of
+ * A `Date` in a column of times is the instant, on the two databases, whichever way it is written or compared. A column of
  * days takes the text of a day: which day a `Date` is in depends on the time zone, which `formatLocalDate` and `formatUTCDate` name.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -22,7 +22,7 @@ describe.each(Object.keys(ZONES) as (keyof typeof ZONES)[])('a day and a Date in
   afterAll(() => { process.env.TZ = before; });
 
   describe.each(DIALECTS)('%s', (dialect) => {
-    const time = { postgres: 'TIMESTAMP(3)', mysql: 'DATETIME(3)', sqlite: 'TEXT' }[dialect];
+    const time = { postgres: 'TIMESTAMP(3)', sqlite: 'TEXT' }[dialect];
     const [day, next] = ZONES[zone];
     const { methods, own, seed } = boundAndDirect({
       source: 'test/integration/authored/dates-repo.ts',

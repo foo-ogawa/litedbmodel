@@ -4,7 +4,7 @@
 
 Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
-The TLS of a PostgreSQL connection: the fields of `mysql2.ssl`. `ca`, `cert` and `key` are PEM.
+The TLS of a PostgreSQL connection. `ca`, `cert` and `key` are PEM.
 
 ## Extends
 

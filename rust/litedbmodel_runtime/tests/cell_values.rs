@@ -1,13 +1,13 @@
 //! The value each column type reads as (`src/livedb.rs` `pg_value` / `my_cell_to_wire`): the one its declared type
 //! has in `src/scp/coltype.ts`.
 //!
-//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433 + MySQL:3307), like the other live rust suites.
+//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433, like the other live rust suites.
 #![cfg(feature = "livedb")]
 
 mod common;
 
 use litedbmodel_runtime::internal::{WireList, WireValue};
-use litedbmodel_runtime::{Driver, MysqlDriver, PostgresDriver, Value};
+use litedbmodel_runtime::{Driver, PostgresDriver, Value};
 
 // @implements GEN-12, COL-8
 fn reads(d: &dyn Driver, cases: &[(&str, WireValue)]) {
@@ -122,22 +122,6 @@ fn postgres_text_params() {
             .all(&[Value::Str(text.into())]);
         assert!(read.is_err(), "{ty} {text:?}");
     }
-}
-
-// @verifies GEN-12, COL-8
-#[test]
-fn mysql_values() {
-    common::require_live_db("LITEDBMODEL_TX_ISOLATION");
-    let d = MysqlDriver::connect(&common::mysql_url()).expect("mysql connect");
-    reads(
-        &d,
-        &[
-            ("CAST(500 AS DECIMAL(12,2))", text("500.00")),
-            ("CAST('08:05:00.25' AS TIME(2))", text("08:05:00.25")),
-            ("CAST('-26:00:01' AS TIME)", text("-26:00:01")),
-            ("CAST('{\"a\": 1.5}' AS JSON)", text("{\"a\": 1.5}")),
-        ],
-    );
 }
 
 /// An `inet`, a `cidr`, a `macaddr`, an `interval`, a bit string, an `hstore` and a range read as the text the server

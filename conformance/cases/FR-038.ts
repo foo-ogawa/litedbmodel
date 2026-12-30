@@ -9,7 +9,7 @@ const write = { writes: true, dbState: [WORDS_STATE, USES_STATE] } as const;
 const [EITHER, SECOND, MARKS] = ["' OR '1'='1", "'; DROP TABLE conf_words; --", '? $1 :word %s /* "`'];
 /** And these are of none. */
 const [CLOSED, UNION] = ["x') OR (1=1", "' UNION SELECT word, note FROM conf_words --"];
-/** MySQL reads `\'` as a quote in a text. */
+/** A backslash before a quote in a bound value. */
 const ESCAPED = "\\' OR 1=1 -- ";
 
 // @implements GEN-2

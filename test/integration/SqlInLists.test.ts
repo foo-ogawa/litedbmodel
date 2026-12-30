@@ -1,16 +1,16 @@
 /**
  * An SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) among the values of a condition: it is SQL there, as it is alone, and the
  * condition finds, changes and deletes the rows it names on each database.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, model, column, sql, dbCast, dbDynamic, dbIn, dbRaw, parentRef, type Conds } from '../../src';
 import { dbTupleIn } from '../../src/DBValues';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
-const WAYS = [['sqlite', false], ['sqlite', true], ['postgres', false], ['postgres', true], ['mysql', false], ['mysql', true]] as const;
+const WAYS = [['sqlite', false], ['sqlite', true], ['postgres', false], ['postgres', true]] as const;
 const Pass = DBModel.createMiddleware({ execute: async function (next, sql, params) { return next(sql, params); } });
 
 describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, with a middleware: %s', (kind, middleware) => {
@@ -18,7 +18,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
   beforeAll(() => { if (middleware) remove = DBModel.use(Pass); });
   afterAll(() => remove());
 
-  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig, mysql: mysqlConfig }[kind]);
+  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig }[kind]);
   const [WORDS, TAGS] = [`list_words_${process.pid}`, `list_tags_${process.pid}`];
 
   @model(WORDS)
@@ -63,9 +63,9 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
     ['the list of a column', () => [[Word.name, list]], [1, 2]],
     ['a list of nothing else', () => [[Word.name, [ada]]], [2]],
     ['a value with parameters, and a condition after it', () => [[Word.name, ['x', dbDynamic('UPPER(?)', ['ada']), 'z']], [Word.id, 2]], [2]],
-    ['a value with a cast', () => [[Word.name, ['x', dbCast('ADA', kind === 'mysql' ? 'CHAR' : 'text')]]], [1, 2]],
-    ['the value of a cast in a list', () => [[Word.name, ['x', dbCast(ada, kind === 'mysql' ? 'CHAR' : 'text')]]], [1, 2]],
-    ['the value of a cast', () => [[Word.name, dbCast(ada, kind === 'mysql' ? 'CHAR' : 'text', '<>')]], [1, 3]],
+    ['a value with a cast', () => [[Word.name, ['x', dbCast('ADA', 'text')]]], [1, 2]],
+    ['the value of a cast in a list', () => [[Word.name, ['x', dbCast(ada, 'text')]]], [1, 2]],
+    ['the value of a cast', () => [[Word.name, dbCast(ada, 'text', '<>')]], [1, 3]],
     ['a column whose values are cast', () => [[Word.code, [code(1), second]]], [1, 2]],
     ['a column of numbers', () => [[Word.id, [1, dbRaw('1 + 1')]]], [1, 2]],
     ['the list for IN (?)', () => [[sql`${Word.name} IN (?)`, list]], [1, 2]],
@@ -98,7 +98,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
     ] as Conds[]) await expect(Word.find(conditions as never)).rejects.toThrow(/^an object is no value of a column declared @column\.text\(\).*\(in 'name'\)$/);
   });
 
-  // An empty dbIn() is the condition 1 = 0, which MySQL finds equal to nearly every text: every row would be named.
   it.each<[string, () => unknown]>([
     ['an empty dbIn()', () => dbIn([])],
     ['dbIn()', () => dbIn(['x', 'z'])],

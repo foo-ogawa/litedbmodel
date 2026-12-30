@@ -1,16 +1,7 @@
 // Command lm_orm — the raw-driver SDK-baseline ORM-bench cell (Go), twin of go/lm_bench/lm_orm_native.
 //
-// The apples-to-apples SDK comparison for the go native cell: it runs the SAME 19 ORM ops over the SAME
-// canonical fixture, with the SAME statements, values and RETURNING recoveries — all four from the ONE
-// artifact every cell reads (.setup/<dialect>.json: `schema`/`delete`/`insert`, `ops`, `inputs`,
-// `recover`/`batchColumns`) — against the SAME database the native cell of that dialect drives, but
-// issued straight at database/sql. litedbmodel_runtime and the bc-generated
-// RunNativeRawStruct_* runners are NOT in the path (#157 invariant 6): in particular MySQL is opened
-// with the PLAIN go-sql-driver, never the runtime's RETURNING-emulating "mysql-scp" wrapper, which
-// would hand the raw baseline a feature a raw driver does not have.
-//
 // Fairness (a strawman SDK invalidates the comparison):
-//   - SAME storage per dialect: in-memory sqlite, or the same docker PG:5433 / MySQL:3307.
+//   - SAME storage per dialect: in-memory sqlite, or the same docker PG:5433.
 //   - Prepared-statement REUSE: every op's SQL is prepared once and cached (map[string]*sql.Stmt),
 //     matching native's runtime prepared-statement cache — not re-parsed per call.
 //   - N+1-FREE relations: parent read → pluck keys → ONE batched child read (WHERE fk IN (…)) → group
@@ -40,7 +31,6 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql" // plain MySQL driver (registered as "mysql") — NOT the runtime's mysql-scp
 	_ "github.com/jackc/pgx/v5/stdlib" // plain Postgres driver (registered as "pgx")
 	_ "modernc.org/sqlite"             // PURE-GO sqlite driver (registered as "sqlite")
 )
@@ -172,8 +162,7 @@ func query[T any](c *cell, scan func(*sql.Rows, *T) error, sqlText string, args 
 	return recoverRows(c, scan, sqlText, args...)
 }
 
-// recoverRows fetches and tallies rows WITHOUT bumping the statement count. It is the body of `query`,
-// and it is also the MySQL RETURNING recovery, which belongs to the logical statement just issued.
+// recoverRows fetches and tallies rows WITHOUT bumping the statement count.
 // @implements BENCH-1
 func recoverRows[T any](c *cell, scan func(*sql.Rows, *T) error, sqlText string, args ...any) ([]T, error) {
 	stmt, err := c.stmt(sqlText)
@@ -219,32 +208,9 @@ func (c *cell) exec(sqlText string, args ...any) (int64, error) {
 // writeReturningID runs a write that hands back the id of the row it wrote — the ` RETURNING id` the
 // generated code asks for at every id-chaining write (benchmark/crosslang/behaviors.ts).
 // The baseline issues the SAME statement and reads the SAME row back, so the two surfaces do equal work.
-//
-// `rec` is the artifact's recovery for this statement: nil wherever the database executes the RETURNING
-// itself, and on MySQL — which cannot parse it — the write with the clause stripped plus the keyed
-// SELECT that recovers the written rows. Both come from the library's own `buildMysqlReselect`
-// (benchmark/crosslang/derive-ops.ts), so the baseline issues exactly what the runtime issues instead of
-// a hand-copied guess at it. The recovery is part of the SAME logical statement: the runtime's own seam
-// counts a MySQL RETURNING write as ONE (it issues the recovery below the seam) while counting the row
-// it recovers, so this tallies the rows without bumping the statement count a second time.
 // @implements BENCH-1
-func (c *cell) writeReturningID(sqlText string, rec *setup.Recovery, args ...any) (int64, error) {
-	if rec == nil {
-		return one(query(c, scanID, sqlText, args...))
-	}
-	insertID, err := c.exec(rec.WriteSQL, args...)
-	if err != nil {
-		return 0, err
-	}
-	if rec.IDColumn != "" {
-		c.rows++
-		return insertID, nil
-	}
-	bound := make([]any, len(rec.Binds))
-	for i, at := range rec.Binds {
-		bound[i] = args[at]
-	}
-	return one(recoverRows(c, scanID, rec.SelectSQL, bound...))
+func (c *cell) writeReturningID(sqlText string, args ...any) (int64, error) {
+	return one(query(c, scanID, sqlText, args...))
 }
 
 // one is the id of the row a write gives back; none is a failure.
@@ -282,10 +248,8 @@ func openSeeded(dialect string) *cell {
 		}
 	case "postgres":
 		db, err = sql.Open("pgx", setup.PostgresDSN())
-	case "mysql":
-		db, err = sql.Open("mysql", setup.MysqlDSN())
 	default:
-		panic(fmt.Sprintf("unknown dialect %q (sqlite|postgres|mysql)", dialect))
+		panic(fmt.Sprintf("unknown dialect %q (sqlite|postgres)", dialect))
 	}
 	if err != nil {
 		panic(fmt.Sprintf("open %s: %v", dialect, err))
@@ -303,7 +267,7 @@ func openSeeded(dialect string) *cell {
 	return c
 }
 
-// seed re-applies this dialect's canonical fixture. Run before EACH op (as the python/php/rust cells
+// seed re-applies this dialect's canonical fixture. Run before EACH op (as the rust cells
 // do), OFF the counted seam so it never lands in a statement count or a timing.
 // @implements BENCH-1
 func (c *cell) seed(doc setup.Doc) {
@@ -584,7 +548,7 @@ func rowsIn(result any) (n int64) {
 }
 
 // keyParams encodes one relation level's key set as the params the captured SQL expects: on PostgreSQL an array per
-// key column (= ANY(?::t[]) / unnest(?::t[], ?::t[])), on MySQL and SQLite one JSON array (JSON_TABLE(?) / json_each(?)),
+// key column (= ANY(?::t[]) / unnest(?::t[], ?::t[])), on SQLite one JSON array (json_each(?)),
 // of tuples for a composite key; never N placeholders.
 // @implements BENCH-1
 func keyParams[T any](sqlText string, rows []T, key func(*T) key2, columns int) []any {
@@ -593,7 +557,7 @@ func keyParams[T any](sqlText string, rows []T, key func(*T) key2, columns int) 
 		return []any{key(&rows[0]).a}
 	}
 	// The statement says which encoding it wants: an array cast (`?::int[]`) takes PostgreSQL array literals, the
-	// json_each and JSON_TABLE of SQLite and MySQL take JSON.
+	// SQLite json_each takes JSON.
 	if strings.Contains(sqlText, "[]") {
 		params := []any{intArray(rows, func(row *T) int64 { return key(row).a })}
 		if columns == 2 {
@@ -646,7 +610,7 @@ func pgArrayLiteral(vals []string, quote bool) string {
 }
 
 // batchParams renders a batch write's record set as the param(s) the captured statement expects: ONE JSON
-// array on MySQL/SQLite, one array PER COLUMN on PostgreSQL (its UNNEST form takes column arrays). The
+// array on SQLite, one array PER COLUMN on PostgreSQL (its UNNEST form takes column arrays). The
 // payload repeats once per `?` — updateMany's SET subquery and its WHERE each read it.
 //
 // `columns` is the statement's OWN column list (.setup/<dialect>.json `batchColumns`, read off the SQL
@@ -763,7 +727,6 @@ func (c *cell) mustOp(doc setup.Doc, name string, in input) {
 // @implements BENCH-1
 func (c *cell) statements(doc setup.Doc, name string, in input) (err error) {
 	sqlList := doc.Ops[name]
-	rec := func(i int) *setup.Recovery { return doc.Recovery(name, i) }
 	switch name {
 	case "findAll":
 		benchSink, err = query(c, scanUser, sqlList[0])
@@ -797,12 +760,12 @@ func (c *cell) statements(doc setup.Doc, name string, in input) (err error) {
 		_, err = c.exec(sqlList[0], in.Str("name"), in.Int("id"))
 	case "upsert":
 		// The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-		benchSink, err = c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		benchSink, err = c.writeReturningID(sqlList[0], in.Str("email"), in.Str("name"))
 	case "createMany", "upsertMany", "updateMany":
 		// The SAME 10 records the native module writes, bound the way the statement asks for them.
 		_, err = c.exec(sqlList[0], c.batchParams(sqlList[0], doc.Columns(name), in.records)...)
 	case "nestedCreate", "nestedUpsert":
-		uid, err := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		uid, err := c.writeReturningID(sqlList[0], in.Str("email"), in.Str("name"))
 		if err != nil {
 			return err
 		}
@@ -814,7 +777,7 @@ func (c *cell) statements(doc setup.Doc, name string, in input) (err error) {
 		}
 		_, err = c.exec(sqlList[1], in.Str("title"), in.Int("id"))
 	case "delete":
-		uid, err := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		uid, err := c.writeReturningID(sqlList[0], in.Str("email"), in.Str("name"))
 		if err != nil {
 			return err
 		}
@@ -875,7 +838,7 @@ func main() {
 	rowsByOp := map[string]int64{}
 	fail := 0
 	for _, name := range ops {
-		c.seed(doc) // clean fixture per op (matches the python/php/rust cells); off-seam, never counted
+		c.seed(doc) // clean fixture per op; off-seam, never counted
 		c.count = 0
 		c.rows = 0
 		c.mustOp(doc, name, inputOf(doc, name, 0))

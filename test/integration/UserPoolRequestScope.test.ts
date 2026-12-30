@@ -1,37 +1,26 @@
 /**
  * A pool the application gives to `PooledAsyncContext` is held like a configured one: one request scope runs its
  * statements outside a transaction on one connection of it, also when the application takes another connection of
- * the same pool in between (live PG + MySQL).
+ * the same pool in between (live PG).
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import mysql from 'mysql2/promise';
+
 import { Middleware } from '../../src';
-import { mysqlConnectionPool, pgConnectionPool, PooledAsyncContext } from '../../src/scp';
+import { pgConnectionPool, PooledAsyncContext } from '../../src/scp';
 import { executeAsync, transaction } from '../../src/scp/exec-context';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 // @verifies REQ-2-01, FR-005-01
 describe.skipIf(skipIntegrationTests)("a request scope holds one connection of the application's pool", () => {
   const pg = new Pool({ ...pgConfig, max: 4 });
-  const my = mysql.createPool({
-    host: mysqlConfig.host,
-    port: mysqlConfig.port,
-    database: mysqlConfig.database,
-    user: mysqlConfig.user,
-    password: mysqlConfig.password,
-    allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
-    connectionLimit: 4,
-  });
   afterAll(async () => {
     await pg.end();
-    await my.end();
   });
 
-  const [pgPool, myPool] = [pgConnectionPool(pg as never), mysqlConnectionPool(my as never)];
+  const pgPool = pgConnectionPool(pg as never);
   const cases = [
     { name: 'postgres', pool: pgPool, ctx: new PooledAsyncContext(pgPool), id: 'SELECT pg_backend_pid() AS id', take: async () => { const c = await pg.connect(); return () => c.release(); } },
-    { name: 'mysql', pool: myPool, ctx: new PooledAsyncContext(myPool), id: 'SELECT CONNECTION_ID() AS id', take: async () => { const c = await my.getConnection(); return () => c.release(); } },
   ];
   for (const c of cases) {
     // @verifies FR-005-01, FR-042-01

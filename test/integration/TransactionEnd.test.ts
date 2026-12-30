@@ -1,8 +1,8 @@
 /**
- * How a transaction ends, on each database: the scenarios Go, Python, PHP and Rust run too, as far as their way of running a
+ * How a transaction ends, on each database: the scenarios Go, Rust run too, as far as their way of running a
  * statement has them. The database is this file's own.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,16 +11,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { closeAllPools, DBModel, TransactionClosedError, type DBConfig } from '../../src';
 import { request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const DATABASE = 'scp_transaction_end_ts';
-const MYSQL: DBConfig = { ...mysqlConfig, user: process.env.TEST_MYSQL_ROOT_USER || 'root', password: process.env.TEST_MYSQL_ROOT_PASSWORD || 'testpass' };
 
 // @verifies FR-039-01, FR-039-02, FR-039-03
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('the end of a transaction on %s', (kind) => {
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('the end of a transaction on %s', (kind) => {
   let dir: string;
   const config = (database: string): DBConfig =>
-    ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database }, mysql: { ...MYSQL, database } })[kind];
+    ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database } })[kind];
 
   /** The application's own connections, which are no part of the request of `DBModel`: a pool is that of its settings. */
   let Outside: typeof DBModel;
@@ -30,9 +29,9 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'lm-transaction-end-'));
     if (kind !== 'sqlite') {
-      const Admin = DBModel.createDBBase(config(kind === 'postgres' ? pgConfig.database : 'mysql'));
+      const Admin = DBModel.createDBBase(config(pgConfig.database));
       await request(async () => {
-        await Admin.execute(`DROP DATABASE IF EXISTS ${DATABASE}${kind === 'postgres' ? ' WITH (FORCE)' : ''}`);
+        await Admin.execute(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`);
         await Admin.execute(`CREATE DATABASE ${DATABASE}`);
       });
     }
@@ -81,7 +80,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   if (kind !== 'sqlite') {
     // @verifies FR-039-01
     it('a transaction with a statement that has not finished fails, and saves nothing', async () => {
-      const slow = kind === 'postgres' ? 'INSERT INTO t SELECT 2 FROM pg_sleep(0.3)' : 'INSERT INTO t SELECT 2 + SLEEP(0.3)';
+      const slow = 'INSERT INTO t SELECT 2 FROM pg_sleep(0.3)';
       const unfinished = request(() => DBModel.transaction(async () => {
         await insert(1);
         void DBModel.execute(slow);

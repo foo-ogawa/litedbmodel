@@ -8,14 +8,11 @@
  * Nothing here touches SQL or a driver: it is pure in-memory grouping over already-fetched rows.
  */
 
-import { isExactNumber, normalizeSqlTypeToken } from './coltype';
+import { isExactNumber } from './coltype';
 import type { Dialect } from './makesql/handler';
 
 /**
- * A NUL separator no scalar `String(v)` contains, so distinct tuples never collide. Spelled as an
- * ESCAPE, the way `go/litedbmodel_runtime/grouping.go` and `php/src/Grouping.php` spell the same byte:
- * a literal NUL in the source makes git treat the whole file as binary, so `git diff` reports only
- * "Binary files differ" and `git grep` only "Binary file matches", and the file stops being reviewable.
+ * A NUL separator no scalar `String(v)` contains, so distinct tuples never collide.
  */
 // @implements REL-1
 const KEY_SEP = '\u0000';
@@ -68,7 +65,7 @@ export function keyForm(dialect: Dialect, parent: string | undefined, child: str
     if (type === undefined || dialect === 'sqlite') return undefined; // a text there is one with itself only, and a number has one text
     if (isExactNumber(type)) return 'fraction';
     // PostgreSQL writes a time in one way
-    return dialect === 'mysql' && /^(timestamp|timestamptz|datetime|time)$/.test(normalizeSqlTypeToken(type).toLowerCase()) ? 'fraction' : undefined;
+    return undefined;
   };
   return of(parent) === of(child) ? of(parent) : undefined;
 }

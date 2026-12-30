@@ -6,7 +6,7 @@
 //
 // Reads the ONE schema+seed SSoT (`orm-domain.ts`: ddl / deleteStatements / seedTables /
 // dropStatements) and writes, per dialect, a `.setup/<dialect>.json` that ALL EIGHT bench cells
-// (rust/go/python/php × native/sdk) load at runtime and exec VERBATIM. No cell hand-writes a seed:
+// (rust/go × native/sdk) load at runtime and exec VERBATIM. No cell hand-writes a seed:
 // each execs the identical `schema` (once, at open) + `delete`+`insert` (the canonical fixture,
 // re-applied per op). This is data, not codegen — one artifact, every language reads it.
 //
@@ -40,12 +40,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // @implements BENCH-1
 const OUT_DIR = join(HERE, '.setup');
 // @implements BENCH-1
-const DIALECTS: OrmDialect[] = ['sqlite', 'mysql', 'postgres'];
+const DIALECTS: OrmDialect[] = ['sqlite', 'postgres'];
 
 /**
- * Rows per multi-row INSERT. 500 keeps every emitted statement well inside MySQL's default
- * `max_allowed_packet` and PostgreSQL's parameter-free literal path while cutting the per-op re-seed
- * from ~72,000 statements to ~150.
+ * Rows per multi-row INSERT during the untimed seed.
  */
 // @implements BENCH-1
 const INSERT_BATCH_ROWS = 500;
@@ -99,10 +97,10 @@ interface SetupDoc {
 }
 
 // @implements BENCH-1
-function writtenStatement(dialect: OrmDialect): string {
-  const line = (...cells: string[]): string => (dialect === 'mysql' ? `CONVERT(CONCAT(${cells.join(", '|', ")}) USING utf8mb4) COLLATE utf8mb4_bin` : cells.join(" || '|' || "));
+function writtenStatement(): string {
+  const line = (...cells: string[]): string => cells.join(" || '|' || ");
   const text = (column: string): string => `COALESCE(${column}, '<null>')`;
-  const published = `CAST(p.published AS ${dialect === 'mysql' ? 'CHAR' : 'TEXT'})`;
+  const published = `CAST(p.published AS TEXT)`;
   return `SELECT ${line("'user'", 'email', text('name'))} AS line FROM benchmark_users UNION ALL ` +
     `SELECT ${line("'post'", 'p.title', text('p.content'), text(published), 'u.email')} FROM benchmark_posts p JOIN benchmark_users u ON u.id = p.author_id`;
 }
@@ -122,9 +120,7 @@ for (const dialect of DIALECTS) {
   const inserts = tables.flatMap(insertStatements);
   if (dialect === 'postgres') inserts.push(...pgSeqResetStatements());
   // Refresh optimizer statistics AFTER the rows land (and after the pg SERIAL fixups). Freshly
-  // bulk-loaded tables with an index built on the empty table have stale stats, and MySQL then ignores
-  // the relation index — 3.5s on the composite comments child read, vs 17ms once analyzed. Part of the
-  // `insert` group so it re-runs on every per-op re-seed, all of it in the untimed seed.
+  // Update planner statistics as part of each untimed seed.
   inserts.push(...analyzeStatements(dialect));
   const doc: SetupDoc = {
     dialect,
@@ -136,7 +132,7 @@ for (const dialect of DIALECTS) {
     schema: [...dropStatements(dialect), ...ddl(dialect)],
     delete: deleteStatements(dialect),
     insert: inserts,
-    written: writtenStatement(dialect),
+    written: writtenStatement(),
   };
   const path = join(OUT_DIR, `${dialect}.json`);
   writeFileSync(path, JSON.stringify(doc, null, 2) + '\n');

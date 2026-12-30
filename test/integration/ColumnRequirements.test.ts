@@ -2,7 +2,7 @@
  * What a read gives with every condition left out, and of a NULL, on each database: the methods as they are written, and the
  * code generated of them.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it, onTestFinished } from 'vitest';

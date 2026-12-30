@@ -902,7 +902,7 @@ function checkCompared(col: Column<any, any>, value: unknown, use: Use, typeCast
   }
 }
 
-/** A type of texts of a cast: MySQL is sent the value of a cast without the cast. */
+/** A text cast. */
 // @implements COND-12
 const TEXT_TYPE = /^(?:text|uuid|(?:var)?char)/i;
 
@@ -922,25 +922,14 @@ function textOf(value: unknown, written: Written): unknown {
   return value;
 }
 
-/** `value` as MySQL writes it in a column of texts: an exponent has no `+`, and one of -15 or more is written out. */
-// @implements COND-12, CRUD-5-1
-function storedText(value: number | bigint | boolean): string {
-  if (typeof value === 'boolean') return value ? '1' : '0';
-  const text = String(value);
-  const [, sign, digits, fraction = '', plus, exponent] = /^(-?)(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(text) ?? [];
-  if (plus === undefined) return text;
-  if (plus === '+') return text.replace('+', '');
-  return Number(exponent) > 15 ? text : `${sign}0.${'0'.repeat(Number(exponent) - 1)}${digits}${fraction}`;
-}
-
 // @implements COND-12
 type Written = (value: number | bigint | boolean) => unknown;
 
 /** By database, what a number or a boolean compared with a text is sent as: PostgreSQL's driver sends any value as a text. */
 // @implements COND-12, GEN-4
-const WRITTEN: Readonly<Record<string, Written>> = { mysql: storedText, postgres: (value) => value };
+const WRITTEN: Readonly<Record<string, Written>> = { postgres: (value) => value };
 
-/** `value`, that the caller casts to a type of texts, as a text: MySQL is sent the value of a cast without the cast. */
+/** `value`, that the caller casts to a type of texts, as a text. */
 // @implements COND-8, COND-12
 function castToText(value: unknown, typeCast: DriverTypeCast | undefined): unknown {
   const written = WRITTEN[typeCast?.driverName as string];
@@ -1053,13 +1042,11 @@ export function comparedValue(col: Column<any, any>, value: unknown, typeCast?: 
  * text that is no such column leaves it open.
  */
 // @implements SEC-1, SQL-2
-function refuseJoined(value: unknown, text: string, columnsOfText: () => readonly Column<any, any>[], model: ColumnsHolder | undefined, typeCast?: DriverTypeCast): void {
+function refuseJoined(value: unknown, text: string, columnsOfText: () => readonly Column<any, any>[], model: ColumnsHolder | undefined): void {
   if (!(Array.isArray(value) ? value : [value]).some((v) => typeof v === 'object' && v !== null)) return;
-  const mysql = typeCast?.driverName === 'mysql';
-  // On MySQL a list is refused, or written as the values of its `IN (?)`, where the statement is written
   const isWrong = (v: unknown): boolean => {
     if (typeof v !== 'object' || v === null) return false;
-    return isListOrObject(v) ? !(mysql && Array.isArray(v)) : v !== value && (v as { isList?: boolean }).isList === true && (v as { inForm?: boolean }).inForm !== true;
+    return isListOrObject(v) ? true : v !== value && (v as { isList?: boolean }).isList === true && (v as { inForm?: boolean }).inForm !== true;
   };
   // The values of a list, also of one that `dbIn()` made
   const inList = (v: unknown): unknown => (v instanceof DBToken && !(v instanceof DBCast) && Array.isArray(v.value) ? v.value.find(isWrong) : isWrong(v) ? v : undefined);
@@ -1106,13 +1093,13 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
     if (holdsSkip(value)) throw skipAsValue(`the list of keys (${columns.map(nameOf).join(', ')})`);
     const tuples = (value as unknown[][]).map(t => t.map((v, i) => serializeCondValue(columns[i], v, typeCast, 'tuple')));
     const columnNames = columns.map(nameOf);
-    columns.forEach((col, i) => col.modelClass !== model && refuseJoined(tuples.map((t) => t[i]), col.columnName, () => [col], model, typeCast));
+    columns.forEach((col, i) => col.modelClass !== model && refuseJoined(tuples.map((t) => t[i]), col.columnName, () => [col], model));
     return ['__tuple__', new DBTupleIn(columnNames, tuples, columns.map((col) => otherTable(col, model)))];
   }
 
   // Handle SqlTypedFragment tuple: [sql`${Col} > ?`, value]
   if (isSqlTypedFragment(keyOrCol)) {
-    refuseJoined(value, keyOrCol.sql, () => columnsOf(keyOrCol), model, typeCast);
+    refuseJoined(value, keyOrCol.sql, () => columnsOf(keyOrCol), model);
     checkTexts(value, keyOrCol.sql, typeCast, model, keyOrCol);
     return [keyOrCol.sql, listOfColumn(keyOrCol.sql, keyOrCol.column, castToText(comparedTime(keyOrCol.column, value, typeCast), typeCast), model)];
   }
@@ -1125,7 +1112,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   // Column object - check if it has sqlCast
   const col = keyOrCol as Column<any, any>;
   const sqlCast = col.sqlCast;
-  if (col.modelClass !== model) refuseJoined(value, col.columnName, () => [col], model, typeCast);
+  if (col.modelClass !== model) refuseJoined(value, col.columnName, () => [col], model);
   
   // Don't wrap if value is already a DBToken (e.g., dbIn, dbNull, DBCast, etc.)
   if (value instanceof DBToken) {
@@ -1160,7 +1147,7 @@ function sqlFragmentToKeyValue(
   model?: ColumnsHolder
 ): [string, unknown] | null {
   if ('list' in frag && frag.list !== undefined) {
-    refuseJoined(frag.list.values, frag.sql, () => columnsOf(frag), model, typeCast);
+    refuseJoined(frag.list.values, frag.sql, () => columnsOf(frag), model);
     checkTexts(frag.list.values, frag.list.sql, typeCast, model, frag);
     return [frag.list.sql, listOfColumn(frag.list.sql, frag.column, castToText(comparedTime(frag.column, [...frag.list.values], typeCast), typeCast), model)];
   }
@@ -1172,7 +1159,7 @@ function sqlFragmentToKeyValue(
   const params = comparedTime('column' in frag ? frag.column : undefined, [...frag.params], typeCast) as unknown[];
   // Several values (BETWEEN ? AND ?) are the list of them, and so is one that is a list itself: it is one value
   const value = params.length === 1 && !Array.isArray(params[0]) ? params[0] : params;
-  refuseJoined(value, frag.sql, () => columnsOf(frag), model, typeCast);
+  refuseJoined(value, frag.sql, () => columnsOf(frag), model);
   return [frag.sql, castToText(value, typeCast)];
 }
 

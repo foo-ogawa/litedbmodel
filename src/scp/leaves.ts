@@ -49,16 +49,14 @@ import { isResendableStatement, rawExecute, rawExecuteAsync } from './raw';
 import { assertFindHardLimit, assertRelationHardLimit } from './limit-config';
 import { checkWriteAllowed, withReadOnly, type TransactionOptions } from './tx-options';
 import { castColumns } from './cast';
-import type { _CapGuard, _ExecOptions, _KeyRead, _StatementPart, _TransactionOptions, _WrittenKeys, _Pair } from './leaf-transport';
-import type { KeyRead, MysqlKeys } from './makesql/mysql-returning';
+import type { _CapGuard, _ExecOptions, _StatementPart, _TransactionOptions, _Pair } from './leaf-transport';
 import { renderPlaceholders, type Dialect } from './makesql/handler';
 import { pageCountText } from './makesql/compile-select';
-import { ABSENT, assertOneValue, DECIMAL_MARK, encodeJsonArrayParam, encodeJsonDocument, writeScales } from './makesql/json-array';
+import { ABSENT, assertOneValue, encodeJsonArrayParam, encodeJsonDocument } from './makesql/json-array';
 import { isNumeral } from '../value-types';
-import { laidOut } from './makesql/value-lists';
 import { childrenOf, distinctKeys, fractionKey, tupleOf, keysToMatch, withEqualKeys, type PairKey } from './grouping';
 import { formatLocalDate, formatLocalDateTime, formatUTCDate, jsonIntegerList, pgArrayElements } from '../TypeCast';
-import { bitColumns, bitValue, materializeCell, readBits } from './coltype';
+import { bitColumns, materializeCell, readBits } from './coltype';
 import { makeLikeString } from '../DBValues';
 
 /**
@@ -75,7 +73,7 @@ export interface LeafContext {
 }
 
 /**
- * The ASYNC environment boundary (live PG / MySQL, run via a generated module's `bindAsync`). Carries
+ * The ASYNC environment boundary (live PG, run via a generated module's `bindAsync`). Carries
  * the async execute/run seam ({@link AsyncExecutionContext}) instead of the sync one.
  */
 // @implements GEN-8
@@ -134,8 +132,8 @@ function toBcInt(v: number | bigint): bigint {
 
 /**
  * Encode a value list for the driver: a bound scalar passes through; an ARRAY element (a key set, or a
- * batch record list, bound as ONE param — `= ANY(?)` / `json_each(?)`, and of MySQL the records, `JSON_TABLE(?)`) binds as the
- * raw array on PostgreSQL and as a single JSON string on MySQL/SQLite (the `makesql` locked model).
+ * batch record list, bound as ONE param — `= ANY(?)` / `json_each(?)`) binds as the
+ * raw array on PostgreSQL and as a single JSON string on SQLite (the `makesql` locked model).
  *
  * The JSON encoding is the SHARED one ({@link encodeJsonArrayParam}) — the same encoder the imperative
  * `listFormatter` path uses, so the generated and imperative paths cannot drift on bigint / boolean
@@ -152,50 +150,28 @@ function encodeParams(params: readonly unknown[], dialect: Dialect, byHand = fal
   });
 }
 
-/** A statement of the generated code with its lists laid out ({@link laidOut}) and the scales of a batch written ({@link writeScales}). */
-// @implements SQL-2, COL-3
-function finalOf(sql: string, params: unknown[]): { sql: string; params: unknown[] } {
-  const laid = laidOut(sql, params);
-  return laid.sql.startsWith(DECIMAL_MARK) ? { sql: writeScales(laid.sql.slice(DECIMAL_MARK.length), laid.params), params: laid.params } : laid;
-}
-
 /**
  * Prepare a statement for the seam: render `?`→`$N`, encode params, and
  * carry the ONE {@link StatementIntent} both seams take. The intent picks the CONNECTION
  * ({@link import('./connection-routing').resolvePool}) — a write goes to the WRITER whichever seam it
- * runs on — and carries the `keys` a write on MySQL gives the primary keys of its rows by.
+ * runs on.
  */
 // @implements SQL-1, RW-1, CRUD-4-1
-export function prepareSql(p: { sql: string; params: unknown[]; write: boolean; db?: string | null; keys?: MysqlKeys; byHand?: boolean }, dialect: Dialect): { sql: string; bound: unknown[]; intent: StatementIntent } {
-  const { sql: text, params } = finalOf(p.sql, p.params);
-  const sql = renderPlaceholders(text, dialect);
-  const bound = encodeParams(params, dialect, p.byHand);
+export function prepareSql(p: { sql: string; params: unknown[]; write: boolean; db?: string | null; byHand?: boolean }, dialect: Dialect): { sql: string; bound: unknown[]; intent: StatementIntent } {
+  const sql = renderPlaceholders(p.sql, dialect);
+  const bound = encodeParams(p.params, dialect, p.byHand);
   // A JSON column is declared a string: its cell is the document's text (`./coltype`).
-  const { write, db, keys } = p;
+  const { write, db } = p;
   // A read is sent once more after a connection error when it may be, as a statement of `DBModel` is
   const resend = write ? undefined : isResendableStatement;
   const intent: StatementIntent =
-    keys !== undefined ? (db != null ? { write, db, json: 'text', keys } : { write, json: 'text', keys }) : db != null ? { write, db, json: 'text', resend } : { write, json: 'text', resend };
+    db != null ? { write, db, json: 'text', resend } : { write, json: 'text', resend };
   return { sql, bound, intent };
 }
 
 /** A read of `query()`, whose call is `Model.query:…`. */
 // @implements RAW-1
 const isByHand = (call: string): boolean => call.includes('.query:');
-
-/** What the connection gives the keys of the written rows by: a read has the last part of the write, its WHERE. */
-// @implements CRUD-4-1
-function keysOf(declared: Value, parts: readonly _StatementPart[] | null | undefined, dialect: Dialect): MysqlKeys | undefined {
-  const keys = declared as unknown as _WrittenKeys | null;
-  if (keys === null) return undefined;
-  const read = (r: _KeyRead | null, last?: _StatementPart): KeyRead | null => {
-    if (r === null) return null;
-    const statement = statementOf(r.sql, r.params, last === undefined ? null : [last])!;
-    const { sql, params } = finalOf(statement.sql, statement.params);
-    return { sql, params: encodeParams(params, dialect), tail: r.tail };
-  };
-  return { ...keys, before: read(keys.before, parts?.[parts.length - 1]), after: read(keys.after), duplicates: read(keys.duplicates) };
-}
 
 /**
  * The row cap of a capped statement: a `relation` names the capped relation, `''` is the cap of a `find`
@@ -280,7 +256,7 @@ function elementAs(type: string, v: unknown, model: string, field: string): unkn
 
 /**
  * `v`, a value of a column declared a `type`. An integer is a Float too, and a whole number an Int, as are the digits of
- * one (a sum of PostgreSQL and MySQL is a decimal); any other type fails.
+ * one (a sum of PostgreSQL is a decimal); any other type fails.
  */
 // @implements COL-8-1
 function declared(v: unknown, type: 'int' | 'float' | 'bool', model: string, field: string): unknown {
@@ -288,14 +264,6 @@ function declared(v: unknown, type: 'int' | 'float' | 'bool', model: string, fie
   if (is === { int: 'bigint', float: 'number', bool: 'boolean' }[type]) return v;
   if (type === 'float' && is === 'bigint') return Number(v);
   if (type === 'int' && (Number.isSafeInteger(v) || (is === 'string' && /^-?\d+$/.test(v as string)))) return materializeCell(v, 'int', field);
-  if (type !== 'float') {
-    const bit = bitValue(v, field);
-    if (bit !== v) {
-      if (type === 'int') return bit;
-      if (bit === 0n || bit === 1n) return bit === 1n;
-      throw mismatch(model, field, type, bit);
-    }
-  }
   throw mismatch(model, field, type, v);
 }
 
@@ -414,7 +382,7 @@ export function hexText(base64: string | Uint8Array): string {
   return bytes.toString('hex');
 }
 
-/** `text`, given for a DECIMAL column, as it is; one that writes no number fails: MySQL and SQLite would take it for another value. */
+/** `text`, given for a DECIMAL column, as it is; one that writes no number fails: SQLite would take it for another value. */
 // @implements COL-4, GEN-11
 export function numeral(text: string): string {
   if (!isNumeral(text)) throw new Error('litedbmodel numeral: expected a text that writes a number, got another text');
@@ -512,12 +480,12 @@ export function leafHandlers(ctx: LeafContext) {
       const prepared = prepareSql({ ...stmt, write: true, db: opts?.db }, ctx.dialect);
       return toBcInt(seamRun(ctx.exec, prepared.sql, prepared.bound, prepared.intent).changes);
     },
-    writeReturning<T>(sql: string, params: unknown[], keys: Value, _call: string, _lead: string, _at: unknown, _paramsAt: unknown, declared: Value, fields: ResultFields, read: ReadRows<T>): T[] {
+    writeReturning<T>(sql: string, params: unknown[], _call: string, _lead: string, _at: unknown, _paramsAt: unknown, declared: Value, fields: ResultFields, read: ReadRows<T>): T[] {
       checkWriteAllowed(ctx.exec, 'WRITE');
       const opts = declared as _ExecOptions | null;
       const stmt = statementOf(sql, params, opts?.parts);
       if (stmt === null) return [];
-      const prepared = prepareSql({ ...stmt, write: true, db: opts?.db, keys: keysOf(keys, opts?.parts, ctx.dialect) }, ctx.dialect);
+      const prepared = prepareSql({ ...stmt, write: true, db: opts?.db }, ctx.dialect);
       return shaped(seamExecuteSafe(ctx.exec, prepared.sql, prepared.bound, prepared.intent), opts, fields, read, ctx.dialect);
     },
     writable(_call: string, _db: string | null): bigint {
@@ -549,7 +517,7 @@ export function leafHandlers(ctx: LeafContext) {
 }
 
 /**
- * The ASYNC leaves for a generated module's `bindAsync(leaves)` (live PG / MySQL). Only the statement
+ * The ASYNC leaves for a generated module's `bindAsync(leaves)` (live PG). Only the statement
  * leaves differ — the twins of {@link leafHandlers}' over the async seam; the value leaves are the SAME
  * implementations, returned as values (`bindAsync` does not await a value).
  */
@@ -579,12 +547,12 @@ export function leafHandlersAsync(ctx: AsyncLeafContext) {
       const prepared = prepareSql({ ...stmt, write: true, db: opts?.db }, ctx.dialect);
       return toBcInt((await seamRunAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent)).changes);
     },
-    async writeReturning<T>(sql: string, params: unknown[], keys: Value, _call: string, _lead: string, _at: unknown, _paramsAt: unknown, declared: Value, fields: ResultFields, read: ReadRows<T>): Promise<T[]> {
+    async writeReturning<T>(sql: string, params: unknown[], _call: string, _lead: string, _at: unknown, _paramsAt: unknown, declared: Value, fields: ResultFields, read: ReadRows<T>): Promise<T[]> {
       checkWriteAllowed(ctx.execAsync, 'WRITE');
       const opts = declared as _ExecOptions | null;
       const stmt = statementOf(sql, params, opts?.parts);
       if (stmt === null) return [];
-      const prepared = prepareSql({ ...stmt, write: true, db: opts?.db, keys: keysOf(keys, opts?.parts, ctx.dialect) }, ctx.dialect);
+      const prepared = prepareSql({ ...stmt, write: true, db: opts?.db }, ctx.dialect);
       return shaped(await seamExecuteAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent), opts, fields, read, ctx.dialect);
     },
     writable(_call: string, _db: string | null): bigint {

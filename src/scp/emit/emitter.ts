@@ -32,11 +32,9 @@ import type { DialectName } from '../dialect';
 import type { LimitConfig } from '../../types';
 import { compileSelect, lockStatement, type SelectDesc } from '../makesql/compile-select';
 import { compileWhere, formatterFor } from '../makesql/compile';
-import { ABSENT, DECIMAL_LIST, DECIMAL_MARK, GIVEN, listColumnJson, tupleInPredicate, typeNamed, type Given } from '../makesql/json-array';
-import { LIST_MARK, LIST_START } from '../makesql/value-lists';
+import { ABSENT, GIVEN, listColumnJson, tupleInPredicate, typeNamed, type Given } from '../makesql/json-array';
 import { deriveReadRow, type ReadRow } from '../makesql/outtype';
-import { compileWriteNode, keysOfWhole, type TxOp } from '../makesql/tx';
-import type { KeyRead, MysqlKeys } from '../makesql/mysql-returning';
+import { compileWriteNode, type TxOp } from '../makesql/tx';
 import { compileRelationOp, KeyPlace, parentKeyCols, relationGuard, targetKeyCols, type RelationDecl } from '../relation';
 import { Dyn, elementOf, expr, fromPortable, givenAs, nonNull, Optional, orNull, timeText, type Expr, type HeldRelation, type PType, type RowType } from './value';
 import { selected, type Selected } from './select';
@@ -65,7 +63,7 @@ function inOwnDatabase(model: Model): boolean {
 
 /** The language a module is generated for: a position in a statement is counted as its strings are. */
 // @implements GEN-1, GEN-13-1
-export type TargetLanguage = 'go' | 'rust' | 'python' | 'php' | 'typescript';
+export type TargetLanguage = 'go' | 'rust' | 'typescript';
 
 /** The relations a read loads, each with the relations loaded under it. */
 // @implements REL-1
@@ -229,13 +227,6 @@ function pairCells(pair: string, type: string): string[] {
 /** The class of the methods the application does not call. BC leaves out of its result what is not exported. */
 // @implements GEN-7
 const STEPS = 'Steps';
-
-/** `text`, the head of a statement, marked where the statement, `text` and `more`, has lists that are laid out at the call, and where a batch of it has a DECIMAL key. */
-// @implements SQL-2, COL-3
-const marked = (text: string, ...more: readonly string[]): string => {
-  const has = (part: string, of: (t: string) => string = (t) => t): boolean => [text, ...more].some((t) => of(t).includes(part));
-  return `${has(LIST_START) ? LIST_MARK : ''}${has(`${DECIMAL_LIST} PATH`) ? DECIMAL_MARK : ''}${text}`;
-};
 
 // @implements GEN-1
 export class EmitContext {
@@ -479,7 +470,7 @@ export class EmitContext {
   private assertNoHook(op: string): void {
     if (this.language === 'typescript') return;
     if (!DBModel.getMiddlewares().some((m) => typeof (m.getCurrentContext() as Record<string, unknown>)[op] === 'function')) return;
-    const register = { go: 'RegisterMiddleware', python: 'use()', php: 'use_()', rust: 'register_method_hook()' }[this.language];
+    const register = { go: 'RegisterMiddleware', rust: 'register_method_hook()' }[this.language];
     throw new Unsupported(`a middleware registered by DBModel.use has a '${op}' hook, which the generated ${this.language} code would not run: register it where the TypeScript application starts, in no file the generation reads, and write the hook for ${this.language} too (${register})`);
   }
 
@@ -1104,12 +1095,7 @@ export class EmitContext {
     const [ports, skipped] = this.ports('values', model, values);
     if (Object.keys(ports).length === 0) throw new Unsupported('a create needs at least one value');
     const op = this.compile(model, 'Insert', { ...ports, ...conflictPorts(conflict) }, returning);
-    const given = (c: string): string => {
-      if (skipped.has(c)) throw new Unsupported(`MySQL returns the primary key a create was given: '${c}' cannot be left out`);
-      return this.slot(ports[`values.${c}`]);
-    };
-    const fixed = this.keysGiven(model, returning, conflict.onConflict);
-    return this.write(model, op, this.writing(op, call, model, skipped, [], this.places(op, ports, fixed)), returning, call, undefined, undefined, (row) => `[{ ${row(given)} }]`);
+    return this.write(model, this.writing(op, call, model, skipped, [], this.places(op, ports, [])), returning, call);
   }
 
   // @implements GEN-2, GEN-4, MODEL-3
@@ -1121,33 +1107,25 @@ export class EmitContext {
     const text = (v: unknown): string => (v instanceof Dyn ? v.expr.text : this.slot(v instanceof DBToken ? v.value : v));
     const kept = Object.keys(where).filter((c) => `set.${c}` in ports && !Array.isArray(where[c]) && text(where[c]) === text(ports[`set.${c}`]));
     const op = this.compile(model, 'Update', { ...ports, where, scope: this.scopeOf(model), kept: kept.join() }, returning);
-    return this.write(model, op, this.writing(op, call, model, skipped, optional, this.places(op, ports, this.keysGiven(model, returning))), returning, call);
+    return this.write(model, this.writing(op, call, model, skipped, optional, this.places(op, ports, [])), returning, call);
   }
 
   // @implements GEN-2, MODEL-3
   remove(model: Model, conds: readonly Condition[], returning: boolean, call: Call): Keys | undefined {
     const [where, optional] = this.own(model, conds, 'DELETE');
     const op = this.compile(model, 'Delete', { where, scope: this.scopeOf(model) }, returning);
-    return this.write(model, op, this.writing(op, call, model, new Map(), optional), returning, call);
+    return this.write(model, this.writing(op, call, model, new Map(), optional), returning, call);
   }
 
   // @implements CRUD-8, GEN-2
   insertMany(model: Model, rows: BatchRows, conflict: Conflict, returning: boolean, call: Call): Keys | undefined {
-    const { autoInc } = getPrimaryKey(model);
-    // MySQL makes the value of a record that has none, and its key is known another way: such records are a statement of their own.
-    const made = returning && this.dialect === 'mysql' ? autoInc : null;
-    const batch = this.batch(model, rows, made);
-    // MySQL makes a 0 too: a run of records that have it is written as given, and its keys are known as those of records with none.
-    const auto = made !== null && batch.columns.includes(made) ? made : null;
-    const groups = auto !== null || batch.skipped.length > 0 || rows.size !== undefined ? batch.groups(undefined, auto) : undefined;
+    const batch = this.batch(model, rows);
+    const groups = batch.skipped.length > 0 || rows.size !== undefined ? batch.groups() : undefined;
     const ports = Object.fromEntries([...batch.columns.map((c) => [`values.${c}`, groups === undefined ? batch.list(c) : new Raw(groups.column(c))]), ...Object.entries(batch.bySql).map(([c, sql]) => [`values.${c}`, sql])]);
-    if (made !== null && made in batch.bySql) throw new Unsupported(`MySQL returns the primary key a create was given: '${made}' needs a value, which is not SQL`);
     const insert = (values: Record<string, unknown>): TxOp => this.compile(model, 'Insert', { batch: 'true', bytes: batch.bytes, ...values, ...conflictPorts(conflict) }, returning, groups === undefined ? batch.records : () => groups.rows);
     const op = insert(ports);
-    const none = auto !== null && batch.skipped.includes(auto) ? `${groups!.flag(auto)} || ` : '';
-    const without = auto !== null ? { when: `${none}${groups!.zero()}`, op: insert(Object.fromEntries(Object.entries(ports).filter(([c]) => c !== `values.${auto}`))) } : undefined;
     const skipped = new Map(batch.skipped.map((c) => [c, groups!.flag(c)]));
-    return this.write(model, op, this.writing(op, call, model, skipped, [], this.placesOf(op, batch, [...(op.keys?.given ?? []), ...(auto === null ? [] : [auto])])), returning, call, groups, groups === undefined ? noRecord(rows) : undefined, (row) => `${batch.records()}.map((r) => ({ ${row((c) => `r.${c}`)} }))`, without);
+    return this.write(model, this.writing(op, call, model, skipped, [], this.placesOf(op, batch, [])), returning, call, groups, groups === undefined ? noRecord(rows) : undefined);
   }
 
   // @implements CRUD-6, CRUD-8, MODEL-3
@@ -1169,13 +1147,13 @@ export class EmitContext {
       ...Object.entries(batch.bySql).map(([c, sql]) => [`set.${c}`, sql]),
     ]);
     const op = this.compile(model, 'Update', { batch: 'true', bytes: batch.bytes, ...ports, scope: this.scopeOf(model) }, returning, groups === undefined ? batch.records : () => groups.rows);
-    return this.write(model, op, this.writing(op, call, model, new Map(), [], this.placesOf(op, batch, names)), returning, call, groups, none);
+    return this.write(model, this.writing(op, call, model, new Map(), [], this.placesOf(op, batch, names)), returning, call, groups, none);
   }
 
   /** A statement that is not of a model. @returns the number of its rows, kept in `name`; none is kept with no name. */
   // @implements RAW-2, GEN-2, RAW-2-3
   execute(statement: { sql: string; params: readonly unknown[] }, db: string | undefined, name: string | undefined): Expr {
-    const call = `Db.runSQL(${quote(marked(statement.sql))}, [${this.slots(statement.sql, statement.params)}]${db === undefined ? '' : `, ${quote(db)}`})`;
+    const call = `Db.runSQL(${quote(statement.sql)}, [${this.slots(statement.sql, statement.params)}]${db === undefined ? '' : `, ${quote(db)}`})`;
     if (name !== undefined) return expr(this.const(name, 'Int', call), 'int');
     this.run(call);
     return expr('', 'int');
@@ -1344,9 +1322,7 @@ export class EmitContext {
     // A batch's one JSON `?` takes the records.
     const bound = (p: unknown): unknown => (isBatchRows(p) ? new Raw(records()) : p);
     const shape = op.shape && { ...op.shape, lists: op.shape.lists.map((l) => (l.tailParams === undefined ? l : { ...l, tailParams: l.tailParams.map(bound) })) };
-    const read = <R extends KeyRead | null>(r: R): R => (r === null ? r : { ...r, params: r.params.map(bound) });
-    const keys = op.keys?.plan == null ? op.keys : { ...op.keys, plan: { ...op.keys.plan, before: read(op.keys.plan.before), after: read(op.keys.plan.after), duplicates: read(op.keys.plan.duplicates) } };
-    return { ...op, params: op.params.map(bound), ...(shape === undefined ? {} : { shape }), ...(keys === undefined ? {} : { keys }) };
+    return { ...op, params: op.params.map(bound), ...(shape === undefined ? {} : { shape }) };
   }
 
   /**
@@ -1367,9 +1343,7 @@ export class EmitContext {
       }
       at += list.tailParams?.length ?? 0;
     }
-    // Of the keys a create gives back, some are the values of the call: a hook cannot give others in their place.
-    const given = op.keys !== undefined && op.keys.plan !== null && (op.keys.given.length > 0 || op.keys.idOrGiven === true);
-    return given ? [...places, '!'] : places;
+    return places;
   }
 
   /** {@link places} of a batch: a column some record may leave out is read only, as `fixed` is. */
@@ -1378,12 +1352,6 @@ export class EmitContext {
     const place = (column: string): number | '@' => (this.dialect === 'postgres' ? op.params.findIndex((p) => (p as { __batchArray?: { column?: string } } | null)?.__batchArray?.column === column) : '@');
     const hex = this.dialect === 'postgres' ? [] : batch.bytes.split(',');
     return batch.columns.map((c) => `${c}${fixed.includes(c) || batch.skipped.includes(c) ? '!' : '='}${place(c)}${hex.includes(c) ? 'x' : ''}`);
-  }
-
-  /** The columns whose values MySQL is asked for the keys of the written rows by, or that are those keys. */
-  // @implements GEN-13, CRUD-4-1
-  private keysGiven(model: Model, returning: boolean, conflict: Column | Column[] = []): readonly string[] {
-    return returning && this.dialect === 'mysql' ? [...getPrimaryKey(model).columns, ...columnsToNames([conflict].flat())] : [];
   }
 
   /** A write as a statement: whole, or from the first list with an item that may be left out on, in parts. */
@@ -1406,21 +1374,17 @@ export class EmitContext {
       l,
       [...l.items.map((item) => ({ skipped: (item.column === undefined ? undefined : skipped.get(item.column)) ?? 'false', sql: item.sql, params: item.params ?? [] })), ...(i === rest.length - 1 ? optional : [])],
       l.lead === ' SET ',
-      i === rest.length - 1 ? laterOf(op.keys?.plan) : 0,
     ));
     return { sql: head.sql, params: head.params, call: name, parts: parts.join(', ') };
   }
 
   /**
    * @param none When it holds, the write sends nothing: in {@link groups}, of one of them.
-   * @param given The rows of a create by what it gives, of which `row` writes one.
-   * @param other The write whose keys are the answer where `when` holds.
    */
   // @implements GEN-1, GEN-5
-  private write(model: Model, op: TxOp, s: Statement, returning: boolean, call: Call, groups?: Groups, none?: string, given?: (row: (value: (column: string) => string) => string) => string, other?: { readonly when: string; readonly op: TxOp }): Keys | undefined {
+  private write(model: Model, s: Statement, returning: boolean, call: Call, groups?: Groups, none?: string): Keys | undefined {
     const pkey = getPrimaryKey(model);
     const name = call.name ?? 'written';
-    const keys = op.keys;
     const db = this.databaseOf(model);
     if (groups !== undefined || none !== undefined) {
       const asked = `Db.writable(${quote(s.call ?? '')}, ${db === undefined ? 'null' : quote(db)})`;
@@ -1428,44 +1392,21 @@ export class EmitContext {
       if (groups?.sliced !== true) this.run(asked);
       else if (none !== undefined) this.const('sent', 'Int', `${groups.list}.length === 0 ? 0 : ${asked}`);
     }
-    if (!returning || keys?.plan === null) {
+    if (!returning) {
       const run = this.leaf('writeSQL', s, { db: this.databaseOf(model) });
       if (groups === undefined && none === undefined) this.run(run);
       else if (groups === undefined) this.const(name, 'Int', `${none} ? 0 : ${run}`);
       else this.run(`${groups.list}.map((${groups.param}) => ${none === undefined ? run : `(${none} ? 0 : ${run})`})`);
-      if (!returning) return undefined;
+      return undefined;
     }
     // The class of a key is the application's when `values` is a list of it ({@link pkeyResult}).
     const mixed = new Set(pkey.columns.map((c) => sqlTypeToBcScalar(this.columnTypes(model)[c]))).size > 1;
     const { read, type } = this.readRow(model, pkey.columns, `${mixed ? '' : '_'}${shortName(model)}Key`);
-    const own = (text: string): Keys => {
-      this.declare(type);
-      return { text: this.const(`${name}Keys`, `${type.name}[]`, text), model, row: type, typed: true };
-    };
-    if (keys?.plan === null) return own(given!((value) => pkey.columns.map((c) => `${c}: ${value(c)}`).join(', ')));
-    // @implements CRUD-4-1
-    const one = (of: TxOp, row: RowType): string => this.leaf('writeReturning', s, { type: row.name, db: this.databaseOf(model), cast: this.castOf(read, model), later: laterOf(of.keys?.plan) }, this.keysOf(of, s));
-    // @implements CRUD-4-1
-    const made = keys !== undefined && (keys.given.length > 0 || keys.idOrGiven === true);
-    // Beside what the call gave, the insert id, if it is of a column. No row was written where there is no row.
-    const id = keys?.plan.idColumn;
-    const row: RowType = !made ? type : { obj: id === '' ? { [NOTHING]: { opt: 'int' } } : { [id!]: type.obj[id!] }, name: `_${shortName(model)}Made` };
-    this.declare(row);
-    // @implements CRUD-4-1
-    const run = other === undefined ? one(op, row) : `(${other.when} ? ${one(other.op, row)} : ${one(op, row)})`;
+    this.declare(type);
+    const row = type;
+    const run = this.leaf('writeReturning', s, { type: row.name, db, cast: this.castOf(read, model) });
     const text = this.const(name, `${row.name}[]`, groups === undefined ? (none === undefined ? run : `${none} ? [] : ${run}`) : `Db.concat<${row.name}>(${groups.list}.map((${groups.param}) => ${none === undefined ? run : `(${none} ? [] : ${run})`}))`);
-    if (!made) return { text, model, row: type };
-    if (id === '') return own(`${text}.length === 0 ? [] : ${given!((value) => pkey.columns.map((c) => `${c}: ${value(c)}`).join(', '))}`);
-    return own(`${text}.map((r) => (${given!((value) => pkey.columns.map((c) => `${c}: ${c !== id ? value(c) : keys!.idOrGiven === true ? `r.${c} === 0 ? ${value(c)} : r.${c}` : `r.${c}`}`).join(', ')).slice(1, -1)}))`);
-  }
-
-  /** `keys` of a write, as its leaf takes them. */
-  // @implements CRUD-4-1
-  private keysOf(op: TxOp, s: Statement): string {
-    const plan = (s.parts === undefined ? keysOfWhole(op) : op.keys)?.plan;
-    if (plan == null) return 'null';
-    const read = (r: KeyRead | null, later = 0): string => (r === null ? 'null' : `{ sql: ${quote(marked(r.sql, r.tail, s.parts ?? ''))}, params: [${this.slots(r.sql, r.params, later)}], tail: ${quote(r.tail)} }`);
-    return `{ idColumn: ${quote(plan.idColumn)}, before: ${read(plan.before)}, after: ${read(plan.after, plan.anchorSql === '' ? laterOf(plan) : 1)}, anchorSql: ${quote(plan.anchorSql)}, counted: ${plan.counted}, skipsDuplicate: ${plan.skipsDuplicate}, duplicates: ${read(plan.duplicates)} }`;
+    return { text, model, row: type };
   }
 
   /** The records of a batch write: a list per column on PostgreSQL, one list of records elsewhere. A null in the column `made` is left out. */
@@ -1535,7 +1476,6 @@ export class EmitContext {
       // Records that leave out other columns are in another run, unless each says so to the statement.
       const bits = told !== undefined ? '0' : skipped.map((c, i) => `(r.${flag(c)} ? ${2 ** i} : 0)`).join(' + ') || '0';
       if (told === undefined && skipped.length > 52) throw new Unsupported('the records of a batch may leave out at most 52 columns');
-      // Where MySQL makes the id of some records only, by a NULL or a 0, a negative number keeps each run of one kind apart.
       let by = bits;
       const zero = (row: string): string => (nonNull(record!.obj[auto!]) === record!.obj[auto!] ? `${row}.${auto} === 0` : `(${row}.${auto} ?? 1) === 0`);
       if (auto !== null) {
@@ -1648,8 +1588,6 @@ export class EmitContext {
     switch (this.spec.language) {
       case 'typescript':
         return sql.length;
-      case 'python':
-        return [...sql].length;
       default:
         return Buffer.byteLength(sql);
     }
@@ -1663,16 +1601,16 @@ export class EmitContext {
 
   /** The call of a leaf. Its options are written only when a statement has one: every field, as bc takes a record. */
   // @implements BC-1, GEN-13-1
-  private leaf(name: string, s: Statement, o: { readonly db?: string; readonly guard?: Guard; readonly cast?: string; readonly later?: number; readonly type?: string }, key?: string, columns?: string): string {
+  private leaf(name: string, s: Statement, o: { readonly db?: string; readonly guard?: Guard; readonly cast?: string; readonly later?: number; readonly type?: string }): string {
     const guard = o.guard === undefined ? undefined : `{ limit: ${o.guard.limit}, model: ${o.guard.model === undefined ? 'null' : quote(o.guard.model)}, relation: ${quote(o.guard.relation)} }`;
     const options = [o.db, s.parts, guard, o.cast].every((x) => x === undefined)
       ? ''
       : `, { db: ${o.db === undefined ? 'null' : quote(o.db)}, parts: ${s.parts === undefined ? 'null' : `[${s.parts}]`}, guard: ${guard ?? 'null'}, cast: ${o.cast ?? 'null'} }`;
     const where = s.where ?? { lead: '', at: 0, paramsAt: 0 };
-    const sql = marked(s.sql, ...(s.parts === undefined ? [] : [s.parts]));
+    const sql = s.sql;
     // A condition of a hook goes at `at` of the statement, after the mark of it.
     const at = s.parts === undefined && s.where !== undefined ? where.at + sql.length - s.sql.length : where.at;
-    return `Db.${name}${o.type === undefined ? '' : `<${o.type}>`}(${quote(sql)}, [${this.slots(s.sql, s.params, s.parts === undefined ? o.later : 0)}], ${key === undefined ? '' : `${key}, `}${quote(s.call ?? '')}, ${quote(where.lead)}, ${at}, ${where.paramsAt}${columns === undefined ? '' : `, ${quote(columns)}`}${options})`;
+    return `Db.${name}${o.type === undefined ? '' : `<${o.type}>`}(${quote(sql)}, [${this.slots(s.sql, s.params, s.parts === undefined ? o.later : 0)}], ${quote(s.call ?? '')}, ${quote(where.lead)}, ${at}, ${where.paramsAt}${options})`;
   }
 
   /** The params of `sql`: one for each value it takes, but for those the connection gives `later`. */
@@ -1924,8 +1862,6 @@ function noRecord(rows: BatchRows): string | undefined {
   return rows.source === undefined ? undefined : `${rows.source.rows.text}.length === 0`;
 }
 
-/** The column of a row of no column: it is `null`. */
-const NOTHING = '_nothing';
 
 /** The field a record has a value in when it writes a column. */
 // @implements COND-6
@@ -1951,12 +1887,6 @@ function split(conds: readonly Condition[]): [Conds, Optional[], SubqueryWithOpt
     conds.filter((c): c is Optional => c instanceof Optional),
     conds.filter((c): c is SubqueryWithOptional => c instanceof SubqueryWithOptional),
   ];
-}
-
-/** The params the connection gives a write of some of its records ({@link MysqlKeys.duplicates}). */
-// @implements CRUD-5-1
-function laterOf(plan: MysqlKeys | null | undefined): number {
-  return plan?.duplicates == null ? 0 : 3;
 }
 
 // @implements SQL-2

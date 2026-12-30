@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- 対応言語を TypeScript・Go・Rust、対応 DB を PostgreSQL・SQLite に限定しました。 以前の runtime 向けに生成したコードは再生成が必要です。
+- PostgreSQL で `closeAllPools()` の後に利用者の pool を使い続けると、別の SQL に同じ prepared statement 名を割り当てて実行に失敗する不具合を修正しました。
+
 ## [2.4.1] - 2026-12-31
 
 **型の違う値を渡している所は、SQL を送る前に失敗する。上げる前に、次の書き方が在るかを確かめる。** 前は、値を黙って別の型に直していた。DB と書き方によっては、違う行を読み・書き替え・削除していた。

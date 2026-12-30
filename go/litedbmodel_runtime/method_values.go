@@ -21,9 +21,7 @@ type methodValues struct {
 	places string
 	// params are those of the whole statement, and parts what it may leave out ([statementOf]).
 	params, parts []wire.WireValue
-	// records is the list of the records of a batch, once a hook set a value of them.
-	records *wire.WireValue
-	rows    []wire.WireValue
+	rows          []wire.WireValue
 	// given: a hook gave the rows. rowless: the statement gives none a hook could replace.
 	given, rowless bool
 	// err is the first thing a hook set that cannot be. It fails the operation.
@@ -54,7 +52,7 @@ func (c *MethodCall) Values(column string) (values []any, ok bool) {
 // [MethodCall.Where] binds: a time and a JSON document are text, and bytes are base64. The operation fails, with nothing sent,
 // when the statement
 // does not write the column or the value cannot be another one: SQL, a key of an updateMany, a column some records leave
-// out, or a value MySQL gives the primary keys back by.
+// out.
 // @implements GEN-13
 func (c *MethodCall) Set(column string, values ...any) {
 	if err := c.set(column, values); err != nil && c.err == nil {
@@ -98,7 +96,6 @@ func (c *MethodCall) set(column string, values []any) error {
 	switch {
 	case at < 0:
 		records := c.recordsWith(column, cells)
-		c.records = &records
 		c.params = withRecords(c.params, records)
 	case c.isBatch():
 		c.params[at] = wire.WireListOf(cells)
@@ -114,7 +111,7 @@ func (c *MethodCall) set(column string, values []any) error {
 func (c *MethodCall) Rows() Rows { return Rows{c.rows} }
 
 // SetRows gives the caller rows ([NewRows]) in place of the statement's own, after next or without it. The operation fails when
-// its caller gets no rows of the statement: a write without returning, and a create on MySQL that gives back a key it was given.
+// its caller gets no rows of the statement: a write without returning.
 // @implements GEN-13
 func (c *MethodCall) SetRows(rows Rows) {
 	if (c.rowless || strings.HasSuffix(c.places, "!")) && c.err == nil {
@@ -240,23 +237,4 @@ func withRecords(params []wire.WireValue, records wire.WireValue) []wire.WireVal
 		}
 	}
 	return out
-}
-
-// keysWithRecords is the `keys` record of a write on MySQL ([writtenKeysOf]) whose reads take records for the list of them.
-// @implements GEN-13, CRUD-4-1
-func keysWithRecords(keys wire.WireRow, records wire.WireValue) wire.WireRow {
-	fields := slices.Clone(keys.Entries())
-	for i, f := range fields {
-		if !f.Val.IsRow() {
-			continue
-		}
-		read := slices.Clone(f.Val.Entries)
-		for k := range read {
-			if read[k].Key == "params" {
-				read[k].Val = wire.WireListOf(withRecords(read[k].Val.Items, records))
-			}
-		}
-		fields[i].Val = wire.WireRowOf(read)
-	}
-	return wire.WireRowOfFields(fields)
 }

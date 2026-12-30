@@ -50,7 +50,6 @@ impl IsolationLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     Postgres,
-    Mysql,
     Sqlite,
 }
 
@@ -61,7 +60,6 @@ impl Dialect {
     pub fn parse(name: &str) -> Result<Dialect, SqlFailure> {
         match name {
             "postgres" => Ok(Dialect::Postgres),
-            "mysql" => Ok(Dialect::Mysql),
             "sqlite" => Ok(Dialect::Sqlite),
             other => Err(tx_failure(&format!("scp tx: unknown dialect '{other}'"))),
         }
@@ -71,11 +69,9 @@ impl Dialect {
 /// The isolation prelude split into (before-BEGIN, after-BEGIN) statements the driver runs around
 /// its own `BEGIN` (Phase B / #82): because
 /// each driver's [`crate::driver::Driver::begin_tx`] issues the plain `BEGIN` itself, the isolation
-/// SET is delivered as prelude statements it runs BEFORE (MySQL — the SET scopes the next tx) or
-/// AFTER (Postgres — the SET is valid as the first in-tx statement) that `BEGIN`.
+/// SET follows BEGIN on PostgreSQL.
 ///
 ///   - **postgres**: `([], ["SET TRANSACTION ISOLATION LEVEL <phrase>"])` — runs post-BEGIN.
-///   - **mysql**: `(["SET TRANSACTION ISOLATION LEVEL <phrase>"], [])` — runs pre-BEGIN.
 ///   - **sqlite** with isolation: a HARD ERROR (no per-tx level); no isolation ⇒ both empty.
 ///
 /// No isolation ⇒ `([], [])` for every dialect (the Phase A bare `BEGIN`, byte-identical).
@@ -90,7 +86,6 @@ pub fn isolation_prelude(
     let set = format!("SET TRANSACTION ISOLATION LEVEL {}", level.phrase());
     match dialect {
         Dialect::Postgres => Ok((Vec::new(), vec![set])),
-        Dialect::Mysql => Ok((vec![set], Vec::new())),
         Dialect::Sqlite => Err(tx_failure(&format!(
             "scp tx: SQLite does not support a per-transaction isolation level ('{}'). \
              SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot \
@@ -110,7 +105,7 @@ pub fn isolation_prelude(
 #[derive(Debug, Clone)]
 pub struct TransactionOptions {
     /// Per-transaction isolation level. Issued via [`isolation_prelude`] on the tx-owned connection
-    /// (PG: on BEGIN; MySQL: a preceding SET). `None` ⇒ the engine default. SQLite has no per-tx
+    /// (PG: on BEGIN). `None` ⇒ the engine default. SQLite has no per-tx
     /// level ⇒ passing this on SQLite is an error.
     pub isolation: Option<IsolationLevel>,
     /// Retry the whole tx on a retryable error (deadlock / serialization / connection). Default true.
@@ -152,13 +147,12 @@ impl Default for TransactionOptions {
 
 /// Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
 /// connection — for which re-running the whole transaction can succeed? A failure the database gave a
-/// number ([`SqlFailure::db_code`]: PG `SQLSTATE`, MySQL `errno`) is decided by that number only; the v1
+/// number ([`SqlFailure::db_code`]: PG `SQLSTATE`) is decided by that number only; the v1
 /// message substrings decide only a failure without one (mirrors TS `isRetryableTxError`). A data
 /// conflict (unique/FK/check) is NOT retryable — re-running would fail identically.
 ///
 /// Codes (per dialect):
 ///   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
-///   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
 ///   - **connection errors** (either dialect): a dropped/reset/refused connection is retryable
 ///     (reconnect on the next attempt) — [`is_connection_error`].
 // @implements TX-14, TX-1
@@ -204,13 +198,10 @@ pub fn is_connection_error<E: SqlError>(error: &E) -> bool {
         || m.contains("This socket has been ended by the other party")
         || m.contains("EPIPE")
         || m.contains("PROTOCOL_CONNECTION_LOST")
-        // sqlx / tokio-postgres connection-closed phrasings.
+        || m.contains("error communicating with database")
         || m.contains("connection closed")
         || m.contains("connection was closed")
         || m.contains("pool has been closed")
-        // sqlx's I/O failure (`sqlx::Error::Io`): what the MySQL driver reports when the server's end
-        // of the connection is gone (EOF, reset, broken pipe).
-        || m.contains("error communicating with database")
 }
 
 // ── write=tx guards (mirror v1 `create`/`update`/… guard, model.rs:1045) ───────
@@ -317,6 +308,31 @@ fn tx_failure(message: &str) -> SqlFailure {
 
 // ── Unit tests (no DB) — the contract shapes ───────────────────────────────────
 
+/// Transaction state after a control statement, or None when it stays unchanged.
+// @implements TX-10
+pub(crate) fn tx_effect(sql: &str) -> Option<bool> {
+    let upper = sql.trim().trim_end_matches(';').to_ascii_uppercase();
+    let mut words = upper.split_ascii_whitespace();
+    match words.next()? {
+        "BEGIN" => Some(true),
+        "START" if words.next() == Some("TRANSACTION") => Some(true),
+        "COMMIT" | "ROLLBACK" => {
+            let mut tail = words.peekable();
+            if tail.peek() == Some(&"WORK") {
+                tail.next();
+            }
+            match (tail.next(), tail.next(), tail.next(), tail.next()) {
+                (None, None, None, None) | (Some("AND"), Some("NO"), Some("CHAIN"), None) => {
+                    Some(false)
+                }
+                (Some("AND"), Some("CHAIN"), None, None) => Some(true),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,13 +376,6 @@ mod tests {
             "postgres tx execute: db error: ERROR: could not serialize access due to concurrent update (SQLSTATE 40001)"
         )));
         assert!(is_retryable_tx_error(&err("deadlock detected (40P01)")));
-        // MySQL deadlock / lock-wait (errno in the message).
-        assert!(is_retryable_tx_error(&err(
-            "mysql exec: 1213 Deadlock found"
-        )));
-        assert!(is_retryable_tx_error(&err(
-            "Lock wait timeout exceeded (1205)"
-        )));
         // Connection error → retryable.
         assert!(is_retryable_tx_error(&err(
             "Connection terminated unexpectedly"

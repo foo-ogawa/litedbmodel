@@ -7,7 +7,7 @@ The Rust runtime of litedbmodel: the crate that the code `generateBehaviors` mak
 cargo add litedbmodel_runtime --features livedb
 ```
 
-The `livedb` feature has the PostgreSQL and MySQL drivers. API reference: [docs/api/rust](../docs/api/rust/README.md).
+The `livedb` feature has the PostgreSQL driver. API reference: [docs/api/rust](../docs/api/rust/README.md).
 <!--@embedoc:end-->
 
 ## Usage
@@ -33,7 +33,7 @@ feature, also for SQLite:
 
 <!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/examples.rs" region="readme-config" lang="rust"-->
 ```rust
-// once, at start-up (PostgreSQL unless `driver` says `Mysql`)
+// once, at start-up (PostgreSQL by default)
 DBModel::set_config(
     DBConfig {
         host: Some(host),
@@ -51,8 +51,7 @@ DBModel::set_config(
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-75"-->
-MySQL's TLS and public key settings are `DBConfig::mysql` (a `MysqlOptions`: `ssl`, `server_public_key`,
-`allow_public_key_retrieval`; see "TLS" in the [usage guide](../docs/usage.md#connecting)). PostgreSQL's TLS is
+PostgreSQL TLS settings are in
 `DBConfig::postgres` (a `PostgresOptions`). Without `ssl` a connection is not encrypted.
 
 To run generated calls on a connection you opened yourself, implement `UserConnection` for it (how your client runs a

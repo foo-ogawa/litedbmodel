@@ -6,7 +6,7 @@ import { request } from '../helpers/requests';
 
 // A fake pool IDENTITY: `resolvePool` returns the pool by reference and never acquires, so a bare
 // object stands in for a real AsyncConnectionPool — this is a pure routing unit test (no live DB), the
-// TS analogue of the go/python/php `_FakePool` routing tests.
+// TS analogue of the go `_FakePool` routing tests.
 function fakePool(label: string): AsyncConnectionPool {
   return {
     async acquire(): Promise<never> {

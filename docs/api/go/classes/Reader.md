@@ -39,7 +39,7 @@ func (r *Reader) Bool(i int) (bool, int)
 
 Defined in: [query.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/query.go)
 
-Bool reads a boolean, which MySQL and SQLite have as 0 / 1.
+Bool reads a boolean, which SQLite has as 0 / 1.
 
 #### Parameters
 
@@ -105,8 +105,7 @@ func (r *Reader) Int(i int) (int64, int)
 
 Defined in: [query.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/query.go)
 
-Int reads an integer. A whole number the driver has as a float is one, and so are the digits of one: a sum of PostgreSQL
-and MySQL is a decimal.
+Int accepts integers, integral floating point values and their decimal digits.
 
 #### Parameters
 
@@ -128,7 +127,7 @@ func (r *Reader) List(i int) (int, int)
 
 Defined in: [query.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/query.go)
 
-List reads a PostgreSQL array, or on SQLite and MySQL, which have none, the text of a JSON list: its length. [Reader.At]
+List reads a PostgreSQL array, or on SQLite, which has none, the text of a JSON list: its length. [Reader.At]
 reads its elements.
 
 #### Parameters

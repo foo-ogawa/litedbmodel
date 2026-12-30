@@ -19,7 +19,7 @@ Writes a condition or a SQL fragment whose values are passed as parameters.
   call `jsonb_exists`, `jsonb_exists_any` or `jsonb_exists_all` instead.
 - To search for text that may contain `%` or `_`, pass `Model.makeLikeString(text)` to `LIKE`
   with the escape character as a value — `[sql\`${Col} LIKE ? ESCAPE ?\`, [pattern, '\\\\']]` — which works on
-  all three databases.
+  all two databases.
 
 ## Type Parameters
 
@@ -199,7 +199,7 @@ async function search(text: string, minAge: bigint, statuses: string[]) {
     alive: names(await Member.find([sql`${Member.deleted_at} IS NULL`])),
     // Values written in the template become parameters
     older: names(await Member.find([sql`${Member.age} > ${minAge}`])),
-    // LIKE on text that may contain % or _ (the escape character as a value works on all three databases)
+    // LIKE on text that may contain % or _ (the escape character as a value works on both databases)
     contains: names(await Member.find([[sql`${Member.name} LIKE ? ESCAPE ?`, [Member.makeLikeString(text), '\\']]])),
   };
 }

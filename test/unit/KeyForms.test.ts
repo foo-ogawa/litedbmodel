@@ -10,10 +10,10 @@ describe('the forms of a key', () => {
   ])('fractionKey(%s)', (text, key) => expect(fractionKey(text)).toBe(key));
 
   it.each([
-    ['postgres', 'numeric', 'numeric', 'fraction'], ['mysql', 'numeric', 'DECIMAL(10,2)', 'fraction'], ['sqlite', 'numeric', 'numeric', undefined],
-    ['mysql', 'timestamp', 'timestamp', 'fraction'], ['postgres', 'timestamp', 'timestamp', undefined],
-    ['mysql', 'uuid', 'uuid', undefined], ['postgres', 'uuid', 'uuid', undefined],
-    ['mysql', undefined, undefined, undefined], ['mysql', 'numeric', undefined, undefined], ['mysql', 'bigint', 'bigint', undefined],
+    ['postgres', 'numeric', 'numeric', 'fraction'],  ['sqlite', 'numeric', 'numeric', undefined],
+     ['postgres', 'timestamp', 'timestamp', undefined],
+     ['postgres', 'uuid', 'uuid', undefined],
+
   ] as const)('keyForm(%s, %s, %s)', (dialect, parent, child, form) => expect(keyForm(dialect, parent, child)).toBe(form));
 
   it('a text that is no number is as it is written, beside a number that is not', () => {

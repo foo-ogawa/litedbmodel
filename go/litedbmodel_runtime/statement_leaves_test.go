@@ -85,7 +85,7 @@ func TestStatementANeededPartWithNoItemLeftRunsNothing(t *testing.T) {
 		if err != nil || n != 0 {
 			t.Fatalf("WriteSQL = %d (%v), want 0", n, err)
 		}
-		rows, err := writeReturningSQL(txCtx, "UPDATE users", nil, nil, "", "", 0, 0, none())
+		rows, err := writeReturningSQL(txCtx, "UPDATE users", nil, "", "", 0, 0, none())
 		if err != nil || len(rows) != 0 {
 			t.Fatalf("WriteReturningSQL = %v (%v), want none", rows, err)
 		}

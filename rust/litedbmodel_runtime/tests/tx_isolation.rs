@@ -1,5 +1,5 @@
 //! #247 — the transaction CONTRACT the boundary carries, asked of the SERVER, on the live POOLED
-//! seams (PG:5433 + MySQL:3307).
+//! seams (PG:5433.
 //!
 //! `tests/tx_boundary.rs` (#240) proves the boundary is ONE transaction on ONE connection it OWNS.
 //! That says nothing about what the transaction is worth: an isolation level that never reaches the
@@ -26,16 +26,10 @@
 //!
 //! RED (measured, negative control — one per claim, each reverted):
 //!
-//!   (1) `isolation_prelude` (`src/tx_options.rs`) returning EMPTY prelude vectors, so the level is
+//! (1) `isolation_prelude` (`src/tx_options.rs`) returning EMPTY prelude vectors, so the level is
 //!       rendered and dropped. The two engines trip OPPOSITE assertions, which is the claim itself:
 //!         PG     left: 200  right: 100  "REPEATABLE READ: the re-read HOLDS its snapshot" — PG
 //!                                       defaults to READ COMMITTED, so the re-read saw the commit.
-//!         MySQL  left: 100  right: 300  "READ COMMITTED: the re-read SEES the concurrent commit" —
-//!                                       InnoDB defaults to REPEATABLE READ, so it did not.
-//!   (2) `is_retryable_tx_error` returning false: the loser's failure surfaces instead of retrying —
-//!         PG     "postgres tx execute [...]: db error (SQLSTATE 40P01)"
-//!         MySQL  "1213 (40001): Deadlock found when trying to get lock; try restarting transaction"
-//!       The server codes in the RED are the proof the contention is real and not simulated.
 //!   (3) `check_write_allowed` returning `Ok(())`: "a write outside a boundary must be refused:
 //!       RunInfo { changes: 1, ... }" — `changes: 1` is the unguarded write LANDING, which is why the
 //!       row-count assertion beside each refusal is load-bearing rather than decorative.
@@ -55,7 +49,7 @@
 //!
 //! Gated behind the `livedb` feature AND `LITEDBMODEL_TX_ISOLATION=1` (declared in
 //! `livedb-gates.env`) so the default `cargo test` (no DBs) never runs it. Bring up + run:
-//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //!   LITEDBMODEL_TX_ISOLATION=1 cargo test -p litedbmodel_runtime --features livedb \
 //!     --test tx_isolation -- --nocapture
 
@@ -70,18 +64,18 @@ use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
 use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
     create_middleware, for_driver, use_middleware, with_middleware_scope, Driver, ExecutionContext,
-    IsolationLevel, MysqlDriver, PostgresDriver, TransactionOptions,
+    IsolationLevel, PostgresDriver, TransactionOptions,
 };
 
 mod common;
 
-use common::{first_i64, mysql_url, observer, pg_conn_string, run_guarded};
+use common::{first_i64, observer, pg_conn_string, run_guarded};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements TX-10-1, TX-10, TX-9
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
 
-// rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// rust-namespaced so the other ports sharing docker PG:5433 never collide with it.
 // @implements TX-10-1, TX-10, TX-9
 const PG_SCHEMA: &str = "tx_isolation_rust";
 // @implements TX-10-1, TX-10, TX-9
@@ -102,11 +96,6 @@ type Connect = fn() -> Box<dyn Driver>;
 // @implements TX-10-1, TX-10
 fn pg_driver() -> Box<dyn Driver> {
     Box::new(PostgresDriver::connect(&pg_conn_string()).expect("pg connect"))
-}
-
-// @implements TX-10-1, TX-10
-fn mysql_driver() -> Box<dyn Driver> {
-    Box::new(MysqlDriver::connect(&mysql_url()).expect("mysql connect"))
 }
 
 // ── reading and writing AROUND the boundary ────────────────────────────────────
@@ -273,9 +262,7 @@ impl Rendezvous {
     }
 }
 
-/// Two boundaries take the same two rows in OPPOSITE order, each holding its first until the other
-/// does: the server has a cycle and breaks it (PG `40P01 deadlock_detected`, MySQL `1213
-/// ER_LOCK_DEADLOCK`). The loser's failure must be CLASSIFIED retryable and the WHOLE boundary
+/// The loser's failure must be CLASSIFIED retryable and the WHOLE boundary
 /// re-run, so both workers end up committing — and the retry is read off the seam, where a re-run
 /// shows as another BEGIN.
 // @implements TX-10, TX-14
@@ -523,24 +510,4 @@ fn isolation_retry_guard_and_nesting_pg() {
     a_real_lock_cycle_is_retried(pg_driver, &driver, TxDialect::Postgres, &tbl);
     a_write_needs_the_boundary(&driver, TxDialect::Postgres, &tbl);
     a_nested_boundary_joins_the_outer(&driver, TxDialect::Postgres, &tbl);
-}
-
-// @verifies TX-10-1, TX-10, TX-9, TX-10-2, RW-3
-#[test]
-fn isolation_retry_guard_and_nesting_mysql() {
-    common::require_live_db(GATE);
-
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    setup
-        .exec_ddl(&[
-            format!("DROP TABLE IF EXISTS {TBL}"),
-            format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
-        ])
-        .expect("mysql reset");
-
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    the_level_reaches_the_server(&driver, TxDialect::Mysql, TBL);
-    a_real_lock_cycle_is_retried(mysql_driver, &driver, TxDialect::Mysql, TBL);
-    a_write_needs_the_boundary(&driver, TxDialect::Mysql, TBL);
-    a_nested_boundary_joins_the_outer(&driver, TxDialect::Mysql, TBL);
 }

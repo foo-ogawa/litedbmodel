@@ -59,28 +59,27 @@ const CHILDREN: Record<string, [number, unknown][]> = {
   paidByExact: [[1, []], [2, [12]], [3, []]],
   paidByAmountAndAt: [[1, [11]], [2, [12]], [3, []]],
   paidByCode: [[1, [11]], [2, [12]], [3, []]],
-  // `AB` is `ab` by the collation of MySQL alone. Payment 11 is `AB` of part 1, payment 14 `ab` of part 2.
+  // Payment 11 is `AB` of part 1, payment 14 `ab` of part 2.
   paidByWord: [[1, [14]], [2, [12]], [3, []]],
   lastPaidByWord: [[1, [14]], [2, [12]], [3, []]],
   paidByPartAndWord: [[1, []], [2, [12]], [3, []]],
   payerByWord: [[11, null], [12, 2], [13, null], [14, 1]],
 };
-const ON_MYSQL: typeof CHILDREN = { paidByWord: [[1, [11, 14]], [2, [12]], [3, []]], paidByPartAndWord: [[1, [11]], [2, [12]], [3, []]], payerByWord: [[11, 1], [12, 2], [13, null], [14, 1]] };
 /** The one statement more, by which the database is asked for the keys equal to those without a row (FR-001-06), of the rows read together. */
-const ASKED: Record<string, readonly string[]> = { paidByUid: ['mysql'], paidByCode: ['postgres'], paidByWord: ['mysql'], paidByPartAndWord: ['mysql'], payerByWord: ['mysql', 'postgres', 'sqlite'] };
+const ASKED: Record<string, readonly string[]> = { paidByCode: ['postgres'], payerByWord: ['postgres', 'sqlite'] };
 /** SQLite has the UUIDs as texts, of which `AA` is not `aa`. */
 const ON_SQLITE: typeof CHILDREN = { paidByUid: [[1, []], [2, [12]], [3, []]] };
 
 const found = (name: string): ExecVector[] => {
   const of = vectors.filter((v) => v.case === name);
-  expect(of.map((v) => v.dialect).sort(), name).toEqual(['mysql', 'postgres', 'sqlite']);
+  expect(of.map((v) => v.dialect).sort(), name).toEqual(['postgres', 'sqlite']);
   return of;
 };
 
 // @verifies REL-1-01, REL-2-01, REL-3-01, FR-001-01, FR-001-02, FR-001-03, FR-030-07, FR-030-10
 it.each(Object.keys(CHILDREN))('uses: %s', (relation) => {
   const of = (rows: Row[]): unknown => rows.map((r) => [id(r.id), ids(r[relation])]);
-  const children = (v: ExecVector): [number, unknown][] => (v.dialect === 'sqlite' && ON_SQLITE[relation]) || (v.dialect === 'mysql' && ON_MYSQL[relation]) || CHILDREN[relation];
+  const children = (v: ExecVector): [number, unknown][] => (v.dialect === 'sqlite' && ON_SQLITE[relation]) || CHILDREN[relation];
   for (const v of found(`uses: ${relation} of one row`)) expect(of(v.expectedResult as unknown as Row[]), v.dialect).toEqual([children(v)[0]]);
   for (const v of found(`uses: ${relation} of the rows read together`)) {
     expect(of(v.expectedResult as unknown as Row[]), v.dialect).toEqual([...children(v)].sort((a, b) => a[0] - b[0]));
@@ -128,8 +127,8 @@ it('uses: a relation of a text whose keys are all met sends no statement more', 
     expect(v.expectedStatements, v.dialect).toHaveLength(2);
   }
   const read = (name: string, of: (r: Row) => unknown): Record<string, unknown> => Object.fromEntries(found(name).map((v) => [v.dialect, (v.expectedResult as unknown as Row[]).map(of)]));
-  expect(read('payersRead: a relation of a text, read in the method', (r) => id(r.paid))).toEqual({ mysql: [2, 1, 0], postgres: [1, 1, 0], sqlite: [1, 1, 0] });
-  expect(read('paymentsRead: a relation of a text to one row, read in the method', (r) => (r.payer === null ? null : id(r.payer)))).toEqual({ mysql: [1, 2, null, 1], postgres: [null, 2, null, 1], sqlite: [null, 2, null, 1] });
+  expect(read('payersRead: a relation of a text, read in the method', (r) => id(r.paid))).toEqual({ postgres: [1, 1, 0], sqlite: [1, 1, 0] });
+  expect(read('paymentsRead: a relation of a text to one row, read in the method', (r) => (r.payer === null ? null : id(r.payer)))).toEqual({ postgres: [null, 2, null, 1], sqlite: [null, 2, null, 1] });
 });
 
 // @verifies FR-030-03, FR-030-04, FR-030-08, FR-001-04, FR-001-05

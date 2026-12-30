@@ -30,7 +30,7 @@
  * Counting is not enough either, because a suite that SHRANK reports no skips. Measured: excluding
  * one live file with a build tag gave `112 passed, 0 skipped` ✅ exit 0, and an ambient
  * `GOFLAGS=-run=TestTxIsolation` gave `2 passed` ✅ exit 0 — the file dropped was the one holding
- * `TestPhaseCRoutingTxPinPrecedenceLive_mysql`, the test that caught #215. So the run is checked against
+ * `TestPhaseCRoutingTxPinPrecedenceLive_sqlite`, the test that caught #215. So the run is checked against
  * the source tree: every top-level `func Test*` under `go/` must report a verdict. That is
  * self-maintaining (a new test needs no edit here, it is simply required from the moment it exists)
  * and it catches a build tag, a `-run` filter and a package left out of the build.
@@ -91,7 +91,7 @@ const GO_DIR = join(ROOT, 'go');
 const SKIP_BUDGET = 0;
 
 /**
- * The live-DB legs, by name — the tests that only mean anything with a real PG/MySQL behind them,
+ * The live-DB legs, by name — the tests that only mean anything with a real PG behind them,
  * and the ones whose disappearance is invisible: `go test` cannot miss a test that is not there.
  *
  * Derived, not guessed: these are exactly the top-level tests declared in a `go/**\/*_test.go` that
@@ -103,7 +103,6 @@ const SKIP_BUDGET = 0;
  */
 // @implements CI-1
 const LIVE_TESTS = [
-  'TestMysqlDeleteReturningOfManyRowsKeepsTheirTextsLive',
   'TestPgBytes',
   'TestAConnectionErrorOnAConnectionGivenIsNotRetried',
   'TestAConnectionOfAnotherDatabaseIsRefused',
@@ -119,61 +118,22 @@ const LIVE_TESTS = [
   'TestATransactionWhoseStatementAMiddlewareDoesNotSimplyPassOn',
   'TestByteaOfNoTypeLivePG',
   'TestCallersPoolStatementsOfARequestRunOnOneConnectionLive',
-  'TestCloseAllPoolsLive_mysql',
   'TestCloseAllPoolsLive_postgres',
   'TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive',
   'TestConcurrentTransactionsAreIsolatedLive',
   'TestConcurrentWriterOfARequestIsPerRequestLive',
-  'TestDBModelRunsTheStatementsOfEachDatabaseInItsDialectLive_mysql',
   'TestInsideATransactionTheConnectionIsThatOfTheTransaction',
-  'TestMysqlABatchAndAListKeepEveryDigit',
-  'TestMysqlABatchWithNanOrAnInfinityFails',
-  'TestMysqlBitColumnPastTheIntRangeFails',
-  'TestMysqlBitColumnsAreReadAsTheValuesTheyHold',
-  'TestMysqlBitColumnsAreWrittenAsTheValuesGiven',
-  'TestMysqlConnectionKeepsItsStatementsLive',
-  'TestMysqlCreateReturnsTheInsertIdLive',
-  'TestMysqlDSNCharsetIsKeptLive',
-  'TestMysqlRawDeleteReturningLive',
-  'TestMysqlRawDeleteReturningOutsideATransactionLive',
-  'TestMysqlReturningBigintKeyLive',
-  'TestMysqlReturningBulkAutoIncLive',
-  'TestMysqlReturningCompositeKeyLive',
-  'TestReturningCountedOnAPlainConnectionLive_mysql',
-  'TestMysqlReturningDeleteLockedLive',
-  'TestMysqlReturningInsertIgnoreLive',
-  'TestMysqlReturningKeyOnlyLive',
-  'TestMysqlReturningOnAPlainConnectionLive',
-  'TestMysqlReturningOnAPlainPoolOutsideATransactionLive',
-  'TestMysqlReturningUpdateByKeyLive',
-  'TestMysqlReturningUpdateToTheSameValuesLive',
-  'TestMysqlReturningWithAMethodConditionLive',
-  'TestNoTLSSettingIsIgnored_mysql',
-  'TestMysqlServerPublicKeyLive',
-  'TestMysqlSessionSettingsAreSentOncePerConnectionLive',
-  'TestMysqlTLSChecksTheCertificateLive',
-  'TestMysqlTLSClientCertificateLive',
-  'TestMysqlTimestampIsReadInTheSessionTimeZoneLive',
-  'TestMysqlTransactionConcurrentStatementsLive',
   'TestPgTransactionConcurrentStatementsLive',
-  'TestMysqlUpdateCountsMatchedRowsLive',
-  'TestMysqlUpdateReportsMatchedRowsLive_mysql',
-  'TestMysqlWriterConfigTakesWhatItLeavesOutLive',
-  'TestMysqlWriteReturningSQLOnRoutedPoolLive',
-  'TestMysqlWriteReturningSQLReadsBackByItsKeyLive',
-  'TestPassthroughColumnsLiveMySQL',
   'TestPassthroughColumnsLivePG',
-  'TestPassthroughInTheRowsAWriteReturnsLiveMySQL',
   'TestPgRealRange',
   'TestPhaseCConfigConnectTimeoutBoundsWaitLive',
   'TestPhaseCConfigIdleTimeoutClosesIdleLive',
   'TestPhaseCConfigMaxPoolSoleCapLivePG',
-  'TestPhaseCConfigQueryTimeoutLive_mysql',
   'TestPhaseCConfigQueryTimeoutLive_postgres',
   'TestPhaseCRoutingAScopeThatUsedTheWriterReadsFromItToItsEndLive_postgres',
   'TestPhaseCRoutingMultiDBLive',
   'TestPhaseCRoutingReaderWriterSplitLive_postgres',
-  'TestPhaseCRoutingTxPinPrecedenceLive_mysql',
+  'TestPhaseCRoutingTxPinPrecedenceLive_sqlite',
   'TestPhaseCRoutingWithWriterLive_postgres',
   'TestPhaseDLiveMethodConditionPG',
   'TestPhaseDLiveTxControlVisiblePG',
@@ -196,14 +156,10 @@ const LIVE_TESTS = [
   'TestThePoolOfADatabase',
   'TestTimeCellTextRoundTripsLivePg',
   'TestTransactionLeafKeepsTheBodyFailureLivePG',
-  'TestTransactionLeafRetriesDeadlockLive_mysql',
   'TestTransactionLeafRetriesDeadlockLive_postgres',
-  'TestTransactionRolledBackLiveMysqlDeadlock',
   'TestTransactionRolledBackLivePG',
-  'TestTxBoundary_mysql',
   'TestTxBoundary_postgres',
   'TestTxRetryAfterAdminShutdownLive_postgres',
-  'TestTxRetryAfterKilledPoolLive_mysql',
   'TestTxRetryAfterKilledPoolLive_postgres',
   'TestTypedCellsLivePg',
   'TestWriterConfigSearchPathAppliesToTheWriterLive',

@@ -1,7 +1,7 @@
 //! A web server written the way the README shows it: `DBModel::set_config` once, the generated
 //! functions as plain calls inside `web::blocking`, `DBModel::transaction` for a transaction, and
 //! `.layer(LiteDBModelLayer::new())` as the one line at startup. On a real axum server and live
-//! PostgreSQL, and (5) on MySQL and SQLite too:
+//! PostgreSQL, and (5) on SQLite too:
 //!
 //!   (1) all SQL of one request runs on one connection (also across separate `web::blocking` calls)
 //!   (2) the connection goes back to the pool after the response
@@ -235,10 +235,6 @@ fn configure(kind: ConfigDialect, max: u32) {
             "SELECT pg_backend_pid() AS pid",
             server("TEST_DB", "5433", common::env("TEST_DB_NAME", "testdb")),
         ),
-        ConfigDialect::Mysql => (
-            "SELECT CONNECTION_ID() AS pid",
-            server("TEST_MYSQL", "3307", common::env("TEST_MYSQL_DB", "testdb")),
-        ),
         ConfigDialect::Sqlite => {
             let file = std::env::temp_dir().join(format!("{TBL}-{}.db", std::process::id()));
             let database = file.to_str().unwrap().into();
@@ -373,13 +369,6 @@ fn a_call_beside_the_transaction_waits_for_its_end(kind: ConfigDialect) {
     let addr = rt.block_on(serve());
     beside_its_transaction(&rt, addr);
     close_all_pools();
-}
-
-// @verifies FR-005-04, FR-006-01
-#[test]
-fn a_call_beside_the_transaction_waits_for_its_end_mysql() {
-    common::require_live_db(GATE);
-    a_call_beside_the_transaction_waits_for_its_end(ConfigDialect::Mysql);
 }
 
 // @verifies FR-005-04, FR-006-01

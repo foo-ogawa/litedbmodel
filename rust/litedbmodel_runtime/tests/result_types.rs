@@ -31,11 +31,6 @@ ordinary!(
     postgres,
     "../../livedb_runner/src/gen/postgres.rs"
 );
-ordinary!(
-    ordinary_mysql,
-    mysql,
-    "../../livedb_runner/src/gen/mysql.rs"
-);
 
 // @verifies FR-010-02
 #[test]
@@ -47,10 +42,4 @@ fn a_relation_a_key_and_a_computed_column_have_an_ordinary_type_sqlite() {
 #[test]
 fn a_relation_a_key_and_a_computed_column_have_an_ordinary_type_postgres() {
     ordinary_postgres();
-}
-
-// @verifies FR-010-02
-#[test]
-fn a_relation_a_key_and_a_computed_column_have_an_ordinary_type_mysql() {
-    ordinary_mysql();
 }

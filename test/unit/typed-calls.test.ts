@@ -32,7 +32,7 @@ function errorsOf(file: string): string[] {
   return ts.getPreEmitDiagnostics(program, program.getSourceFile(file)).map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' '));
 }
 
-describe.each(['sqlite', 'postgres', 'mysql'] as const)('a generated method, on %s', (dialect) => {
+describe.each(['sqlite', 'postgres', ] as const)('a generated method, on %s', (dialect) => {
   const out = resolve(ROOT, `conformance/.generated/typed-calls/${dialect}.ts`);
   beforeAll(async () => {
     mkdirSync(dirname(out), { recursive: true });

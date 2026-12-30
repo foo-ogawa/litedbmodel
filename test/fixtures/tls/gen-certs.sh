@@ -5,7 +5,6 @@
 # ca.pem            the CA that signs the server's certificate (names: localhost, 127.0.0.1) and the client's
 # other-ca.pem      a CA that signs nothing here
 # rogue.pem         a self-signed server certificate (names: localhost, 127.0.0.1) of a server that is not ours
-# server-public.pem the server's RSA public key for MySQL password exchange without TLS
 # other-public.pem  a public key the server does not hold
 # The key files are world-readable: the DB containers run as their own users.
 set -euo pipefail

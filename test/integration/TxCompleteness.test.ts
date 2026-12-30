@@ -1,24 +1,21 @@
 /**
- * Phase B-1 (#81) — tx-completeness on LIVE PG + MySQL: REAL behavioral proofs (not string checks).
  *
  *   (A) ISOLATION (live) — under `repeatable read`, a re-read inside ONE tx is STABLE while a
  *       concurrent tx commits a change (the concurrent change is NOT visible); under `read committed`
  *       the same re-read DOES see the concurrent commit. Real snapshot behavior, driven through
  *       `withTransactionAsync` + `executeAsync` on the tx-owned connection.
  *
- *   (B) RETRY on REAL contention (live) — two concurrent transactions induce a genuine
- *       deadlock / serialization_failure (PG SERIALIZABLE write-skew → 40001; MySQL opposite-order
- *       row locks → 1213). The retry loop re-runs the loser and it eventually SUCCEEDS; a
+ * The retry loop re-runs the loser and it eventually SUCCEEDS; a
  *       NON-retryable error (unique violation) is NOT retried.
  *
  * Builds on the Phase A ExecutionContext ownership (`PooledAsyncContext` / `withTransactionAsync`).
- * Requires live PG (:5433) + MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
-import mysql from 'mysql2/promise';
-import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool } from '../../src/scp';
+
+import { PooledAsyncContext, pgConnectionPool } from '../../src/scp';
 import { withTransactionAsync, executeAsync, runAsync } from '../../src/scp/exec-context';
 import { request } from '../helpers/requests';
 
@@ -30,20 +27,10 @@ const PG = {
   password: process.env.TEST_DB_PASSWORD || 'testpass',
   max: 16,
 };
-const MY = {
-  host: process.env.TEST_MYSQL_HOST || '127.0.0.1',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
-  connectionLimit: 16,
-};
 
 const TBL = 'scp_tx_complete';
 
 let pgPool: Pool | undefined;
-let myPool: mysql.Pool | undefined;
 
 beforeAll(async () => {
   try {
@@ -52,17 +39,10 @@ beforeAll(async () => {
   } catch (e) {
     throw new Error(`Postgres required for #81 tx-completeness at ${PG.host}:${PG.port} — ${(e as Error).message}. npm run docker:livedb:up`);
   }
-  try {
-    myPool = mysql.createPool(MY);
-    await myPool.query('SELECT 1');
-  } catch (e) {
-    throw new Error(`MySQL required for #81 tx-completeness at ${MY.host}:${MY.port} — ${(e as Error).message}. npm run docker:livedb:up`);
-  }
 });
 
 afterAll(async () => {
   await pgPool?.end().catch(() => undefined);
-  await myPool?.end().catch(() => undefined);
 }, 20000);
 
 /** Holds each of two transactions until both have arrived; a retry arrives after that and goes on. */
@@ -85,11 +65,6 @@ describe('#81 isolation level (LIVE) — repeatable read snapshot vs. read commi
     await pgPool!.query(`CREATE TABLE ${TBL} (id INT PRIMARY KEY, val INT NOT NULL)`);
     await pgPool!.query(`INSERT INTO ${TBL} (id, val) VALUES (1, 100)`);
   }
-  async function resetMy(): Promise<void> {
-    await myPool!.query(`DROP TABLE IF EXISTS ${TBL}`);
-    await myPool!.query(`CREATE TABLE ${TBL} (id INT PRIMARY KEY, val INT NOT NULL) ENGINE=InnoDB`);
-    await myPool!.query(`INSERT INTO ${TBL} (id, val) VALUES (1, 100)`);
-  }
 
   /**
    * Inside ONE tx at `level`: read val, then (after a concurrent committed UPDATE lands) re-read val.
@@ -98,7 +73,7 @@ describe('#81 isolation level (LIVE) — repeatable read snapshot vs. read commi
    */
   async function readReadWithConcurrentCommit(
     ctx: PooledAsyncContext,
-    dialect: 'postgres' | 'mysql',
+    dialect: 'postgres',
     level: 'repeatable read' | 'read committed',
     concurrentUpdate: () => Promise<void>,
   ): Promise<[number, number]> {
@@ -144,26 +119,6 @@ describe('#81 isolation level (LIVE) — repeatable read snapshot vs. read commi
     expect(second).toBe(200); // read committed — the concurrent commit is VISIBLE
   });
 
-  it('MySQL repeatable read: the re-read is STABLE (concurrent commit NOT visible)', async () => {
-    await resetMy();
-    const ctx = new PooledAsyncContext(mysqlConnectionPool(myPool as never));
-    const [first, second] = await readReadWithConcurrentCommit(ctx, 'mysql', 'repeatable read', async () => {
-      await myPool!.query(`UPDATE ${TBL} SET val = 200 WHERE id = 1`);
-    });
-    expect(first).toBe(100);
-    expect(second).toBe(100); // InnoDB repeatable-read consistent snapshot
-    expect(Number(((await myPool!.query(`SELECT val FROM ${TBL} WHERE id=1`))[0] as Record<string, unknown>[])[0].val)).toBe(200);
-  });
-
-  it('MySQL read committed: the re-read SEES the concurrent commit', async () => {
-    await resetMy();
-    const ctx = new PooledAsyncContext(mysqlConnectionPool(myPool as never));
-    const [first, second] = await readReadWithConcurrentCommit(ctx, 'mysql', 'read committed', async () => {
-      await myPool!.query(`UPDATE ${TBL} SET val = 200 WHERE id = 1`);
-    });
-    expect(first).toBe(100);
-    expect(second).toBe(200);
-  });
 });
 
 // ── (B) RETRY on REAL contention ──────────────────────────────────────────────
@@ -210,42 +165,6 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
     const rows = (await pgPool!.query(`SELECT id, val FROM ${TBL} ORDER BY id`)).rows;
     // Both decrements landed (each tx eventually committed its -10).
     expect(rows.map((r) => Number(r.val))).toEqual([90, 90]);
-  }, 30000);
-
-  it('MySQL deadlock (1213): opposite-order row locks deadlock, the loser RETRIES and succeeds', async () => {
-    await myPool!.query(`DROP TABLE IF EXISTS ${TBL}`);
-    await myPool!.query(`CREATE TABLE ${TBL} (id INT PRIMARY KEY, val INT NOT NULL) ENGINE=InnoDB`);
-    await myPool!.query(`INSERT INTO ${TBL} (id, val) VALUES (1, 0), (2, 0)`);
-    const ctx = new PooledAsyncContext(mysqlConnectionPool(myPool as never));
-
-    let attemptsA = 0;
-    let attemptsB = 0;
-
-    const bothLocked = meetingOfTwo();
-
-    // txA locks row 1 then row 2; txB locks row 2 then row 1 — the classic opposite-order deadlock.
-    // InnoDB aborts ONE with errno 1213; the retry loop re-runs it (locks now free) → success.
-    async function lockInOrder(first: number, second: number, count: () => void): Promise<void> {
-      await withTransactionAsync(
-        ctx,
-        async (txCtx) => {
-          count();
-          await runAsync(txCtx, `UPDATE ${TBL} SET val = val + 1 WHERE id = ${first}`, []);
-          await bothLocked(); // each holds its first row before either asks for the other's
-          await runAsync(txCtx, `UPDATE ${TBL} SET val = val + 1 WHERE id = ${second}`, []);
-        },
-        { isolation: 'repeatable read', retryLimit: 5, retryDuration: 20 },
-        'mysql',
-      );
-    }
-
-    // each transaction is a request of its own (a request runs its transactions one after the other)
-    await Promise.all([request(() => lockInOrder(1, 2, () => attemptsA++)), request(() => lockInOrder(2, 1, () => attemptsB++))]);
-
-    expect(attemptsA + attemptsB).toBeGreaterThan(2); // a deadlock forced a retry
-    const [rows] = await myPool!.query(`SELECT id, val FROM ${TBL} ORDER BY id`);
-    // Both txs eventually incremented both rows once each ⇒ every row = 2.
-    expect((rows as Record<string, unknown>[]).map((r) => Number(r.val))).toEqual([2, 2]);
   }, 30000);
 
   it('PG: a NON-retryable unique violation does NOT retry (fails on the first attempt)', async () => {

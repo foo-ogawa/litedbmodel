@@ -1,9 +1,9 @@
-//go:build !bench_postgres && !bench_mysql
+//go:build !bench_postgres
 
 // The sqlite target's generated module, bound to the SAME `op()` switch (#156). The SQL is baked per
 // dialect, so each target is its OWN package (bc names it after the declaring class) and the cell
 // selects one AT BUILD TIME. sqlite is the DEFAULT target (no tag), so `go build ./...` stays green;
-// `-tags bench_postgres` / `-tags bench_mysql` select the others. The aliases below are
+// `-tags bench_postgres` selects PostgreSQL. The aliases below are
 // direct function values: the call in `op()` resolves statically, with no lookup at run time.
 package main
 

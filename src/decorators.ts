@@ -83,14 +83,12 @@ export interface ColumnMeta {
   serialize?: SerializeFn;
   primaryKey?: boolean;
   /**
-   * The column's value is assigned by the SERVER (`AUTO_INCREMENT` / `SERIAL` / `IDENTITY`), so a
+   * The column's value is assigned by the SERVER (`SERIAL` / `IDENTITY`), so a
    * write does not supply it and cannot know it until the statement has run.
    *
    * This is a schema fact the model must STATE, not one the library can infer: "absent from the
    * INSERT column list" also describes a column with a server-side DEFAULT, and the two recover
-   * their written rows differently. On MySQL — which parses no `RETURNING` — an auto-increment PK
-   * is recovered by the id range `[LAST_INSERT_ID, +affected)` while any other PK is recovered by
-   * the values the write itself bound.
+   * their written rows differently.
    */
   autoIncrement?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
@@ -154,7 +152,7 @@ export interface RelationDecoratorOptions {
   /**
    * SQL LIMIT for hasMany relations.
    * Limits the number of records returned per parent key.
-   * Uses LATERAL JOIN (PostgreSQL) or ROW_NUMBER (MySQL/SQLite) for efficient batch loading.
+   * Uses LATERAL JOIN (PostgreSQL) or ROW_NUMBER (SQLite) for efficient batch loading.
    * Give `order` with it: without one, which records come back is undefined.
    */
   limit?: number;
@@ -352,7 +350,7 @@ export interface ColumnOptions {
   /** Mark this column as part of the primary key */
   primaryKey?: boolean;
   /**
-   * The SERVER assigns this column's value (`AUTO_INCREMENT` / `SERIAL` / `IDENTITY`) — a write does
+   * The SERVER assigns this column's value (`SERIAL` / `IDENTITY`) — a write does
    * not supply it. Declare it on an auto-increment primary key so a `RETURNING` write can recover
    * the rows it wrote on a dialect that has no native `RETURNING`. See {@link ColumnMeta.autoIncrement}.
    */
@@ -744,7 +742,7 @@ export const column = Object.assign(
      * 
      * Timezone handling:
      * - PostgreSQL: Serializes to ISO 8601 UTC string with 'Z' suffix for explicit timezone
-     * - MySQL/SQLite: Passes Date object to driver (driver-dependent timezone handling)
+     * - SQLite: Passes Date object to driver (driver-dependent timezone handling)
      */
     datetime: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
@@ -906,7 +904,7 @@ export const column = Object.assign(
         (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          // PostgreSQL gives the list; MySQL and SQLite store it as a JSON text. An element is not made a `Date` on the way.
+          // PostgreSQL gives the list; SQLite store it as a JSON text. An element is not made a `Date` on the way.
           const list: readonly unknown[] = Array.isArray(v) ? v : (JSON.parse(v as string) as unknown[]);
           return list.map((d) => (d === null ? null : typeof d === 'string' ? timeText(d, model) : materializeCell(d, 'date')));
         },
@@ -1514,11 +1512,7 @@ export interface ModelPrimaryKey {
  * Resolve a model's primary key — the ONE derivation, in the layer that owns column metadata.
  *
  * Priority: the explicit `PKEY_COLUMNS` static, then `@column({ primaryKey: true })`, then the
- * legacy default. The legacy default is an AUTO_INCREMENT `id`: that is what a model which declares
- * nothing has always meant here, and stating it once — where the model's defaults belong — is what
- * keeps it out of the layers that consume the answer (the MySQL `RETURNING` recovery used to
- * hard-code `WHERE id >= …` for want of it, which silently returned no rows for every model whose
- * key was a UUID, a client-supplied int, or a composite).
+ * legacy default.
  *
  * `declared: false` marks that default, so a caller that must not guess can reject it.
  */

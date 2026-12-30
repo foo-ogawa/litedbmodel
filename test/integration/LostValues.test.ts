@@ -1,8 +1,8 @@
 /**
  * A value a column cannot hold fails, and is never written as NULL: a row written alone and those written together, which on
- * SQLite and MySQL go as one JSON parameter, are the same.
+ * SQLite go as one JSON parameter, are the same.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -75,11 +75,7 @@ describe.each(DIALECTS)('%s', (dialect) => {
     await Middleware.run(async () => {
       for (const [name, write] of Object.entries(writes('f', value))) {
         const done = DBModel.transaction(write, { retryOnError: false });
-        if (dialect === 'mysql') { // it has no such number
-          await expect(done, name).rejects.toThrow();
-          expect(await rows(), name).toEqual(before);
-          continue;
-        }
+
         await done;
         const found = await Item.find([[Item.f, [value, 0.25]]], { order: Item.id.asc() });
         expect(found.map((r) => r.f), name).toEqual(found.map(() => value));
@@ -132,7 +128,7 @@ describe.each(DIALECTS)('a time that is none, on %s', (dialect) => {
   it('is no value of a condition, alone and in a list, and none of a write under a middleware', async () => {
     await Middleware.run(async () => {
       await DBModel.execute('DROP TABLE IF EXISTS lv_items');
-      await DBModel.execute(`CREATE TABLE lv_items (id BIGINT PRIMARY KEY, d ${dialect === 'mysql' ? 'DATETIME(3)' : 'TIMESTAMP'})`);
+      await DBModel.execute(`CREATE TABLE lv_items (id BIGINT PRIMARY KEY, d ${'TIMESTAMP'})`);
       const none = new Date(NaN);
       const refused = "an invalid Date is no value of a column declared @column.datetime()";
       for (const value of [none, [none, new Date(0)]]) await expect(Item.find([[Item.d, value as never]])).rejects.toThrow(refused);
@@ -149,7 +145,7 @@ describe.each(DIALECTS)('a time that is none, on %s', (dialect) => {
 
 // Those that take the rows together as one JSON parameter, and have a NUL in a text.
 // @verifies SQL-2, COL-3
-describe.each(['sqlite', 'mysql'] as const)('a text that has the mark of an integer, on %s', (dialect) => {
+describe.each(['sqlite'] as const)('a text that has the mark of an integer, on %s', (dialect) => {
   beforeAll(() => DBModel.setConfig(CONFIG[dialect]));
   afterAll(async () => {
     await Middleware.run(() => DBModel.execute('DROP TABLE lv_items'));
@@ -195,7 +191,7 @@ describe('a key of updateMany that is SQL, on postgres', () => {
     await closeAllPools();
   });
 
-  // The published version fails; SQLite and MySQL write no row, as it does there.
+  // The published version fails; SQLite write no row, as it does there.
   it('fails, rather than writing no row', async () => {
     await Middleware.run(async () => {
       await DBModel.execute('DROP TABLE IF EXISTS lv_items');
@@ -209,25 +205,4 @@ describe('a key of updateMany that is SQL, on postgres', () => {
 });
 
 // @verifies SQL-2, CRUD-6, CRUD-4-1
-describe('a key of updateMany that is SQL, on mysql', () => {
-  beforeAll(() => DBModel.setConfig(CONFIG.mysql));
-  afterAll(async () => {
-    await Middleware.run(() => DBModel.execute('DROP TABLE lv_items'));
-    await closeAllPools();
-  });
-
-  it('writes the rows it gives, and returns their keys, as the published version does', async () => {
-    await Middleware.run(async () => {
-      await DBModel.execute('DROP TABLE IF EXISTS lv_items');
-      await DBModel.execute('CREATE TABLE lv_items (id BIGINT PRIMARY KEY, i BIGINT)');
-      await DBModel.execute('INSERT INTO lv_items VALUES (1, 7), (2, 8), (3, 9)');
-      const written = await DBModel.transaction(() => Item.updateMany(
-        [[[Item.id, dbRaw('0+1')], [Item.i, 10n]], [[Item.id, 2n], [Item.i, 20n]]] as never,
-        { keyColumns: Item.id, returning: true },
-      ), { retryOnError: false });
-      expect((await DBModel.execute('SELECT i FROM lv_items ORDER BY id')).rows.map((r) => Number(r.i))).toEqual([10, 20, 9]);
-      expect(written?.values.map((v) => Number(v[0])).sort()).toEqual([1, 2]);
-    });
-  });
-});
 

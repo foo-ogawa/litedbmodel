@@ -60,7 +60,7 @@ describe('the limit of a relation', () => {
     page.limit = limit;
     for (const name of ['one', 'both'] as const) expect(await failure(() => ids(name))).toBe(`LIMIT must be a non-negative integer (got ${typeof limit})`);
     const opts = { tableName: 't', select: '*', order: 'id', limit: limit as number };
-    for (const dialect of ['mysql', 'sqlite'] as const) {
+    for (const dialect of [ 'sqlite'] as const) {
       for (const compile of [
         () => compileSingleKeyLimited({ ...opts, dialect, targetKey: 'a', values: [1] } as never),
         () => compileCompositeKeyStaticLimited({ ...opts, dialect, targetKeys: ['a', 'b'], keyTypes: ['INT', 'INT'] } as never),
@@ -75,7 +75,6 @@ describe('the unit of a time', () => {
   const HELPERS: [string, (unit: never) => { value: unknown }, string[], (unit: string) => string][] = [
     ['pgTimeAfter', (unit) => drivers.pgTimeAfter(3, unit), ['second', 'minute', 'hour', 'day'], (unit) => `NOW() + INTERVAL '3 ${unit.toLowerCase()}'`],
     ['sqliteTimeAfter', (unit) => drivers.sqliteTimeAfter(3, unit), ['seconds', 'minutes', 'hours', 'days'], (unit) => `datetime('now', '+3 ${unit.toLowerCase()}')`],
-    ['mysqlTimeAfter', (unit) => drivers.mysqlTimeAfter(3, unit), ['SECOND', 'MINUTE', 'HOUR', 'DAY'], (unit) => `DATE_ADD(NOW(), INTERVAL 3 ${unit.toUpperCase()})`],
   ];
   it.each(HELPERS)('%s takes its four words, in any case', (_, helper, units, text) => {
     for (const unit of units.flatMap((u) => [u, u.toLowerCase(), u.toUpperCase()])) expect(helper(unit as never).value).toBe(text(unit));

@@ -1,9 +1,9 @@
 /**
  * A list in a condition, a set of keys and the keys of a relation are ONE parameter of a statement whose text does not depend
- * on how long they are on PostgreSQL and SQLite, and a parameter for each value on MySQL. They name the same rows as a comparison with each value does: for a column of every type a key has, on
- * the three databases.
+ * on how long they are on PostgreSQL and SQLite, and a parameter for each value. They name the same rows as a comparison with each value does: for a column of every type a key has, on
+ * the two databases.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -64,7 +64,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
 
   beforeAll(async () => {
     DBModel.setConfig(CONFIG[dialect]);
-    const [uuid, time, text] = { postgres: ['UUID', 'TIMESTAMP', 'TEXT'], mysql: ['CHAR(36)', 'DATETIME', 'VARCHAR(40)'], sqlite: ['TEXT', 'TEXT', 'TEXT'] }[dialect];
+    const [uuid, time, text] = { postgres: ['UUID', 'TIMESTAMP', 'TEXT'], sqlite: ['TEXT', 'TEXT', 'TEXT'] }[dialect];
     for (const t of ['li_items', 'li_pairs']) await DBModel.execute(`DROP TABLE IF EXISTS ${t}`);
     await DBModel.execute(`CREATE TABLE li_items (id BIGINT PRIMARY KEY, b BIGINT NOT NULL, s ${text}, c CHAR(5) NOT NULL, u ${uuid} NOT NULL, at ${time} NOT NULL, d DATE NOT NULL, f BOOLEAN NOT NULL, m DECIMAL(12,2) NOT NULL, parent BIGINT NOT NULL)`);
     await DBModel.execute(`CREATE TABLE li_pairs (a BIGINT, t ${text}, PRIMARY KEY (a, t))`);
@@ -117,8 +117,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(others.ids, `not ${key} × ${n}`).toEqual(ROWS.filter((r) => r[key] !== null && !values.includes(r[key])).map((r) => r.id));
       expect(await Item.count([[Item[key], values]])).toBe(wanted.length);
     }
-    // One text for each way of writing it, whatever the length; on MySQL one for each length.
-    expect(texts.size).toBeLessThanOrEqual(dialect === 'mysql' ? 15 : 5);
+    expect(texts.size).toBeLessThanOrEqual(5);
   });
 
   it('a list of booleans, of no value, and with NULL in it', async () => {
@@ -141,7 +140,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       @column.text() title?: string;
     }
     const Nest = NestModel as typeof NestModel & ColumnsOf<NestModel>;
-    const tagType = { postgres: 'TEXT[]', mysql: 'JSON', sqlite: 'TEXT' }[dialect];
+    const tagType = { postgres: 'TEXT[]', sqlite: 'TEXT' }[dialect];
     await DBModel.execute('DROP TABLE IF EXISTS li_nest');
     await DBModel.execute(`CREATE TABLE li_nest (id BIGINT PRIMARY KEY, num BIGINT, tags ${tagType}, title TEXT)`);
     try {
@@ -164,8 +163,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(await ids([])).toEqual([1n, 2n]);
       expect(await ids([['num', [5n]]])).toEqual([1n]);
       expect(await ids([['num', dbIn([7])]])).toEqual([2n]);
-      // The list of an `IN (?)` among other placeholders is its values, which mysql2 writes.
-      if (dialect === 'mysql') expect(await ids([[`${Nest.id} IN (?) AND ${Nest.num} = ?`, [[1, 2], 5n]]])).toEqual([1n]);
+
       await expect((async () => ids([Nest.exists([[Nest.num, [5n, ['y']]]] as never)]))()).rejects.toThrow('a list is no value of a column');
       // Two columns are named, and neither holds lists.
       await expect(DBModel.transaction(() => Nest.delete([sql`${Nest.id} > ${0n} AND ${Nest.title} NOT IN (${['q', ['r']] as never})`] as never))).rejects.toThrow('a list is no value of a column');
@@ -211,7 +209,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
         expect(await ids(column.notIn(['bob', dbRaw("UPPER('ada')")] as never))).toEqual([3n]);
       }
       expect(await ids([[[Name.id, Name.name], [[1n, dbRaw("UPPER('ada')")], [2n, 'bob']]]])).toEqual([1n, 2n]);
-      const type = dialect === 'mysql' ? 'char' : 'text';
+      const type = 'text';
       // SQL as one value of a condition.
       for (const column of [Name.name, Name.raw]) {
         expect(await ids([[column, dbRaw("UPPER('ada')")]])).toEqual([1n]);
@@ -229,8 +227,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
           await expect(DBModel.transaction(() => Name.delete(conditions as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
         }
         await expect(DBModel.transaction(() => Name.update([[Name.id, 1n]], [[column, dbCast(['bob'], type)]] as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
-        // mysql2 writes a list as its values: one of a single value would pass as that value.
-        for (const of of dialect === 'mysql' ? ['text[]', 'jsonb'] : []) {
+        for (const of of []) {
           await expect(ids([[column, dbCast(['bob'], of)]])).rejects.toThrow(/^a list is no value of a column \(in '/);
           await expect(DBModel.transaction(() => Name.update([[Name.id, 1n]], [[column, dbCast(['bob'], of)]] as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
         }
@@ -262,7 +259,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
     const Bytes = BytesModel as typeof BytesModel & ColumnsOf<BytesModel>;
     // A Buffer or another Uint8Array, with the bytes 0x00 and 0xff, and one of no byte.
     const values = [new Uint8Array([0x00, 0xff]), Buffer.from([0x00, 0xff, 0x01]), Buffer.alloc(0), Buffer.from('ab'), new Uint8Array([0x61, 0x62, 0x63])];
-    const hex = { postgres: "encode(raw, 'hex')", mysql: 'HEX(raw)', sqlite: 'hex(raw)' }[dialect];
+    const hex = { postgres: "encode(raw, 'hex')", sqlite: 'hex(raw)' }[dialect];
     await DBModel.execute('DROP TABLE IF EXISTS li_bytes');
     await DBModel.execute(`CREATE TABLE li_bytes (id BIGINT PRIMARY KEY, raw ${dialect === 'postgres' ? 'BYTEA' : 'BLOB'})`);
     try {
@@ -281,15 +278,15 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(await ids([[Bytes.raw, [values[0], values[2], values[4], Buffer.from('no')]]])).toEqual([1n, 3n, 5n]);
       expect(await ids(Bytes.raw.in([values[1], values[3]] as never))).toEqual([2n, 4n]);
       expect(await ids(Bytes.raw.notIn([values[0], values[1]] as never))).toEqual([3n, 4n, 5n]);
-      expect(statements.map((s) => s.params)).toEqual(dialect === 'mysql' ? [4, 2, 2] : [1, 1, 1]);
+      expect(statements.map((s) => s.params)).toEqual([1, 1, 1]);
 
-      // One text for a list of 1, 2 and 100 but on MySQL, with nulls as `IN` and `NOT IN` of SQL take them.
+      // One text for a list of 1, 2 and 100 but, with nulls as `IN` and `NOT IN` of SQL take them.
       const many = Array.from({ length: 100 }, (_, i) => values[i % 2]);
       statements.length = 0;
       expect(await ids([[Bytes.raw, [values[0]]]])).toEqual([1n]);
       expect(await ids([[Bytes.raw, [values[0], values[1]]]])).toEqual([1n, 2n]);
       expect(await ids([[Bytes.raw, many]])).toEqual([1n, 2n]);
-      expect(new Set(statements.map((s) => s.sql)).size).toBe(dialect === 'mysql' ? 3 : 1);
+      expect(new Set(statements.map((s) => s.sql)).size).toBe(1);
       expect(await ids([[Bytes.raw, [values[0], null]]])).toEqual([1n]);
       expect(await ids(Bytes.raw.notIn([values[0], null] as never))).toEqual([]);
       statements.length = 0;
@@ -318,7 +315,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
     // Two keys whose UTF-8 text is the same.
     const [one, two] = [Buffer.from([0xfe]), Buffer.from([0xff])];
     const raw = (byte: number): Buffer => Buffer.from([byte, 0x00]);
-    const type = { postgres: 'BYTEA', mysql: 'VARBINARY(16)', sqlite: 'BLOB' }[dialect];
+    const type = { postgres: 'BYTEA', sqlite: 'BLOB' }[dialect];
     await DBModel.execute('DROP TABLE IF EXISTS li_bytekeys');
     await DBModel.execute(`CREATE TABLE li_bytekeys (k ${type}, n BIGINT, raw ${type}, PRIMARY KEY (k, n))`);
     try {
@@ -379,7 +376,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
     for (const n of [1, 1000]) {
       const { ids, params } = await read(() => Item.findById({ values: ROWS.slice(0, n).map((r) => [r.id]) }));
       expect(ids).toEqual(ROWS.slice(0, n).map((r) => r.id));
-      expect(params).toBe(dialect === 'mysql' ? n : 1);
+      expect(params).toBe(1);
     }
     const found = async (values: unknown[][]): Promise<unknown[]> => (await Pair.findById({ values })).map((p) => `${p.a}${p.t}`).sort();
     expect(await found([[1n, 'y'], [2n, 'x']])).toEqual(['1y', '2x']);
@@ -391,7 +388,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
     const keys = Array.from({ length: 130_000 }, (_, i) => BigInt(i + 1));
     const lists: unknown[] = [[[Item.id, keys]], [Item.or([[Item.id, keys]], [[Item.id, -1n]])]];
     // Several parameters of a text are written one by one on every database, and the two others take no more than 65,535 and 32,766.
-    if (dialect === 'mysql') lists.push([['id IN (?) AND id > ?', [keys, 0n]]]);
+
     for (const conditions of lists) expect(await Item.find(conditions as never, { select: 'id' })).toHaveLength(N);
     expect(await Item.find([[[Item.id, Item.c], keys.map((id) => [id, `C${pad(Number(id))}`])]] as never, { select: 'id' })).toHaveLength(N);
     expect(await Item.findById({ values: keys.map((id) => [id]) })).toHaveLength(N);
@@ -413,7 +410,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
         statements.length = 0;
         const all = await Promise.all(parents.map(load));
         expect(statements).toHaveLength(1);
-        if (dialect !== 'mysql') expect(statements[0].params).toBeLessThanOrEqual(3);
+        expect(statements[0].params).toBeLessThanOrEqual(3);
         return all;
       };
       const children = (p: { id: bigint }): bigint[] => ROWS.filter((r) => r.parent === p.id).map((r) => r.id);
@@ -429,7 +426,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
     // How this database takes the statistics of the table and shows a plan, and what a plan names the primary key.
     const { analyze, explain, primaryKey } = {
       postgres: { analyze: 'ANALYZE li_items', explain: 'EXPLAIN', primaryKey: /li_items_pkey/ },
-      mysql: { analyze: 'ANALYZE TABLE li_items', explain: 'EXPLAIN FORMAT=TREE', primaryKey: /PRIMARY/ },
+
       sqlite: { analyze: undefined, explain: 'EXPLAIN QUERY PLAN', primaryKey: /autoindex/ },
     }[dialect];
     if (analyze) await DBModel.execute(analyze);

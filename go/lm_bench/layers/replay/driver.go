@@ -119,31 +119,6 @@ func (conn) ExecContext(_ context.Context, query string, args []driver.NamedValu
 	return driver.RowsAffected(a.affected), nil
 }
 
-// OpenMysql is [OpenDB] of MySQL, whose writes give an insert id.
-// @implements BENCH-2
-func OpenMysql() *sql.DB { return sql.OpenDB(mysqlConnector{}) }
-
-// @implements BENCH-2
-type mysqlConnector struct{ connector }
-
-// @implements BENCH-2
-func (mysqlConnector) Connect(context.Context) (driver.Conn, error) { return mysqlConn{}, nil }
-
-// @implements BENCH-2
-type mysqlConn struct{ conn }
-
-// @implements BENCH-2
-func (c mysqlConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	r, err := c.conn.ExecContext(ctx, query, args)
-	return mysqlResult{r}, err
-}
-
-// @implements BENCH-2
-type mysqlResult struct{ driver.Result }
-
-// @implements BENCH-2
-func (mysqlResult) LastInsertId() (int64, error) { return insertID, nil }
-
 // @implements BENCH-2
 type rows struct {
 	*answer

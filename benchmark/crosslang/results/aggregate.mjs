@@ -45,11 +45,11 @@ const GROUPS = [
 // @implements BENCH-1
 const OPS = GROUPS.flatMap(([, ops]) => ops);
 // @implements BENCH-1
-const LANGS = ['typescript','go','rust','python','php'];
+const LANGS = ['typescript','go','rust'];
 // @implements BENCH-1
-const DIALECTS = ['sqlite','postgres','mysql'];
+const DIALECTS = ['sqlite','postgres'];
 // @implements BENCH-1
-const FILE_RE = /^([a-z]+)\.(native|sdk|sdk-number|runtime)\.(sqlite|postgres|mysql)\.csv$/;
+const FILE_RE = /^([a-z]+)\.(native|sdk|sdk-number|runtime)\.(sqlite|postgres)\.csv$/;
 
 // @implements BENCH-1
 function p50(nums){ if(!nums.length) return null; const s=[...nums].sort((a,b)=>a-b); const m=Math.floor(s.length/2); return s.length%2? s[m] : (s[m-1]+s[m])/2; }
@@ -125,7 +125,7 @@ const PREAMBLE = `# Cross-language ORM benchmark
 Each language runs the SAME 19 ORM-comparison ops through TWO surfaces against the same database:
 **native** = the litedbmodel-generated module over the shipped runtime; **sdk** = the same logical
 operation hand-written against the raw driver, litedbmodel not in the path. Both bind params for reads
-and writes alike and reuse their prepared statements. The native modules of all five languages are
+and writes alike and reuse their prepared statements. The native modules of all three languages are
 generated from one TypeScript model declaration.
 
 What the hand-written \`sdk\` functions do, the same in every language: they send the statements the generated code sends,
@@ -148,11 +148,7 @@ away. A cell with no row-observing seam reports a dash, never a zero.
 Latency is p50 over the timed iterations; the row count comes from one un-timed probe per op (of 100 parents), so the
 published latencies do not pay for the observation.
 
-Each language uses its own real driver per dialect (TypeScript: better-sqlite3 / pg / mysql2; Python:
-sqlite3 / psycopg 3 / PyMySQL; PHP: PDO; Rust: rusqlite / tokio-postgres / sqlx, its sdk cell rusqlite /
-postgres / mysql; Go: modernc.org/sqlite / pgx / go-sql-driver). Cross-language absolute times therefore carry
-a driver caveat; within a language the native and sdk columns run the same driver, except Rust on PostgreSQL
-and MySQL.
+Each language uses its own driver per dialect. TypeScript uses better-sqlite3 and pg, Go uses modernc.org/sqlite and pgx, and Rust uses rusqlite and tokio-postgres (postgres for the SDK). Absolute times across languages include the driver cost.
 
 Reproduce: run \`benchmark/crosslang/emit-setup.ts\`, then \`benchmark/crosslang/run-cells.sh <dialect>\`, then
 \`benchmark/crosslang/results/aggregate.mjs\`.

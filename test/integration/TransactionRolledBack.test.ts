@@ -1,18 +1,18 @@
 /**
  * A transaction whose function catches the failure of a statement and goes on, after the database undid the
  * transaction: `transaction` fails with TransactionRolledBackError, and nothing of it is saved.
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 import 'reflect-metadata';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import mysql from 'mysql2/promise';
+
 import pg from 'pg';
 import { DBModel, TransactionRolledBackError, closeAllPools } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const outcome = (run: Promise<unknown>): Promise<unknown> => run.then((value) => ({ value }), (error: unknown) => error);
 
@@ -74,84 +74,3 @@ describe('sqlite: the failure of a statement ended the transaction', () => {
 });
 
 // @verifies TX-13, TX-13-01
-describe.skipIf(skipIntegrationTests)('mysql: the database undid the transaction', () => {
-  const TBL = 'rolled_back_mysql';
-  const server: mysql.ConnectionOptions = {
-    host: mysqlConfig.host,
-    port: mysqlConfig.port,
-    user: mysqlConfig.user,
-    password: mysqlConfig.password,
-    database: mysqlConfig.database,
-    ...(mysqlConfig.mysql2 as mysql.ConnectionOptions),
-  };
-  const admin = mysql.createPool(server);
-  beforeAll(async () => {
-    await admin.query(`DROP TABLE IF EXISTS ${TBL}`);
-    await admin.query(`CREATE TABLE ${TBL} (id INT PRIMARY KEY, v INT NOT NULL)`);
-    DBModel.setConfig({ ...mysqlConfig, max: 1 });
-  });
-  beforeEach(async () => {
-    await admin.query(`DELETE FROM ${TBL}`);
-    await admin.query(`INSERT INTO ${TBL} (id, v) VALUES (1, 0), (2, 0)`);
-  });
-  afterAll(async () => {
-    await closeAllPools();
-    await admin.query(`DROP TABLE ${TBL}`);
-    await admin.end();
-  });
-
-  it('deadlock: fails, saves nothing, and its connection runs the next statement outside it', async () => {
-    const other = await mysql.createConnection(server);
-    let inside: unknown;
-    let blocked: Promise<unknown> | undefined;
-    try {
-      // The other transaction has written more rows: the database undoes this one, the smaller
-      await other.query('BEGIN');
-      await other.query(`INSERT INTO ${TBL} (id, v) VALUES ${Array.from({ length: 50 }, (_, i) => `(${-1 - i}, 2)`).join(', ')}`);
-      await other.query(`UPDATE ${TBL} SET v = 2 WHERE id = 2`);
-      const result = await outcome(DBModel.transaction(async () => {
-        inside = (await DBModel.execute('SELECT CONNECTION_ID() AS id')).rows[0].id;
-        await DBModel.execute(`UPDATE ${TBL} SET v = 1 WHERE id = 1`);
-        // Both have written their first row: each now writes the row the other holds
-        blocked = outcome(other.query(`UPDATE ${TBL} SET v = 2 WHERE id = 1`));
-        await DBModel.execute(`UPDATE ${TBL} SET v = 1 WHERE id = 2`).catch(() => undefined);
-        await DBModel.execute(`INSERT INTO ${TBL} (id, v) VALUES (3, 1)`).catch(() => undefined);
-        return 'saved';
-      }, { retryOnError: false }));
-      expect(result).toBeInstanceOf(TransactionRolledBackError);
-      expect((result as Error).cause).toMatchObject({ errno: 1213 });
-      expect(await blocked).toHaveProperty('value');
-      expect((await DBModel.execute('SELECT CONNECTION_ID() AS id')).rows).toEqual([{ id: inside }]);
-    } finally {
-      await blocked;
-      await other.query('ROLLBACK');
-      await other.end();
-    }
-    const [saved] = await admin.query(`SELECT id FROM ${TBL} WHERE v = 1`);
-    expect(saved).toEqual([]);
-  });
-
-  it('lock wait timeout (innodb_rollback_on_timeout off): the transaction goes on and commits', async () => {
-    const other = await mysql.createConnection(server);
-    let waited: unknown;
-    try {
-      await other.query('BEGIN');
-      await other.query(`UPDATE ${TBL} SET v = 2 WHERE id = 1`);
-      const result = await outcome(DBModel.transaction(async () => {
-        await DBModel.execute('SET SESSION innodb_lock_wait_timeout = 1');
-        await DBModel.execute(`INSERT INTO ${TBL} (id, v) VALUES (3, 1)`);
-        waited = await outcome(DBModel.execute(`UPDATE ${TBL} SET v = 1 WHERE id = 1`));
-        await DBModel.execute(`INSERT INTO ${TBL} (id, v) VALUES (4, 1)`);
-        await DBModel.execute('SET SESSION innodb_lock_wait_timeout = DEFAULT');
-        return 'saved';
-      }, { retryOnError: false }));
-      expect(waited).toMatchObject({ errno: 1205 });
-      expect(result).toEqual({ value: 'saved' });
-    } finally {
-      await other.query('ROLLBACK');
-      await other.end();
-    }
-    const [saved] = await admin.query(`SELECT id FROM ${TBL} WHERE v = 1 ORDER BY id`);
-    expect(saved).toEqual([{ id: 3 }, { id: 4 }]);
-  });
-});

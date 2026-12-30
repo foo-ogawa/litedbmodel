@@ -5,11 +5,10 @@
 import { DBModel, Middleware } from '../../src';
 import { KINDS, PLACES, USERS, type Kind, type PlaceName, type Shape } from './values';
 
-export type Dialect = 'sqlite' | 'postgres' | 'mysql';
+export type Dialect = 'sqlite' | 'postgres';
 const TYPES: Record<Dialect, { key: string; real: string; time: string; text: string; bytes: string; json: string }> = {
   sqlite: { key: 'INTEGER PRIMARY KEY', real: 'REAL', time: 'TEXT', text: 'TEXT', bytes: 'BLOB', json: 'TEXT' },
   postgres: { key: 'BIGINT PRIMARY KEY', real: 'DOUBLE PRECISION', time: 'TIMESTAMP', text: 'TEXT', bytes: 'BYTEA', json: 'JSONB' },
-  mysql: { key: 'BIGINT PRIMARY KEY', real: 'DOUBLE', time: 'DATETIME', text: 'VARCHAR(50)', bytes: 'VARBINARY(99)', json: 'JSON' },
 };
 const lit = (v: unknown): string => (v === null ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v)}'`);
 export async function seed(dialect: Dialect): Promise<void> {
@@ -74,7 +73,7 @@ export async function outcome(dialect: Dialect, place: PlaceName, kind: Kind, wa
       const beside = second(place);
       // No row but the ones the call names is made or changed: of these the ids and names.
       const touched = [...after.values()].filter((o) => o.id !== Number(id) && o.id !== beside?.id && told(before.get(o.id)) !== told(o));
-      // SQLite numbers a row whose key has no value, and MySQL rounds a key: the one row made is the one looked at. `createMany key` takes two rows away first.
+      // SQLite numbers a row whose key has no value: the one row made is the one looked at. `createMany key` takes two rows away first.
       if (row === undefined && touched.length === 1 && (place === 'createMany key' ? USERS.slice(2) : USERS).every((u) => u.id !== touched[0].id)) return { how: 'seen', seen: 'a row with a number of the database' };
       if (beside !== undefined && !Array.isArray(KINDS[kind]) && !beside.is(after.get(beside.id)?.[beside.sees])) touched.push(after.get(beside.id) ?? { id: beside.id, name: 'no row' });
       return { how: 'seen', seen: `${row === undefined ? 'no row' : told(row[sees])}${touched.length === 0 ? '' : `${OTHERS}${touched.map((o) => `${o.id}=${told(o.name)}`).join(' ')}`}` };

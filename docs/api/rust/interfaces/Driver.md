@@ -53,7 +53,7 @@ fn pinned_connection(&self) -> Result<Option<Box<dyn TxConnection + Send + '_>>,
 Defined in: [src/driver.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/driver.rs)
 
 An owned connection a request scope can keep for its statements and move between threads: a
-pooled driver (PG/MySQL) hands one out (no `BEGIN`, like [`Driver::acquire_tx`]), `Ok(None)` for a
+pooled driver (PostgreSQL) hands one out (no `BEGIN`, like [`Driver::acquire_tx`]), `Ok(None)` for a
 driver whose only connection is the driver itself (the in-proc sqlite seam), which a scope serves
 through [`Driver::prepare`]. Default `Ok(None)`.
 
@@ -71,12 +71,12 @@ fn dialect(&self) -> &'static str
 
 Defined in: [src/driver.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/driver.rs)
 
-The connection's SQL dialect (`"sqlite"` / `"postgres"` / `"mysql"`) — a CONNECTION property,
+The connection's SQL dialect (`"sqlite"` / `"postgres"`) — a CONNECTION property,
 not a per-op flag. The native-codegen exec seam reads it (via the ctx's driver) to resolve the
 dialect placeholder style (`?`→`$N` for postgres, via [`crate::sql_render::render_placeholders`])
 AT RUNTIME, after the final SQL is assembled — so the generated modules bake dialect-NEUTRAL `?`
 and the ONE runtime exec point does the renumber (no per-op / generation-time split). Defaults to
-`"sqlite"` (the in-proc conformance driver); the live PG/MySQL drivers + wrappers override.
+`"sqlite"` (the in-proc conformance driver); the live PostgreSQL drivers + wrappers override.
 
 #### Returns
 
@@ -96,7 +96,7 @@ Begin a transaction, returning an OWNED [`TxConnection`] handle (§3 per-executi
 ownership — the rust analogue of v1 `PoolTransaction`). BEGIN is issued when the handle is
 built. A single-connection driver (the in-proc `rusqlite` seam) forwards every tx statement +
 the final COMMIT/ROLLBACK to its one connection (`forwarding_tx`). A POOLED live driver
-(PG/MySQL) checks out ONE pooled connection and pins it in the handle, so concurrent
+(PostgreSQL) checks out ONE pooled connection and pins it in the handle, so concurrent
 transactions each own a DISTINCT connection ⇒ isolated (the old driver-global `writer` slot is
 gone). Every implementor MUST issue BEGIN in this method so the returned handle is live.
 
@@ -114,19 +114,7 @@ fn begin_tx_isolated(&self, before_begin: &[String], after_begin: &[String]) -> 
 
 Defined in: [src/driver.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/driver.rs)
 
-Begin a transaction with an isolation-level prelude (Phase B / #82). `before_begin` statements
-run on the newly-acquired OWNED connection BEFORE its `BEGIN` (MySQL `SET TRANSACTION
-ISOLATION LEVEL …`, which scopes the very next tx); `after_begin` statements run as the FIRST
-statements inside the just-opened tx (Postgres `SET TRANSACTION ISOLATION LEVEL …`, valid as
-the leading statement). Both empty ⇒ identical to [`Driver::begin_tx`] (the Phase A path).
-
-The default implementation composes it from the primitives already every driver has: the
-`before_begin` statements ride the (soon-to-own) connection via a throwaway prepared run — but
-since a pooled driver has no way to run a statement on a specific not-yet-owned connection, the
-robust default acquires the tx first (plain BEGIN), then runs BOTH slots on the OWNED handle.
-For MySQL this is WRONG (its SET must precede BEGIN), so [`crate::livedb::MysqlDriver`]
-OVERRIDES this to acquire → SET → BEGIN in the right order. The single-connection
-`forwarding_tx` and Postgres use the default (PG's isolation SET is valid post-BEGIN).
+Begin a transaction and run the isolation statements on its connection. PostgreSQL sets the isolation level immediately after BEGIN.
 
 #### Parameters
 
@@ -161,7 +149,7 @@ text is issued from moved (into the seam), not which connection runs it.
 The default acquires the SAME owned connection [`Driver::begin_tx`] does, but SUPPRESSES the
 BEGIN: it wraps a freshly-acquired connection in a handle that runs no BEGIN. A single-connection
 driver (sqlite) has nothing to acquire — it returns a bare forwarding handle (no BEGIN). Pooled
-live drivers (PG/MySQL) OVERRIDE this to check out one pooled connection with NO BEGIN.
+live drivers (PostgreSQL) OVERRIDE this to check out one pooled connection with NO BEGIN.
 
 #### Returns
 

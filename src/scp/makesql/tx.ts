@@ -7,9 +7,7 @@
  * placeholders and `params` are the values that fill them.
  */
 
-import type { MakeSQL } from './makesql';
-import { mysqlJsonRead } from './json-array';
-import { sqliteInsertJson, mysqlInsertJson, sqliteUpdateManyJson, mysqlUpdateManyJson } from './json-batch';
+import { sqliteInsertJson, sqliteUpdateManyJson } from './json-batch';
 import { PG_BASE64, postgresSqlBuilder } from '../../drivers/PostgresSqlBuilder';
 import { castsWrittenValue } from '../../drivers/pg-array-param';
 import { takeScope, type ScopeFragment } from '../../drivers/types';
@@ -18,8 +16,6 @@ import { arrayElementType, declaredColumnTypes, pgElementType, type ColumnTypeRe
 import type { ColumnTypes } from './json-array';
 import type { Dialect as MakeSQLDialect } from './handler';
 import { compileWhere, formatterFor } from './compile';
-import { insertKeys, whereKeys, withWhere, type KeysOf, type PrimaryKey } from './mysql-returning';
-import { mysqlIgnore } from '../../drivers/MysqlHelper';
 import { isOwnKey, type ConditionObject } from '../../DBConditions';
 import { Unsupported } from '../unsupported';
 import { DBToken, isDefault } from '../../DBValues';
@@ -43,8 +39,6 @@ export interface TxOp {
   readonly params: readonly TxParam[];
   /** The statement taken apart at its lists: a write that takes no batch of an UPDATE. */
   readonly shape?: StatementShape;
-  /** On MySQL, which has no RETURNING, how the keys of a write's rows are known: the statement has no RETURNING. */
-  readonly keys?: KeysOf;
 }
 
 // @implements GEN-2
@@ -123,7 +117,7 @@ function collectSqlCast(ports: Record<string, unknown>): Map<string, string> {
  * Byte-identical to v1 `DBModel._insert` (`src/drivers/PostgresSqlBuilder.ts:289-296`) and `_update`
  * (`src/DBModel.ts:1058-1063`): a PG cast column emits `?::<sqlCast>` via the SAME dialect cast
  * formatter (`formatterFor('postgres')`), SKIPPING `timestamp`/`date` (the pg driver serializes Date
- * objects itself — an explicit cast interferes). MySQL/SQLite emit a bare `?` (v1's dialect-aware
+ * objects itself — an explicit cast interferes). SQLite emit a bare `?` (v1's dialect-aware
  * `SqlCastFormatter` is identity there — the .rs `::type` leak is NOT reproduced). The tx-write path
  * targets a single dialect at compile, so the cast is resolved here, not deferred.
  */
@@ -142,7 +136,6 @@ function castPlaceholder(dialect: MakeSQLDialect, sqlCastMap: Map<string, string
 function whereOf(ports: Record<string, unknown>, dialect: MakeSQLDialect, table: string, resolve: ColumnTypeResolver | undefined, declared: ColumnTypes): { sql: string; params: TxParam[] } {
   if (ports.where === undefined) throw new Error("compileWriteNode: an Update or a Delete needs a 'where' port");
   const conditions = ports.where as ConditionObject;
-  // A list bound as one param on MySQL takes the type of its column (#376).
   const listed = Object.keys(conditions).filter((c) => Array.isArray(conditions[c]) && /^\w+$/.test(c) && !isOwnKey(c));
   const own = compileWhere(conditions, dialect, { ...declared, ...(resolve === undefined ? {} : declaredColumnTypes(resolve, table, listed)) }, table);
   const scoped: unknown[] = [];
@@ -179,43 +172,16 @@ function writtenValue(dialect: MakeSQLDialect, sqlCastMap: Map<string, string>, 
 
 /** The RETURNING column names (`['id','author_id']`), or `[]` when the op has no RETURNING clause. */
 // @implements CRUD-2
-function returningColumns(ports: Record<string, unknown>): string[] {
+function returningTail(ports: Record<string, unknown>): string {
   const r = stringPort(ports, 'returning');
-  return r === undefined ? [] : r.split(',').map((c) => c.trim()).filter((c) => c.length > 0);
-}
-
-// @implements CRUD-2
-function returningTail(ports: Record<string, unknown>, dialect: MakeSQLDialect): string {
-  const r = stringPort(ports, 'returning');
-  return r === undefined || dialect === 'mysql' ? '' : ` RETURNING ${r}`;
-}
-
-/** The primary key a MySQL write returns; it can return no other column. */
-// @implements CRUD-4-1
-function mysqlReturned(ports: Record<string, unknown>, dialect: MakeSQLDialect): PrimaryKey | undefined {
-  if (dialect !== 'mysql' || stringPort(ports, 'returning') === undefined) return undefined;
-  const pk = pkPort(ports);
-  if (pk === undefined || returningColumns(ports).join() !== pk.columns.join()) throw new Error('compileWriteNode: a write on MySQL returns the primary key');
-  return pk;
-}
-
-/** The answer of an Insert node on MySQL. */
-// @implements CRUD-4-1
-function insertedKeys(ports: Record<string, unknown>, table: string, pk: PrimaryKey, columns: readonly string[], resolve: ColumnTypeResolver | undefined, uncast: ReadonlySet<string>, values: { one: readonly ListItem[] } | { many: unknown }): KeysOf {
-  const conflict = stringPort(ports, 'onConflict')?.split(',').map((c) => c.trim());
-  const ignore = stringPort(ports, 'onConflictAction') === 'ignore';
-  const types = resolve === undefined ? {} : declaredColumnTypes(resolve, table, [...new Set([...pk.columns, ...(conflict ?? [])])]);
-  const read = resolve === undefined || !ignore ? {} : declaredColumnTypes(resolve, table, [...columns]);
-  return insertKeys({ table, pk, columns, types, uncast, ...(conflict === undefined ? {} : { conflict }), ignore, reads: Object.fromEntries(columns.flatMap((c) => (read[c] === undefined ? [] : [[c, mysqlJsonRead(read[c])]]))), ...values });
+  return r === undefined ? '' : ` RETURNING ${r}`;
 }
 
 /**
- * The upsert `ON CONFLICT` / `ON DUPLICATE KEY` tail of an `Insert`, from the `onConflict` (the
+ * The upsert `ON CONFLICT` tail of an `Insert`, from the `onConflict` (the
  * conflict-target column list) + `onConflictAction` (`'update'` default / `'ignore'`) + `onConflictUpdate` (the
  * columns to update; absent ⇒ every inserted one) ports. Absent
- * `onConflict` ⇒ a plain INSERT (no tail). Per-dialect verbs, byte-matching the JSON-batch upsert
- * form (`sqliteInsertJson`): pg/sqlite `ON CONFLICT (k) DO UPDATE SET c = excluded.c` / `DO NOTHING`;
- * mysql `ON DUPLICATE KEY UPDATE c = VALUES(c)` (mysql ignores the target list). The DO-UPDATE sets
+ * `onConflict` ⇒ a plain INSERT (no tail). The DO-UPDATE sets
  * every inserted column to its excluded value (`onConflictUpdate:'all'` — the v1 builder fallback);
  * setting the key column to itself is a harmless no-op.
  */
@@ -238,20 +204,17 @@ function conflictUpdate(ports: Record<string, unknown>): string[] | undefined {
 }
 
 // @implements CRUD-5, CRUD-5-1
-function onConflictLists(dialect: MakeSQLDialect, ports: Record<string, unknown>, cols: readonly string[], tail: string): StatementList[] {
+function onConflictLists(ports: Record<string, unknown>, cols: readonly string[], tail: string): StatementList[] {
   const text = (t: string): StatementList => ({ lead: '', join: '', items: [], tail: t + tail });
   const conflict = stringPort(ports, 'onConflict');
   if (conflict === undefined) return [text('')];
   const action = stringPort(ports, 'onConflictAction') ?? 'update';
   const conflictCols = conflict.split(',').map((c) => c.trim()).filter((c) => c.length > 0);
   if (action === 'ignore') {
-    if (dialect !== 'mysql') return [text(` ON CONFLICT (${conflictCols.join(', ')}) DO NOTHING`)];
-    // Whether MySQL wrote the row is told by the failure of a plain INSERT.
-    return [text(stringPort(ports, 'returning') === undefined ? mysqlIgnore(stringPort(ports, 'table')!, conflictCols) : '')];
+    return [text(` ON CONFLICT (${conflictCols.join(', ')}) DO NOTHING`)];
   }
-  const [lead, assign] = dialect === 'mysql'
-    ? [' ON DUPLICATE KEY UPDATE ', (c: string) => `${c} = VALUES(${c})`]
-    : [` ON CONFLICT (${conflictCols.join(', ')}) DO UPDATE SET `, (c: string) => `${c} = excluded.${c}`];
+  const lead = ` ON CONFLICT (${conflictCols.join(", ")}) DO UPDATE SET `;
+  const assign = (c: string) => `${c} = excluded.${c}`;
   const named = conflictUpdate(ports);
   // A column named by the call is updated in every call; `all` is the columns the call inserts.
   return [named === undefined ? { ...columnList(cols, assign, tail), lead } : { lead, join: ', ', items: named.map((c) => ({ sql: assign(c) })), tail }];
@@ -261,7 +224,7 @@ function onConflictLists(dialect: MakeSQLDialect, ports: Record<string, unknown>
  * Compile a PG BATCH Insert/Update to its byte-identical v1 UNNEST form for the NATIVE codegen path,
  * by driving the ORIGINAL `postgresSqlBuilder` (never a re-roll) with the columns' declared types
  * (so the emitted `?::<pgType>[]` casts come from the schema SoT). Each `?` binds a per-column
- * {@link BatchArrayMarker} — the PG (v1) twin of the sqlite/mysql (v2) `{__batchRows}` JSON marker:
+ * {@link BatchArrayMarker} — the PG (v1) twin of the sqlite (v2) `{__batchRows}` JSON marker:
  * `refs[i]` is the WHOLE array for column `columns[i]`. codegen types the SAME array-input head off
  * both markers (one shared path); the per-driver seam binds each PG marker as a `<elem>[]` array.
  * Length-independent (the UNNEST text depends only on columns + types + onConflict/returning), so
@@ -272,7 +235,7 @@ function pgBatchArrayParams(cols: string[], refFor: (c: string) => TxParam, dial
   return cols.map((c) => ({ __batchArray: { column: c, ref: refFor(c), dialect } }) as unknown as TxParam);
 }
 
-/** The records MySQL and SQLite read a batch by, which are not known here: that a column is bytes is. */
+/** The records SQLite read a batch by, which are not known here: that a column is bytes is. */
 // @implements GEN-12-5
 function bytesRecords(ports: Record<string, unknown>): Record<string, unknown>[] {
   const bytes = bytesOf(ports);
@@ -346,10 +309,6 @@ function pgBatchUpdate(table: string, keyCols: string[], updateCols: string[], k
   return { sql: built.sql, params: [...made.flatMap((c) => writtenValue(dialect, new Map(), c, set[c]).params as TxParam[]), ...pgBatchArrayParams(allCols.filter((c) => !made.includes(c)), refFor, dialect), ...flags, ...(scope.taken() as TxParam[])] };
 }
 
-/**
- * The primary key a write returns on MySQL: `pk` is a comma-separated column list (`'doc_id'` / `'order_id,line_no'`), and
- * `autoInc` names the AUTO_INCREMENT column, absent for a key the caller gives.
- */
 // @implements CRUD-4-1, COL-5
 export function pkPort(ports: Record<string, unknown>): { columns: readonly string[]; autoInc: string | null } | undefined {
   const pk = stringPort(ports, 'pk');
@@ -368,7 +327,6 @@ export function pkPort(ports: Record<string, unknown>): { columns: readonly stri
  */
 // @implements CRUD-4-1, GEN-2
 export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 'sqlite', resolveColumnType?: ColumnTypeResolver, uncast: ReadonlySet<string> = new Set(), declared: ColumnTypes = {}): TxOp {
-  const returned = mysqlReturned(node.ports, dialect);
   const { component, ports } = node;
   const table = stringPort(ports, 'table');
   if (table === undefined) throw new Error(`compileWriteNode: ${component} node requires a literal 'table' port`);
@@ -398,15 +356,12 @@ export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 
           return pgBatchInsert(table, sorted, values, ports, resolveColumnType, dialect, made);
         }
         const shapeOpts = { tableName: table, columns: sorted, made, records: bytesRecords(ports), ...onConflictJsonOpts(ports), ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}) };
-        // No records exist at compile, so MySQL reads each column as the schema declares it.
-        const columnTypes = dialect === 'mysql' && resolveColumnType !== undefined ? declaredColumnTypes(resolveColumnType, table, sorted) : undefined;
-        const { shape } = dialect === 'mysql' ? mysqlInsertJson({ ...shapeOpts, columnTypes }) : sqliteInsertJson(shapeOpts);
+        const { shape } = sqliteInsertJson(shapeOpts);
         // The ONE json param = a deferred marker carrying the columns + their parallel array refs.
         const marker = { __batchRows: { columns: listed, refs: listed.map((c) => values[c]), dialect } };
-        const keys = returned && insertedKeys(ports, table, returned, listed, resolveColumnType, uncast, { many: marker });
         // The one `?` is the JSON of the rows.
         const lists = shape.lists.map((l) => (l.tailParams?.length ? { ...l, tailParams: [marker] } : l));
-        return { ...opOf({ ...shape, lists }), ...(keys && { keys }) };
+        return opOf({ ...shape, lists });
       }
       const written = sorted.map((c) => writtenValue(dialect, sqlCastMap, c, values[c]));
       // v1 `DBModel._insert` emits `?::<sqlCast>` PER COLUMN on Postgres (skipping timestamp/date);
@@ -416,12 +371,11 @@ export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 
         lists: [
           columnList(sorted, (c) => c, ') VALUES ('),
           { lead: '', join: ', ', items: written, tail: ')' },
-          ...onConflictLists(dialect, ports, sorted, returningTail(ports, dialect)),
+          ...onConflictLists(ports, sorted, returningTail(ports)),
         ],
       };
       // The `?`s bind the value columns in sorted order (the ON CONFLICT / RETURNING tails add no `?`).
-      const keys = returned && insertedKeys(ports, table, returned, sorted, resolveColumnType, uncast, { one: written });
-      return { ...opOf(shape), ...(keys && { keys }) };
+      return opOf(shape);
     }
     case 'Update': {
       const set = collectFamily(ports, 'set');
@@ -429,7 +383,7 @@ export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 
       if (setCols.length === 0) throw new Error(`compileWriteNode: Update requires at least one 'set.<field>' port`);
       // E3 (#118) BATCH update (updateMany): `batch:'true'` — the `key.<col>` family names the match
       // key(s) (parallel arrays), the `set.<col>` family the columns to set (parallel arrays). Reuse
-      // the EXISTING json_each/JSON_TABLE batch UPDATE (`sqliteUpdateManyJson`): its text depends only
+      // the EXISTING json_each batch UPDATE (`sqliteUpdateManyJson`): its text depends only
       // on the key + update columns, so it's FIXED and bakeable. It binds the ONE records-JSON to
       // MULTIPLE `?` (one per SET clause + the WHERE) — each is the SAME `__batchRows` marker, so the
       // codegen seam builds the SAME JSON per `?`. ONE statement for N rows.
@@ -446,25 +400,19 @@ export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 
           if (resolveColumnType === undefined) throw new Error(`compileWriteNode: batch update on postgres needs the column-type resolver (schema SoT) to derive the UNNEST element casts.`);
           return pgBatchUpdate(table, keyCols, updateCols, key, set, ports, resolveColumnType, dialect, { skip, skipCols, skipMap });
         }
-        // No records exist at compile, so the MySQL JSON_TABLE columns — the KEY included — are typed from
-        // the schema (#381); without it the key would be read as text and compared with the column as DOUBLE.
         const columnTypes = resolveColumnType === undefined ? undefined : declaredColumnTypes(resolveColumnType, table, [...keyCols, ...updateCols]);
         const scope = recordedScope(ports);
         const made = updateCols.filter((c) => set[c] instanceof DBToken);
-        const shapeOpts = { tableName: table, keyColumns: keyCols, updateColumns: updateCols, records: bytesRecords(ports), made: Object.fromEntries(made.map((c) => [c, set[c] as unknown as DBToken])), ...(returned && { pk: returned.columns }), ...(skipMap === undefined ? {} : { skipMap }), ...(columnTypes !== undefined ? { columnTypes } : {}), uncast, ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}), ...(scope.scope !== undefined ? { scope: scope.scope } : {}) };
-        const shape: MakeSQL & { readonly keys?: KeysOf } = dialect === 'mysql' ? mysqlUpdateManyJson(shapeOpts) : sqliteUpdateManyJson(shapeOpts);
+        const shapeOpts = { tableName: table, keyColumns: keyCols, updateColumns: updateCols, records: bytesRecords(ports), made: Object.fromEntries(made.map((c) => [c, set[c] as unknown as DBToken])), ...(skipMap === undefined ? {} : { skipMap }), ...(columnTypes !== undefined ? { columnTypes } : {}), uncast, ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}), ...(scope.scope !== undefined ? { scope: scope.scope } : {}) };
+        const shape = sqliteUpdateManyJson(shapeOpts);
         // The JSON carries BOTH the key + update columns (in that order); one marker per `?`.
         const listed = updateCols.filter((c) => !made.includes(c));
         const columns = [...keyCols, ...listed, ...skipCols.map((c) => `_skip_${c}`)];
         const refs = [...keyCols.map((c) => key[c]), ...listed.map((c) => set[c]), ...skipCols.map((c) => skip[c])];
-        // MySQL joins the records before its SET, and SQLite reads them after it; the default filter's constants are last.
         const scoped = scope.taken() as TxParam[];
         const marker = { __batchRows: { columns, refs, dialect } } as unknown as TxParam;
         const own = made.flatMap((c) => writtenValue(dialect, sqlCastMap, c, set[c]).params as TxParam[]);
-        // The keys are read before the write, or after it, of the records alone.
-        const { before, after } = shape.keys?.plan ?? {};
-        const keys = shape.keys && { ...shape.keys, plan: { ...shape.keys.plan!, before: before ? { ...before, params: [marker, ...scoped] } : null, after: after ? { ...after, params: [marker] } : null } };
-        return { sql: shape.sql, params: [...(dialect === 'mysql' ? [marker, ...own] : [...own, marker]), ...scoped], ...(keys && { keys }) };
+        return { sql: shape.sql, params: [...own, marker, ...scoped] };
       }
       const where = whereOf(ports, dialect, table, resolveColumnType, declared);
       // v1 `DBModel._update` emits `<c> = ?::<sqlCast>` PER COLUMN on Postgres (skipping timestamp/date).
@@ -472,26 +420,17 @@ export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 
         head: `UPDATE ${table}`,
         lists: [
           { lead: ' SET ', join: ', ', items: setCols.map((c) => { const v = writtenValue(dialect, sqlCastMap, c, set[c]); return { ...v, sql: `${c} = ${v.sql}` }; }), tail: '' },
-          whereList(where, returningTail(ports, dialect)),
+          whereList(where, returningTail(ports)),
         ],
       };
-      return { ...opOf(shape), ...(returned && { keys: whereKeys(table, returned.columns, setCols.filter((c) => !stringPort(ports, 'kept')?.split(',').includes(c))) }) };
+      return opOf(shape);
     }
     case 'Delete': {
       const where = whereOf(ports, dialect, table, resolveColumnType, declared);
-      const shape: StatementShape = { head: `DELETE FROM ${table}`, lists: [whereList(where, returningTail(ports, dialect))] };
-      return { ...opOf(shape), ...(returned && { keys: whereKeys(table, returned.columns) }) };
+      const shape: StatementShape = { head: `DELETE FROM ${table}`, lists: [whereList(where, returningTail(ports))] };
+      return opOf(shape);
     }
     default:
       throw new Error(`compileWriteNode: catalog component '${component}' has no write compile (SQL writes: Insert/Update/Delete)`);
   }
 }
-
-/** {@link TxOp.keys} of a statement that is sent whole: with its WHERE. */
-// @implements CRUD-4-1
-export function keysOfWhole(op: TxOp): KeysOf | undefined {
-  const where = op.shape?.lists[op.shape.lists.length - 1];
-  if (op.keys?.shared !== true || where === undefined) return op.keys;
-  return withWhere(op.keys, textOf({ head: '', lists: [{ ...where, lead: '', tail: '', tailParams: [] }] }));
-}
-

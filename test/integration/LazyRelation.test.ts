@@ -3,7 +3,7 @@
  *
  * These tests require a running PostgreSQL instance.
  * Run `docker compose up -d` before running tests.
- * 
+ *
  * Skip these tests when PostgreSQL is not available by setting SKIP_INTEGRATION_TESTS=1
  */
 
@@ -469,7 +469,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       const author = await (freshPost as TestPost).author;
 
       expect(author).toBeNull();
-      
+
       // Restore FK constraint (without validation) for subsequent tests
       await DBModel.execute('ALTER TABLE test_posts ADD CONSTRAINT test_posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES test_users(id) NOT VALID');
     });
@@ -772,7 +772,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
     it('should handle belongsTo with composite key', async () => {
       // Create user in tenant 1
       await createTenantUser(1, 100, 'Tenant1 User');
-      
+
       // Create post by this user
       const post = await createTenantPost(1, 1, 100, 'Test Post');
 
@@ -788,7 +788,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
     it('should handle hasMany with composite key', async () => {
       // Create user in tenant 1
       const user = await createTenantUser(1, 100, 'Tenant1 User');
-      
+
       // Create multiple posts by this user
       await createTenantPost(1, 1, 100, 'Post 1');
       await createTenantPost(1, 2, 100, 'Post 2');
@@ -858,19 +858,19 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
     it('should return null for missing composite key belongsTo', async () => {
       // Temporarily remove FK constraint for this test
       await DBModel.execute('ALTER TABLE test_tenant_posts DROP CONSTRAINT IF EXISTS test_tenant_posts_tenant_id_user_id_fkey');
-      
+
       // Create post with non-existent user reference
       await DBModel.execute(
         `INSERT INTO test_tenant_posts (tenant_id, id, user_id, title) VALUES ($1, $2, $3, $4)`,
         [1, 1, 999, 'Orphan Post']
       );
-      
+
       const [post] = await TenantPost.find([[TenantPost.tenant_id, 1], [TenantPost.id, 1]]);
-      
+
       const author = await (post as TenantPost).author;
-      
+
       expect(author).toBeNull();
-      
+
       // Restore FK constraint
       await DBModel.execute('ALTER TABLE test_tenant_posts ADD CONSTRAINT test_tenant_posts_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES test_tenant_users(tenant_id, id) NOT VALID');
     });
@@ -956,7 +956,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // Second query should use = ANY(?::bigint[]) format (? is converted to $1 by driver)
       const postsQuery = selectQueries[1].sql;
       expect(postsQuery).toMatch(/test_posts\.user_id\s*=\s*ANY\s*\(\s*\?::bigint\[\]\s*\)/i);
-      
+
       // Should NOT use IN (...) format
       expect(postsQuery).not.toMatch(/user_id\s+IN\s*\(/i);
     });
@@ -1003,7 +1003,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // Load users and trigger batch loading
       const users = await TenantUser.find([], { order: 'tenant_id, id' });
       createRelationContext(TenantUserModel, users as TenantUser[]);
-      
+
       // Trigger batch load
       await (users[0] as TenantUser).posts;
 
@@ -1012,16 +1012,16 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       expect(selectQueries.length).toBe(2);
 
       const postsQuery = selectQueries[1].sql;
-      
+
       // Should use JOIN unnest(...) format
       expect(postsQuery).toMatch(/JOIN\s+unnest\s*\(/i);
-      
+
       // Should have column aliases with _unnest_ prefix to avoid conflicts
       expect(postsQuery).toMatch(/_unnest_test_tenant_posts/i);
-      
+
       // Should use typed arrays (?::bigint[]) - ? is converted to $1, $2 by driver
       expect(postsQuery).toMatch(/\?::bigint\[\]/i);
-      
+
       // Should NOT use (col1, col2) IN (...) format
       expect(postsQuery).not.toMatch(/\(tenant_id,\s*user_id\)\s*IN\s*\(/i);
     });
@@ -1029,8 +1029,8 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
     it('should use IN clause for single key batch loading on non-PostgreSQL', async () => {
       // This test verifies fallback behavior
       // Since we're running on PostgreSQL, we can only verify the pattern exists in code
-      // The actual behavior is tested implicitly when MySQL/SQLite tests run
-      
+      // The actual behavior is tested implicitly when SQLite tests run
+
       // For now, just verify the test infrastructure works
       const user = await createTestUser('User', 'user@fallback.com');
       await createTestPost(user.id!, 'Post', 'Content');
@@ -1043,7 +1043,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       const posts = await (users[0] as TestUser).posts;
 
       expect(posts.length).toBe(1);
-      
+
       // At least one query should be executed
       const selectQueries = logger.getSelectQueries();
       expect(selectQueries.length).toBeGreaterThan(0);
@@ -1071,11 +1071,11 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // Verify query params
       const selectQueries = logger.getSelectQueries();
       const postsQuery = selectQueries[1];
-      
+
       // Params should contain the array of user IDs
       expect(postsQuery.params).toBeDefined();
       expect(Array.isArray(postsQuery.params![0])).toBe(true);
-      
+
       // The array should contain all user IDs
       const userIds = users.map(u => u.id);
       expect(postsQuery.params![0]).toEqual(expect.arrayContaining(userIds));
@@ -1103,16 +1103,16 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // Verify query params
       const selectQueries = logger.getSelectQueries();
       const postsQuery = selectQueries[1];
-      
+
       // Params should contain two arrays (tenant_ids and user_ids)
       expect(postsQuery.params).toBeDefined();
       expect(postsQuery.params!.length).toBeGreaterThanOrEqual(2);
-      
+
       // First param: tenant_ids array
       expect(Array.isArray(postsQuery.params![0])).toBe(true);
       expect(postsQuery.params![0]).toContain(10n);
       expect(postsQuery.params![0]).toContain(20n);
-      
+
       // Second param: user_ids array
       expect(Array.isArray(postsQuery.params![1])).toBe(true);
       expect(postsQuery.params![1]).toContain(200n);
@@ -1142,7 +1142,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
 
       // Load all users
       const users = await TestUser.find([], { order: 'id' });
-      
+
       // Create context for batch loading
       createRelationContext(TestUserModel, users as TestUser[]);
 
@@ -1164,12 +1164,12 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // 2. SELECT from test_posts (batch load with IN clause)
       const selectQueries = logger.getSelectQueries();
       expect(selectQueries.length).toBe(2);
-      
+
       // First query: fetch users
       expect(selectQueries[0].sql).toMatch(/FROM\s+"?test_users"?/i);
-      
+
       // Second query: batch fetch posts (NOT N+1)
-      // PostgreSQL uses = ANY($1::type[]), MySQL/SQLite uses IN (...)
+      // PostgreSQL uses = ANY($1::type[]), SQLite uses IN (...)
       expect(selectQueries[1].sql).toMatch(/FROM\s+"?test_posts"?/i);
       expect(selectQueries[1].sql).toMatch(/(?:IN\s*\(|=\s*ANY\s*\()/i);
     });
@@ -1217,7 +1217,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
 
       expect(selectQueries[0].sql).toMatch(/FROM\s+"?test_posts"?/i);
       expect(selectQueries[1].sql).toMatch(/FROM\s+"?test_users"?/i);
-      // PostgreSQL uses = ANY($1::type[]), MySQL/SQLite uses IN (...)
+      // PostgreSQL uses = ANY($1::type[]), SQLite uses IN (...)
       expect(selectQueries[1].sql).toMatch(/(?:IN\s*\(|=\s*ANY\s*\()/i);
     });
 
@@ -1257,15 +1257,15 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // 1. SELECT users
       // 2. SELECT posts (batch with IN clause)
       const selectQueries = logger.getSelectQueries();
-      
+
       // Should have 2 queries: users + posts (batch)
       expect(selectQueries.length).toBe(2);
 
       // Second query should use composite key batch loading
-      // PostgreSQL: unnest + JOIN, MySQL/SQLite: (tenant_id, user_id) IN (...)
+      // PostgreSQL: unnest + JOIN, SQLite: (tenant_id, user_id) IN (...)
       const postsQuery = selectQueries[1].sql;
       expect(postsQuery).toMatch(/FROM\s+"?test_tenant_posts"?/i);
-      // PostgreSQL uses unnest with JOIN, MySQL/SQLite uses IN clause
+      // PostgreSQL uses unnest with JOIN, SQLite uses IN clause
       expect(postsQuery).toMatch(/(?:\(tenant_id,\s*user_id\)\s*IN\s*\(|JOIN\s+unnest\s*\()/i);
     });
 
@@ -1323,7 +1323,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // 2. SELECT posts (batch for all users)
       const selectQueries = logger.getSelectQueries();
       expect(selectQueries.length).toBe(2); // Auto batch loading!
-      // PostgreSQL uses = ANY($1::type[]), MySQL/SQLite uses IN (...)
+      // PostgreSQL uses = ANY($1::type[]), SQLite uses IN (...)
       expect(selectQueries[1].sql).toMatch(/(?:IN\s*\(|=\s*ANY\s*\()/); // Batch query
     });
   });
@@ -1350,7 +1350,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
 
         // find() without limit should throw
         await expect(TestUser.find([])).rejects.toThrow(LimitExceededError);
-        
+
         // Verify error details
         try {
           await TestUser.find([]);

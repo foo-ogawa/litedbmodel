@@ -24,12 +24,6 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
             ("TEST_DB_USER", "testuser"),
             "TEST_DB_PASSWORD",
         ),
-        ConfigDialect::Mysql => (
-            "TEST_MYSQL",
-            "3307",
-            ("TEST_MYSQL_ROOT_USER", "root"),
-            "TEST_MYSQL_ROOT_PASSWORD",
-        ),
         ConfigDialect::Sqlite => {
             let file = format!("{database}-{}.db", std::process::id());
             return DBConfig {
@@ -112,10 +106,7 @@ fn make(kind: ConfigDialect) {
             "1",
             "set LITEDBMODEL_LIVEDB=1 (see livedb-gates.env)"
         );
-        let (admin, force) = match kind {
-            ConfigDialect::Postgres => (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)"),
-            _ => ("mysql".into(), ""),
-        };
+        let (admin, force) = (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)");
         for name in [PARENTS, CHILDREN] {
             let drop = format!("DROP DATABASE IF EXISTS {name}{force}");
             run(
@@ -178,10 +169,4 @@ fn a_relation_to_a_model_of_another_database_gives_its_rows_sqlite() {
 #[test]
 fn a_relation_to_a_model_of_another_database_gives_its_rows_postgres() {
     a_relation_to_a_model_of_another_database_gives_its_rows(ConfigDialect::Postgres);
-}
-
-// @verifies FR-037-02
-#[test]
-fn a_relation_to_a_model_of_another_database_gives_its_rows_mysql() {
-    a_relation_to_a_model_of_another_database_gives_its_rows(ConfigDialect::Mysql);
 }

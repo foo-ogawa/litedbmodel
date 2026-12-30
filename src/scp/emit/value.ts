@@ -10,7 +10,6 @@ import { DBToken, listOf, replacePlaceholders, type SqlCastFormatter } from '../
 import type { PortableType } from '../coltype';
 import type { DialectName } from '../dialect';
 import { pgAnyOf } from '../../drivers/pg-array-param';
-import { LIST_START } from '../makesql/value-lists';
 import { ABSENT, bytesListPredicate, COLUMN_LAST, inListPredicate, isDecimal, type Given } from '../makesql/json-array';
 import { Unsupported } from '../unsupported';
 
@@ -250,13 +249,12 @@ export class Dyn extends DBToken {
 
   private isText = false;
 
-  /** A number or a boolean is compared with a text: on MySQL as the text it is stored as there, on PostgreSQL as its own. */
+  /** Compare a numeric value as text. */
   // @implements COND-12, GEN-4
   override asText(): this {
     const isNumber = isNumeric;
     const { text, type } = this.given;
-    if (this.dialect === 'mysql') this.isText = isNumber(type);
-    else if (isNumber(type)) this.given = expr(textIn(text, type), type === nonNull(type) ? 'string' : orNull('string'));
+    if (isNumber(type)) this.given = expr(textIn(text, type), type === nonNull(type) ? 'string' : orNull('string'));
     else if (this.isList && isNumber(elementOf(type)!)) {
       const element = elementOf(type)!;
       const list: PType = { arr: element === nonNull(element) ? 'string' : orNull('string') };
@@ -266,7 +264,7 @@ export class Dyn extends DBToken {
     return this;
   }
 
-  /** What stands for the value in the statement. A text that is no base64 fails: `FROM_BASE64` of MySQL gives NULL for one. */
+  /** What stands for the value in the statement. */
   // @implements GEN-12-5
   private get placeholder(): string {
     // Not `CAST(? AS CHAR)`: the collation of that is one of its own, which may not be mixed with the one of the column
@@ -324,7 +322,7 @@ export class Dyn extends DBToken {
     return this.cast !== undefined && this.dialect === 'postgres' ? pgAnyOf(ref, `${this.cast}[]`, not) : inListPredicate(this.dialect, ref, sqlType ?? this.cast ?? (typeof element === 'string' && element !== 'null' ? VALUE_TYPES[element] : undefined), not, givenAs(element), given !== element);
   }
 
-  /** A list of bytes is base64: PostgreSQL decodes it in the statement, MySQL and SQLite take it in hex. */
+  /** A list of bytes is base64: PostgreSQL decodes it in the statement, SQLite take it in hex. */
   // @implements GEN-12-5
   private bytesMember(ref: string, not?: boolean): string {
     if (this.cast !== undefined && this.cast !== 'bytea') throw new Unsupported(`'${this.given.text}' is a list of bytes, which is not of the type '${this.cast}'`);
@@ -347,14 +345,8 @@ export class Dyn extends DBToken {
     this.inForm = true;
     // A named column is not always the one the value was bound to: the text may name more.
     const sql = this.member(operand, not, operand === '' ? this.sqlType : sqlType);
-    const more = [...this.repeated(sql), ...(not ? [this.notEmpty()] : [])];
+    const more = not ? [this.notEmpty()] : [];
     return { sql: not ? `${sql} AND ?` : sql, more };
-  }
-
-  /** This list for each place of it in `sql` after the first. */
-  // @implements SQL-2
-  private repeated(sql: string): Dyn[] {
-    return Array.from({ length: sql.split(LIST_START).length - 2 }, () => this);
   }
 
   /** `NOT IN` an empty list holds for no row, as DBModel writes it (`NOT IN (NULL)`). A list left out is null, and so is its condition. */
@@ -387,7 +379,6 @@ export class Dyn extends DBToken {
       const declared = formatter?.declared?.(named);
       this.boundFirst(declared);
       const member = this.member(ref, written?.not, ahead === '' ? this.sqlType : declared);
-      params.push(...this.repeated(member));
       if (notEmpty === undefined) return member;
       params.push(notEmpty);
       return `(${member} AND ?)`;
@@ -401,11 +392,10 @@ export class Dyn extends DBToken {
   }
 }
 
-/** A time as DBModel hands it to the driver: a date is the local one; of a time, PostgreSQL and SQLite take the instant, MySQL the local wall clock. */
 // @implements GEN-4-1
-export function timeText(iso: string, sqlType: string, dialect: DialectName): string {
+export function timeText(iso: string, sqlType: string, _dialect: DialectName): string {
   if (/^date\b/i.test(sqlType)) return `Db.dateText(${iso}, "localDate")`;
-  return dialect === 'mysql' ? `Db.dateText(${iso}, "localTime")` : iso;
+  return iso;
 }
 
 /** A value or a condition that is left out (`SKIP`) when `skipped` holds at the call. */

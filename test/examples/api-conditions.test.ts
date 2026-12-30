@@ -1,7 +1,7 @@
 // The code between `#region` and `#endregion` is what docs/usage.md shows (`npm run docs:check`).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools } from '../../src';
-import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, sqliteConfig } from '../helpers/setup';
 // #region conditions sql
 import { DBModel, Middleware, model, column, sql } from 'litedbmodel';
 
@@ -28,14 +28,14 @@ async function search(text: string, minAge: bigint, statuses: string[]) {
     alive: names(await Member.find([sql`${Member.deleted_at} IS NULL`])),
     // Values written in the template become parameters
     older: names(await Member.find([sql`${Member.age} > ${minAge}`])),
-    // LIKE on text that may contain % or _ (the escape character as a value works on all three databases)
+    // LIKE on text that may contain % or _ (the escape character as a value works on both databases)
     contains: names(await Member.find([[sql`${Member.name} LIKE ? ESCAPE ?`, [Member.makeLikeString(text), '\\']]])),
   };
 }
 // #endregion
 
 // @verifies COND-2-01, COND-1-02, COND-4-01
-describe.each([['sqlite', sqliteConfig], ['postgres', pgConfig], ['mysql', mysqlConfig]])('docs/usage.md conditions on %s', (_, config) => {
+describe.each([['sqlite', sqliteConfig], ['postgres', pgConfig], ])('docs/usage.md conditions on %s', (_, config) => {
   beforeAll(async () => {
     DBModel.setConfig(config);
     await DBModel.execute('DROP TABLE IF EXISTS team_members');

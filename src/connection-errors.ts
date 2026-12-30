@@ -32,13 +32,10 @@ export function isConnectionError(error: Error): boolean {
     message.includes('connect ECONNREFUSED') ||
     message.includes('Connection lost') ||
     message.includes('This socket has been ended by the other party') ||
-    // mysql2's answer for a statement given to a connection that is closed; it carries no code.
-    message.includes("Can't add new command when connection is in closed state") ||
     code === 'ECONNRESET' ||
     code === 'ECONNREFUSED' ||
     code === 'EPIPE' ||
-    code === 'EAI_AGAIN' ||
-    code === 'PROTOCOL_CONNECTION_LOST'
+    code === 'EAI_AGAIN'
   );
 }
 
@@ -73,8 +70,7 @@ export async function acquireCheckedConnection<C>(
  * Wait for `pending` (a wait for a connection) at most `millis`. Past it, the wait is an Error of the
  * same kind as pg-pool's (`timeout exceeded when trying to get a connection (N ms)`), and a value that
  * arrives later is passed to `late` (a connection is given back to its pool). `undefined` or `0` ⇒ no
- * bound. The mysql2 pool adapter of the SCP route, the v1 MySQL driver and the request's connection table all wait
- * through this.
+ * bound.
  */
 // @implements CONF-8
 export function waitForConnection<T>(pending: Promise<T>, millis: number | undefined, late?: (value: T) => void): Promise<T> {
@@ -183,8 +179,6 @@ export interface TransactionConnection {
    * next statement would run outside it? A connection without this is never asked (PostgreSQL refuses such statements).
    */
   transactionEnded?(error: unknown): boolean | Promise<boolean>;
-  /** The database commits before some statements by itself (MySQL). */
-  readonly commitsFirst?: boolean;
   /** Is a transaction open on it, by what the server last said? `undefined`: the driver does not keep that. */
   inTransaction?(): boolean | undefined;
   /** The connection the request keeps, when this one stands for it. @internal */
@@ -219,8 +213,6 @@ const CONTROL = /^\s*(?:(commit|end)|(rollback|abort)|begin|start\s+transaction)
 const bare = (sql: string): string => sql.replace(/--.*|#.*|\/\*[^]*?\*\//g, ' ');
 /** `COMMIT AND CHAIN` begins the next transaction. */
 const CHAINS = /\band\s+chain\b/i;
-/** The statements before which MySQL commits by itself. */
-const COMMITS_FIRST = /^\s*(?:create|alter|drop|truncate|rename|grant|revoke|lock|begin|start|analyze|optimize|repair|check|flush|reset|cache|install|uninstall)\b(?!\s+temporary\b)/i;
 
 /** The first word of a statement that neither begins nor ends a transaction, and is not looked at further. */
 const PLAIN = /^\s*(?:select|insert|update|delete|with)\b/i;
@@ -251,15 +243,14 @@ export function ranByHand(conn: TransactionConnection, written: string): void {
   if (control !== null) {
     if ((control[1] ?? control[2]) === undefined || (begunByHand.has(conn) && CHAINS.test(sql))) begunByHand.add(conn);
     else begunByHand.delete(conn);
-  } else if (conn.commitsFirst === true && COMMITS_FIRST.test(sql)) begunByHand.delete(conn);
+  }
 }
 
 /** `written` failed on `conn` with `error`, outside a `transaction()`: did that end the transaction of the application? */
 // @implements TX-10-3
-export async function failedByHand(conn: TransactionConnection, written: string, error: unknown): Promise<void> {
+export async function failedByHand(conn: TransactionConnection, error: unknown): Promise<void> {
   if (!begunByHand.has(conn)) return;
-  if (conn.commitsFirst === true && COMMITS_FIRST.test(bare(written))) begunByHand.delete(conn);
-  else if (await Promise.resolve(conn.transactionEnded?.(error)).catch(() => false)) begunByHand.delete(conn);
+  if (await Promise.resolve(conn.transactionEnded?.(error)).catch(() => false)) begunByHand.delete(conn);
 }
 
 /**
@@ -296,13 +287,11 @@ export class TransactionControl<A extends { readonly command?: string } | undefi
   /** No hook passed the COMMIT on. */
   private withheld = false;
 
-  /** @param mysql The database commits before some statements by itself. */
   // @implements MW-1-1
-  constructor(private readonly send: Send<A>, private readonly hooks: () => ((sql: string, send: Send<A>) => Promise<unknown>) | undefined, private readonly mysql: () => boolean) {}
+  constructor(private readonly send: Send<A>, private readonly hooks: () => ((sql: string, send: Send<A>) => Promise<unknown>) | undefined) {}
 
   /**
-   * The function ran `written` in the transaction: does it end it, begin another one, or save what was written before? MySQL
-   * saves that before it runs some statements, so also of one that `failed`. `answer` is that of the connection.
+   * Track transaction boundaries of statements sent by the caller.
    */
   // @implements TX-1, TX-9, TX-13, TX-10-4
   ran(written: string, failed = false, answer?: unknown): void {
@@ -317,7 +306,6 @@ export class TransactionControl<A extends { readonly command?: string } | undefi
         else this.committed = true;
       }
     }
-    if (COMMITS_FIRST.test(sql) && this.mysql()) this.committed = true;
   }
 
   /** After the function ended the transaction itself, a statement runs outside one: a write is refused, as it is there. */

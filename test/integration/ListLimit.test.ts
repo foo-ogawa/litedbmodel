@@ -2,7 +2,7 @@
  * The first rows of those a list names (`IN (…) ORDER BY … LIMIT n`) are the first of the whole, in every form of the list,
  * the order and the other conditions.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -55,7 +55,7 @@ describe.each(DIALECTS)('%s', (dialect) => {
       await DBModel.execute('CREATE TABLE ll_items (id BIGINT PRIMARY KEY, owner BIGINT, tag VARCHAR(9) NOT NULL, n BIGINT, gone BOOLEAN NOT NULL)');
       await DBModel.execute('CREATE INDEX ll_owner ON ll_items (owner, n)');
       await DBModel.transaction(() => Item.createMany(ROWS.map((r) => [[Item.id, r.id], [Item.owner, r.owner], [Item.tag, r.tag], [Item.n, r.n], [Item.gone, r.gone]] as const)));
-      if (dialect === 'mysql') await DBModel.execute('ANALYZE TABLE ll_items');
+
     });
     DBModel.use(Seen);
   });

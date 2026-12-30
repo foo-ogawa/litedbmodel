@@ -16,8 +16,6 @@ pub(crate) struct MethodValues {
     batch: bool,
     params: Vec<WireValue>,
     parts: Option<Vec<WireRow>>,
-    /// The list of the records of a batch, once a hook set a value of them.
-    records: Option<WireValue>,
     rows: Vec<WireValue>,
     /// A hook gave the rows.
     given: bool,
@@ -112,19 +110,6 @@ impl MethodValues {
     // @implements GEN-13
     pub(crate) fn statement(&self) -> (Vec<WireValue>, Option<Vec<WireRow>>) {
         (self.params.clone(), self.parts.clone())
-    }
-
-    /// The reads of the `keys` record of a write on MySQL take the records the hooks set too.
-    // @implements GEN-13, CRUD-4-1
-    pub(crate) fn set_keys(&self, keys: &mut WireRow) {
-        let Some(records) = &self.records else { return };
-        for name in ["before", "after", "duplicates"] {
-            if let Some(WireValue::Row(read)) = field_mut(keys, name) {
-                if let Some(params) = field_mut(read, "params") {
-                    put_records(params, records);
-                }
-            }
-        }
     }
 
     /// The statement gave `rows`.
@@ -251,7 +236,6 @@ impl MethodValues {
                 put_records(params, &records);
             }
         }
-        self.records = Some(records);
     }
 
     /// Where the value of `column` is, whether a hook can set it, and whether it is bytes in hex.

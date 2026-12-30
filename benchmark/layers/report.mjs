@@ -6,7 +6,7 @@
  *   node report.mjs --save <file>         # and keep the lines, to compare a later version with
  *   node report.mjs --check <file>        # and fail where a row is worse than in the lines kept
  *
- * Worse is more allocations, which do not vary (Go, Rust, Python), or a ratio to the hand-written function that is higher
+ * Worse is more allocations, which do not vary (Go, Rust), or a ratio to the hand-written function that is higher
  * by more than chance (`slowerThanKept`).
  *
  * After the tables, the gaps that remain: the rows slower than the hand-written function in every run, each with its reason from
@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { median, slowerThanKept } from '../stats.mjs';
 
 // @implements BENCH-2
-const LANGS = { ts: 'TypeScript', go: 'Go', rust: 'Rust', python: 'Python', php: 'PHP' };
+const LANGS = { ts: 'TypeScript', go: 'Go', rust: 'Rust' };
 
 /** `<layer>,<op>,<lang>` → { generated: [[ns, allocs, bytes], …], hand: […] } */
 // @implements BENCH-2

@@ -2,14 +2,14 @@
  * Two kinds of condition of one column (`{ ...User.age.gt(…), ...User.age.lt(…) }`) are both part of the statement, whichever
  * the two are, for a column whose values a statement casts and for one whose it does not.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, model, type ColumnsOf, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { pgConfig } from '../helpers/setup';
 
-const CONFIG: Record<string, DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
+const CONFIG: Record<string, DBConfig> = { postgres: pgConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
 const UUID = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
 const ROWS = [
   { id: 1n, n: 10n, u: UUID[0], d: '2000-01-01', b: false, t: 'a' },
@@ -28,7 +28,6 @@ const COLUMNS: Record<Name, { values: [Comparable, Comparable]; cast?: string }>
 };
 type Comparable = string | bigint | boolean;
 type Values = [Comparable, Comparable];
-/** A list is one parameter; on MySQL each of its `n` values is. */
 function member(c: string, p: string, dialect: string, n = 2): string {
   if (dialect === 'postgres') return `${c} = ANY(${p === '?' ? p : `${p}[]`})`;
   return dialect === 'sqlite' ? `${c} IN (SELECT +value FROM json_each(?))` : `${c} IN (${Array(n).fill('?').join(', ')})`;

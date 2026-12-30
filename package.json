@@ -4,7 +4,7 @@
   "publishConfig": {
     "tag": "alpha"
   },
-  "description": "High-level ORM. Near-native performance. For PostgreSQL, MySQL and SQLite.",
+  "description": "High-level ORM. Near-native performance. For PostgreSQL and SQLite.",
   "main": "dist/index.cjs",
   "types": "dist/index.d.ts",
   "exports": {
@@ -61,8 +61,6 @@
     "gates:check": "node scripts/check-reachable-test-gates.mjs",
     "go:fmt:check": "node scripts/check-go-fmt.mjs",
     "ts:test": "node scripts/check-ts-test-skips.mjs",
-    "py:test": "node scripts/check-python-test-skips.mjs",
-    "php:test": "node scripts/check-php-test-skips.mjs",
     "go:test": "node scripts/check-go-test-skips.mjs",
     "rust:test": "node scripts/check-rust-test-skips.mjs",
     "pkg:check": "node scripts/check-package-entrypoints.mjs",
@@ -76,7 +74,7 @@
     "conformance:gen:livedb": "vitest run --config conformance/vitest.livedb.config.ts",
     "conformance:check:livedb": "LIVEDB_GEN_MODE=check vitest run --config conformance/vitest.livedb.config.ts",
     "conformance:livedb": "tsx conformance/livedb-run.ts",
-    "docker:livedb:up": "docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql",
+    "docker:livedb:up": "docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres",
     "docker:livedb:down": "docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml down -v",
     "conformance:livedb:docker": "npm run docker:livedb:up && sleep 5 && npm run conformance:gen:livedb && npm run conformance:livedb; e=$?; npm run docker:livedb:down; exit $e",
     "native:gen": "tsx --tsconfig benchmark/tsconfig.json benchmark/crosslang/gen-native.ts generate",
@@ -87,7 +85,6 @@
   "keywords": [
     "orm",
     "postgresql",
-    "mysql",
     "sqlite",
     "database",
     "typescript",
@@ -118,7 +115,6 @@
     "fastify": "^5.12.10",
     "globals": "^17.14.0",
     "js-yaml": "^4.3.2",
-    "mysql2": "^3.25.0",
     "pg": "^8.23.1",
     "speckeeper": "0.22.0",
     "tsx": "^4.23.15",
@@ -130,7 +126,6 @@
   "peerDependencies": {
     "behavior-contracts": "0.14.8",
     "better-sqlite3": "^9.0.0 || ^10.0.0 || ^11.0.0 || ^13.2.0",
-    "mysql2": "^3.25.0",
     "pg": "^8.4.0",
     "typescript": ">=5.0.0",
     "@typescript/typescript6": ">=6.0.0"
@@ -146,9 +141,6 @@
       "optional": true
     },
     "@typescript/typescript6": {
-      "optional": true
-    },
-    "mysql2": {
       "optional": true
     }
   },

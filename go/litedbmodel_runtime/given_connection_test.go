@@ -34,9 +34,6 @@ func givenDatabases() []givenDatabase {
 		{"postgres", pgConfOf, func(c DBConfig) (*sql.DB, error) {
 			return sql.Open("pgx", fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", c.User, c.Password, c.Host, c.Port, c.Database))
 		}, "SELECT pg_backend_pid() AS s"},
-		{"mysql", mysqlConfOf, func(c DBConfig) (*sql.DB, error) {
-			return sql.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?clientFoundRows=true", c.User, c.Password, c.Host, c.Port, c.Database))
-		}, "SELECT CONNECTION_ID() AS s"},
 	}
 }
 
@@ -44,7 +41,7 @@ func onEachGivenDatabase(t *testing.T, run func(t *testing.T, ctx context.Contex
 	for _, d := range givenDatabases() {
 		t.Run(d.name, func(t *testing.T) {
 			if d.name != "sqlite" && os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-				t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433, MySQL:3307)")
+				t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 			}
 			resetDBModel(t)
 			config := d.config(t)

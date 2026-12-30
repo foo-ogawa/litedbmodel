@@ -1,4 +1,4 @@
--- The rows of the large-volume tests of the five languages: a statement a line, the same in every database.
+-- The rows of the large-volume tests of the three languages: a statement a line, the same in every database.
 -- Users 1 to 20,000. Author 1 has 50,000 posts, 2 has 999, 3 has 1,000, 4 has 1,001, and each of 5 to 20,000 one (post 53,001 on).
 DROP VIEW IF EXISTS conf_post_counts
 DROP TABLE IF EXISTS conf_tags

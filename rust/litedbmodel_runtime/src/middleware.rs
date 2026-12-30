@@ -249,7 +249,7 @@ impl MethodCall {
     /// Give `column` other values, before `next`: one for every record, or as many as there are records. A value is what
     /// [`MethodCall::where_`] binds: a time and a JSON document are text, and bytes are base64. The operation fails, with nothing sent, when the
     /// statement does not write the column or the value cannot be another one: SQL, a key of an update_many, a column some
-    /// records leave out, or a value MySQL gives the primary keys back by.
+    /// records leave out.
     // @implements GEN-13
     pub fn set(&self, column: &str, values: Vec<Value>) {
         let values = values.into_iter().map(WireValue::from).collect();
@@ -265,7 +265,7 @@ impl MethodCall {
     }
 
     /// Give the caller `rows` in place of the statement's own, after `next` or without it. The operation fails when its caller
-    /// gets no rows of the statement: a write without `returning`, and a create on MySQL that gives back a key it was given.
+    /// gets no rows of the statement: a write without `returning`.
     // @implements GEN-13
     pub fn set_rows(&self, rows: Vec<Row>) {
         let set = self.values.borrow_mut().set_rows(Row::into_wire(rows));
@@ -1113,80 +1113,6 @@ pub(crate) fn is_read_only_statement(sql: &str) -> bool {
     }
 }
 
-/// May `sql` be sent to MySQL once more when the connection broke? Only a read ([`is_read_only_statement`]) that calls no
-/// function of the application, whose SQL can be in any condition: the server may have run it, and a function can write.
-/// The words MySQL reserves are none, nor are the functions of MySQL the library counts, numbers and reads lists with. When
-/// unsure the answer is no.
-// @implements TX-8, TX-16
-#[cfg(feature = "livedb")]
-pub(crate) fn is_resendable_on_mysql(sql: &str) -> bool {
-    const WORDS: [&str; 47] = [
-        "all",
-        "and",
-        "as",
-        "between",
-        "by",
-        "case",
-        "distinct",
-        "else",
-        "except",
-        "exists",
-        "from",
-        "group",
-        "having",
-        "in",
-        "intersect",
-        "is",
-        "join",
-        "lateral",
-        "like",
-        "limit",
-        "not",
-        "on",
-        "or",
-        "over",
-        "row",
-        "select",
-        "then",
-        "union",
-        "using",
-        "values",
-        "when",
-        "where",
-        "json_table",
-        "json_array",
-        "time",
-        "decimal",
-        "char",
-        "varchar",
-        "json_unquote",
-        "cast",
-        "datetime",
-        "unhex",
-        "concat",
-        "coercibility",
-        "ifnull",
-        "count",
-        "row_number",
-    ];
-    let of_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$' || !c.is_ascii();
-    let calls = |at: usize| {
-        let before = sql[..at].trim_end();
-        let start = before.trim_end_matches(of_word);
-        let word = before[start.len()..].to_ascii_lowercase();
-        if word.is_empty() {
-            return before.ends_with(['"', '`', '\'']);
-        }
-        if word == "columns" && start.ends_with("' ") {
-            return false;
-        }
-        start.trim_end().ends_with('.') || !WORDS.contains(&word.as_str())
-    };
-    is_read_only_statement(sql)
-        && !["/*", "--", "#", ";"].iter().any(|c| sql.contains(c))
-        && !sql.match_indices('(').any(|(at, _)| calls(at))
-}
-
 /// A statement of transaction control an application wrote by hand. `chain`: it begins the next transaction (`AND CHAIN`).
 // @implements TX-1, TX-9
 #[derive(Clone, Copy)]
@@ -1211,37 +1137,6 @@ pub(crate) fn transaction_control(sql: &str) -> Option<Control> {
         }
         _ => None,
     }
-}
-
-/// Is `sql` one of the statements before which MySQL commits by itself?
-// @implements TX-1, TX-10-3
-pub(crate) fn commits_first(sql: &str) -> bool {
-    let words = sql_words(sql);
-    words.get(1).map(|(w, _, _)| w.as_str()) != Some("temporary")
-        && matches!(
-            leading_word(sql, &words),
-            Some(
-                "create"
-                    | "alter"
-                    | "drop"
-                    | "truncate"
-                    | "rename"
-                    | "grant"
-                    | "revoke"
-                    | "lock"
-                    | "analyze"
-                    | "optimize"
-                    | "repair"
-                    | "check"
-                    | "flush"
-                    | "reset"
-                    | "cache"
-                    | "install"
-                    | "uninstall"
-                    | "begin"
-                    | "start"
-            )
-        )
 }
 
 /// Raw **synchronous** `execute(sql, params)` THROUGH the seam (design §4 D3): a registered SQL hook
@@ -1402,53 +1297,6 @@ mod tests {
             log.lock().unwrap().push(sql.to_string());
             next(sql, params)
         })
-    }
-
-    // @verifies TX-8, TX-16
-    #[cfg(feature = "livedb")]
-    #[test]
-    fn mysql_is_sent_again_only_a_read_that_calls_no_function() {
-        for sql in [
-            "SELECT 1",
-            "SELECT col FROM t WHERE id = ?",
-            "SELECT a.x FROM t a JOIN u ON (a.id = u.id) WHERE a.id IN (?, ?) AND EXISTS (SELECT 1 FROM v WHERE v.id = a.id)",
-            "WITH x AS (SELECT 1 AS a) SELECT * FROM x",
-            "SELECT * FROM t WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)",
-            "SELECT * FROM t WHERE name IN (SELECT JSON_UNQUOTE(v) FROM JSON_TABLE(?, '$[*]' COLUMNS(v JSON PATH '$')) jt)",
-            "SELECT * FROM t WHERE (a, b) IN ((CAST(? AS DECIMAL(65,30)), CAST(? AS DATETIME(6)))) OR k IN (UNHEX(?), UNHEX(?)) OR c IN (CONCAT(?)) OR (p IN (?) AND (COERCIBILITY(IFNULL(p, p)) < 5 OR p IN (?)))",
-            "SELECT * FROM t WHERE k IN (SELECT JSON_UNQUOTE(v) FROM JSON_TABLE(JSON_ARRAY(?, ?), '$[*]' COLUMNS(v JSON PATH '$')) _lm_times)",
-            "SELECT * FROM t WHERE k IN (SELECT v FROM JSON_TABLE(JSON_ARRAY(?, ?), '$[*]' COLUMNS(v TIME(6) PATH '$')) _lm_times)",
-            "SELECT COUNT(*) AS `count` FROM t WHERE id > ?",
-            "SELECT * FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY a ORDER BY id) AS rn FROM t) ranked WHERE rn <= ?",
-        ] {
-            assert!(super::is_resendable_on_mysql(sql), "{sql}");
-        }
-        for sql in [
-            "SELECT COUNT(charge(x)) FROM t",
-            "SELECT id, name FROM t WHERE id > ? AND charge(?) = 1 ORDER BY id",
-            "SELECT coalesce(x, 0) FROM t",
-            "SELECT charge(?) AS id",
-            "SELECT billing.charge(?)",
-            "SELECT billing.in (?)",
-            "SELECT `charge`(?)",
-            "SELECT \"Charge\"(?)",
-            "SELECT columns(?)",
-            "SELECT * FROM t WHERE id IN (SELECT max(id) FROM t)",
-            "SELECT charge/* c */(?)",
-            "SELECT '/*', charge(1), '*/'",
-            "SELECT 1--charge(1)",
-            "SELECT charge(1) # c",
-            "SELECT 1 /*!50000 , 2 */",
-            "SELECT 1; SELECT 2",
-            "SELECT 日本語名(1)",
-            "SELECT 'f' (1)",
-            "SELECT * FROM t FOR UPDATE",
-            "SELECT 1 INTO @a",
-            "INSERT INTO t (id) VALUES (1)",
-            "DO 1",
-        ] {
-            assert!(!super::is_resendable_on_mysql(sql), "{sql}");
-        }
     }
 
     // @verifies TX-13, SQL-4

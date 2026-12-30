@@ -1,11 +1,11 @@
 /** The two checks of this folder on the databases with a server. Before a release, with `npm run matrix:full`. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel } from '../../../src';
-import { mysqlConfig, pgConfig } from '../../helpers/setup';
+import { pgConfig } from '../../helpers/setup';
 import { boundSuite } from '../bound';
 import { checkValues } from '../check-values';
 
-for (const [dialect, config] of [['postgres', pgConfig], ['mysql', mysqlConfig]] as const) {
+for (const [dialect, config] of [['postgres', pgConfig]] as const) {
   // @verifies GEN-4
   describe(`every kind of value in every place, on ${dialect}`, () => {
     beforeAll(() => { DBModel.setConfig(config); });

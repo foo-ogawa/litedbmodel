@@ -2,15 +2,15 @@
  * A list among the values of a condition, for a column whose values are no lists: the condition would compare the column with
  * the text of the list, and take rows that nobody named. It fails before the statement is sent. An array column is compared
  * with a list on PostgreSQL, and a JSON column with none.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, model, column, sql, dbCast, dbIn, type Conds } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('a list among the values of a condition on %s', (kind) => {
-  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig, mysql: mysqlConfig }[kind]);
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a list among the values of a condition on %s', (kind) => {
+  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig }[kind]);
   const WORDS = `nested_words_${process.pid}`;
 
   @model(WORDS)
@@ -35,7 +35,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   const drop = async () => { for (const table of [WORDS, `${WORDS}_notes`]) await Base.execute(`DROP TABLE IF EXISTS ${table}`); };
   beforeAll(() => Base.transaction(async () => {
     await drop();
-    const [time, tags, doc] = { sqlite: ['TEXT', 'TEXT', 'TEXT'], postgres: ['TIMESTAMP', 'TEXT[]', 'JSONB'], mysql: ['DATETIME', 'JSON', 'JSON'] }[kind];
+    const [time, tags, doc] = { sqlite: ['TEXT', 'TEXT', 'TEXT'], postgres: ['TIMESTAMP', 'TEXT[]', 'JSONB'] }[kind];
     await Base.execute(`CREATE TABLE ${WORDS} (id BIGINT PRIMARY KEY, name VARCHAR(20), age INT, at ${time}, tags ${tags}, doc ${doc})`);
     await Base.execute(`CREATE TABLE ${WORDS}_notes (word_id BIGINT PRIMARY KEY, note VARCHAR(20), kinds ${tags})`);
     await Note.createMany([[[Note.word_id, 1n], [Note.note, 'p'], [Note.kinds, ['k']]], [[Note.word_id, 2n], [Note.note, 'q'], [Note.kinds, ['l']]]]);
@@ -113,7 +113,6 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     expect(await ids()).toEqual([1, 2, 3].filter((id) => !named.includes(id)));
   });
 
-
   // The types of the columns of a joined table are those of their own model, which the columns that sql() is given say
   const joined = { select: `${WORDS}.id`, join: `INNER JOIN ${WORDS}_notes ON ${WORDS}_notes.word_id = ${WORDS}.id`, order: `${WORDS}.id` };
   const found = async (conditions: Conds) => (await Word.find(conditions as never, joined)).map((word) => Number(word.id));
@@ -136,8 +135,4 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     expect(await found([[sql`${Note.kinds} = ?`, [list('k')]]])).toEqual([1]);
   });
 
-  if (kind === 'mysql') it('fills one IN (?) of two on mysql', async () => {
-    await Base.transaction(() => Word.delete([[`${Word.id} IN (?) AND ${Word.age} = ?`, [[1, 2], 7]]] as never));
-    expect(await ids()).toEqual([1, 3]);
-  });
 });

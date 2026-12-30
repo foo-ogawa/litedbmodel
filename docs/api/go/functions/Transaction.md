@@ -29,8 +29,7 @@ database with [DBModel.Transaction] and calls the generated methods inside:
 It checks out ONE owned connection FROM THE CTX (the WRITER pool of the db that ctx names — see
 [ExecutionContext.WithConnectionName] for a multi-DB target — else the primary db's
 *sql.Conn), issues the isolation-aware BEGIN as REAL SQL THROUGH
-the seam ([beginStatements]: PG `BEGIN ISOLATION LEVEL …`; MySQL a preceding `SET TRANSACTION
-ISOLATION LEVEL …` then `BEGIN`), pins that connection into a tx-scoped [ExecutionContext], runs
+the seam, pins that connection into a tx-scoped [ExecutionContext], runs
 `body(txCtx)`, then COMMITs (or ROLLBACKs on a body error / options.RollbackOnly) — also THROUGH the
 seam, so a registered middleware OBSERVES the runtime tx-control — with the #81 retry loop (deadlock
 / serialization / connection error) wrapped around the WHOLE boundary, a FRESH owned *sql.Conn per

@@ -17,15 +17,15 @@
 // FULL nested typed result (relation children and their field VALUES included — a row count is not a
 // check, #150), and the resulting DB state for a write.
 //
-// REAL DBs, no mock, NO silent skip: if PG or MySQL is unreachable this ERRORS OUT LOUDLY (exit 3).
+// REAL DBs, no mock, NO silent skip: if PG is unreachable this ERRORS OUT LOUDLY (exit 3).
 // SQLite is a database file in the temporary directory, removed when the runner ends.
 // Emits the machine-readable JSON summary the orchestrator expects as its LAST stdout line:
 //
-//   {"lang":"rust-livedb","suites":{"livedb-sqlite":{..},"livedb-pg":{..},"livedb-mysql":{..}},"total_pass",...}
+//   {"lang":"rust-livedb","suites":{"livedb-sqlite":{..},"livedb-pg":{..}},"total_pass",...}
 //
 // Exit: 0 all pass, 1 any fail, 2 corpus-version mismatch / usage, 3 DB unreachable.
 
-// The live-DB drivers (PostgresDriver / MysqlDriver) are behind the runtime's `livedb` feature, so the
+// The live-DB drivers (PostgresDriver) are behind the runtime's `livedb` feature, so the
 // runner is only meaningful with `--features livedb` (the LEGS invocation always passes it, and the
 // runner is kept out of the default build). Without it, fail LOUDLY.
 // @implements GEN-2
@@ -47,7 +47,6 @@ fn main() {
     clippy::pedantic
 )]
 mod gen {
-    pub mod mysql;
     pub mod postgres;
     pub mod sqlite;
 }
@@ -73,26 +72,26 @@ mod imp {
     use litedbmodel_runtime::internal::WireValue;
     use litedbmodel_runtime::{
         create_middleware, for_driver, use_middleware, with_ambient_context,
-        with_ambient_transaction, BehaviorError, Driver, LimitExceededError, MysqlDriver,
-        PostgresDriver, SqlFailure, SqlHookFn, SqlNext, SqliteDriver, Value,
+        with_ambient_transaction, BehaviorError, Driver, LimitExceededError, PostgresDriver,
+        SqlFailure, SqlHookFn, SqlNext, SqliteDriver, Value,
     };
     use serde_json::{Map, Number, Value as J};
 
     /// The corpus schema version this leg supports (harness CORPUS_VERSION — fail-closed on a mismatch,
-    /// exactly as the python/php/go legs do).
+    /// exactly as the Go leg does).
     // @implements GEN-2, GEN-15
     const SUPPORTED_CORPUS_VERSION: i64 = 5;
 
     // ── canonical comparison ────────────────────────────────────────────────────────────────────────
     //
     // Two NUMERIC REPRESENTATIONS of one declared type are folded, and nothing else — a differing VALUE
-    // still compares unequal (the SAME rule as the python `_canon` / php `canonical` / go `canon`):
+    // still compares unequal (the SAME rule as Go `canon`):
     //   - {"$bigint":"N"} (how the TS reference encodes a bc `int` cell for JSON) folds to the integer N;
     //   - an INTEGRAL float (a JS `number` for an int32 column, or a driver-scanned INTEGER cell) folds
     //     to the integer it denotes. 10.5 still differs from 10.
     // Object keys are SORTED so key ORDER never enters the comparison (the generated structs are alpha-
     // ordered; the corpus rows are DB-column-ordered — canon removes the difference), the SAME way the
-    // go/py/php canon do.
+    // go canon do.
 
     // @implements GEN-2, GEN-15
     fn canon(v: &J) -> String {
@@ -984,8 +983,6 @@ mod imp {
     dialect!(lite, sqlite);
     // @implements GEN-2, GEN-15
     dialect!(pg, postgres);
-    // @implements GEN-2, GEN-15
-    dialect!(my, mysql);
 
     /// Compares the corpus against the entries: how many DISTINCT entries it uses, and which of them
     /// have no arm (with the vector count each would have failed). One walk, and the only place that
@@ -1044,7 +1041,7 @@ mod imp {
         let entries = match dialect {
             "sqlite" => lite::ENTRIES,
             "postgres" => pg::ENTRIES,
-            _ => my::ENTRIES,
+            _ => unreachable!("unknown dialect {dialect}"),
         };
         match entries
             .iter()
@@ -1060,8 +1057,6 @@ mod imp {
 
     // ── statement TAP: the SQL the leaf transport handed the driver ────────────────────────────────────
     //
-    // A SQL-level middleware on the runtime's OWN seam, as the go, php and python legs: the dynamic (SKIP) WHERE
-    // already assembled and `?`→`$N` already rendered.
 
     // @implements GEN-2, GEN-15
     type Log = Arc<Mutex<Vec<(String, Vec<Value>)>>>;
@@ -1121,14 +1116,14 @@ mod imp {
         }
     }
 
-    /// Parse a param that is a JSON-DOCUMENT string (the `?`-bound json_each / JSON_TABLE payload MySQL
+    /// Parse a param that is a JSON-DOCUMENT string (the `?`-bound json_each payload SQLite
     /// binds an IN-list / batch-record array as ONE JSON text) into its structural value, so canon
     /// compares it by CONTENT with keys sorted — exactly as canon already compares every result / DB-
     /// state object. It runs on BOTH the observed and the expected param (so it never changes WHICH
     /// statements match; it only stops a param's JSON key ORDER from mattering). This is the go leg's
     /// `normalizeJSONParam` twin: the module bc generates writes a record in the order of its
     /// declared type (id,label,post_id) whereas the TS reference the corpus was captured from
-    /// keeps the order of the input (id,post_id,label) — the SAME logical param (JSON_TABLE extracts by
+    /// keeps the order of the input (id,post_id,label) — the SAME logical param (SQLite extracts by
     /// `$.name`, never by position). A wrong value, a missing/extra key, or a non-JSON param still fails.
     // @implements GEN-2, GEN-15
     fn normalize_json_param(p: J) -> J {
@@ -1155,7 +1150,7 @@ mod imp {
         }
     }
 
-    /// An element of a list, a tuple of keys, or a record of a batch: JSON_TABLE reads `true` and `1` as one value of a column.
+    /// An element of a list, a tuple of keys, or a record of a batch: SQLite reads `true` and `1` as one value of a column.
     // @implements GEN-2
     fn bits(v: J) -> J {
         let bit = |x: J| match x {
@@ -1339,8 +1334,6 @@ mod imp {
         (pass, fail)
     }
 
-    // ── connection config (env-driven; matches the python leg's defaults + docker-compose.livedb.yml) ──
-
     // @implements GEN-2, CONF-1
     fn env_or(k: &str, def: &str) -> String {
         std::env::var(k)
@@ -1361,34 +1354,16 @@ mod imp {
         )
     }
 
-    // @implements GEN-2, CONF-1
-    fn mysql_url() -> String {
-        format!(
-            "mysql://{}:{}@{}:{}/{}",
-            env_or("TEST_MYSQL_USER", "testuser"),
-            env_or("TEST_MYSQL_PASSWORD", "testpass"),
-            env_or("TEST_MYSQL_HOST", "127.0.0.1"),
-            env_or("TEST_MYSQL_PORT", "3307"),
-            env_or("TEST_MYSQL_DB", "testdb"),
-        )
-    }
-
     // @implements GEN-2, GEN-15
-    fn print_summary(
-        lite: (usize, usize),
-        pg: (usize, usize),
-        my: (usize, usize),
-        version_mismatch: bool,
-    ) {
+    fn print_summary(lite: (usize, usize), pg: (usize, usize), version_mismatch: bool) {
         let summary = serde_json::json!({
             "lang": "rust-livedb",
             "suites": {
                 "livedb-sqlite": {"pass": lite.0, "fail": lite.1},
                 "livedb-pg": {"pass": pg.0, "fail": pg.1},
-                "livedb-mysql": {"pass": my.0, "fail": my.1},
             },
-            "total_pass": lite.0 + pg.0 + my.0,
-            "total_fail": lite.1 + pg.1 + my.1,
+            "total_pass": lite.0 + pg.0,
+            "total_fail": lite.1 + pg.1,
             "version_mismatch": version_mismatch,
         });
         println!("{summary}");
@@ -1399,7 +1374,7 @@ mod imp {
     // @implements GEN-2, GEN-15
     pub fn run() -> i32 {
         std::env::set_var("TZ", "UTC"); // the zone the corpus is recorded in
-        eprintln!("litedbmodel SCP LIVE-DB conformance — Rust runner (bc-generated modules, SQLite file + real PG + MySQL)");
+        eprintln!("litedbmodel SCP LIVE-DB conformance — Rust runner (bc-generated modules, SQLite file + real PG)");
 
         let corpus_path = std::env::var("LITEDBMODEL_LIVEDB_VECTORS").unwrap_or_default();
         if corpus_path.is_empty() {
@@ -1425,7 +1400,7 @@ mod imp {
                 "FAIL-CLOSED: corpusVersion {:?} != {SUPPORTED_CORPUS_VERSION}",
                 corpus.get("corpusVersion")
             );
-            print_summary((0, 0), (0, 0), (0, 0), true);
+            print_summary((0, 0), (0, 0), true);
             return 2;
         }
 
@@ -1464,7 +1439,7 @@ mod imp {
             }
             eprintln!("Add each to `dialect!` in rust/livedb_runner/src/main.rs.");
             if !check_only {
-                print_summary((0, 0), (0, 0), (0, 0), true);
+                print_summary((0, 0), (0, 0), true);
             }
             return 2;
         }
@@ -1481,13 +1456,6 @@ mod imp {
             Ok(d) => d,
             Err(e) => {
                 eprintln!("FATAL: Postgres unreachable — {}", e.message);
-                return 3;
-            }
-        };
-        let my_driver = match MysqlDriver::connect(&mysql_url()) {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("FATAL: MySQL unreachable — {}", e.message);
                 return 3;
             }
         };
@@ -1530,29 +1498,20 @@ mod imp {
             &|first| pg_driver.exec_ddl(if first { &pg_schema } else { &pg_reset }),
             &vectors_of("postgres"),
         );
-        let my_schema = schema_of("mysql");
-        let my_reset = reset_of("mysql", &my_schema);
-        let my_tally = run_leg(
-            "mysql",
-            &my_driver,
-            &|first| my_driver.exec_ddl(if first { &my_schema } else { &my_reset }),
-            &vectors_of("mysql"),
-        );
-
-        let total_pass = lite_tally.0 + pg_tally.0 + my_tally.0;
-        let total_fail = lite_tally.1 + pg_tally.1 + my_tally.1;
+        let total_pass = lite_tally.0 + pg_tally.0;
+        let total_fail = lite_tally.1 + pg_tally.1;
         eprintln!(
             "\n{total_pass} passed, {total_fail} failed / {} live-DB vectors",
             total_pass + total_fail
         );
-        print_summary(lite_tally, pg_tally, my_tally, false);
-        i32::from(total_fail > 0 || lite_tally.0 == 0 || pg_tally.0 == 0 || my_tally.0 == 0)
+        print_summary(lite_tally, pg_tally, false);
+        i32::from(total_fail > 0 || lite_tally.0 == 0 || pg_tally.0 == 0)
     }
 }
 
 #[cfg(all(test, feature = "livedb"))]
 mod tests {
-    // The corpus on the three databases (LITEDBMODEL_LIVEDB=1, like the other live legs).
+    // The corpus on the two databases (LITEDBMODEL_LIVEDB=1, like the other live legs).
     #[test]
     fn the_corpus_live() {
         let _tables = super::imp::TABLES.lock();

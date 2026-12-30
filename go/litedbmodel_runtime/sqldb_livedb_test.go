@@ -47,22 +47,19 @@ func TestTimeCellTextRoundTripsLivePg(t *testing.T) {
 	}
 }
 
-// Live PostgreSQL and MySQL: a TIME column reads, through the read leaf of the generated code as a string field, as a
-// text in the form of the database.
 // @verifies GEN-12
 func TestATimeColumnReadsAsTheDatabasesTextLive(t *testing.T) {
 	if !txIsoEnabled() {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433 + MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
 	const tbl = "scp_go_time_of_day"
 	for _, c := range []struct {
 		name   string
 		open   func(*testing.T) *sql.DB
 		config func(*testing.T) DBConfig
-		second string // a TIME of MySQL is a span, which may be negative and pass a day
+		second string
 	}{
 		{"postgres", openPgIso, pgConfOf, "23:59:59"},
-		{"mysql", openPhaseCMysql, mysqlConfOf, "-26:00:01"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			db := c.open(t)

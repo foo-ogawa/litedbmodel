@@ -5,7 +5,7 @@
  * runtime. F3 PROVES it: every executable code example in `README.md` is turned into a running
  * assertion here. The tests run the ACTUAL README code — the decorated model classes and the
  * documented method calls, verbatim — against the 3 REAL databases (SQLite in-process, PG:5433,
- * MySQL:3307), and assert the documented result AND (where the README shows SQL or a behavior) the
+ * , and assert the documented result AND (where the README shows SQL or a behavior) the
  * documented SQL / behavior. This is the gate that shows the README is no longer aspirational: a
  * future README change that breaks an example fails here.
  *
@@ -14,7 +14,7 @@
  * registered to prove the decorator surface lowers to SCP — a registered SCP middleware sees the SQL
  * that the high-level `find`/`create`/… actually issue.
  *
- * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`. SQLite is in-process.
+ * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`. SQLite is in-process.
  *
  * README section → test coverage map (see the `it(...)` titles):
  *   Quick Start / CRUD .................. crud + returning PkeyResult + findById + findOne
@@ -55,7 +55,7 @@ aroundEach(async (runTest) => {
   await Middleware.run(() => runTest());
 });
 import type { Column, ColumnsOf } from '../../src';
-import { skipIntegrationTests, pgConfig, mysqlConfig, sqliteConfig } from '../helpers/setup';
+import { skipIntegrationTests, pgConfig, sqliteConfig } from '../helpers/setup';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -168,10 +168,7 @@ class ComplaintModel extends DBModel {
 }
 const Complaint = ComplaintModel as typeof ComplaintModel & ColumnsOf<ComplaintModel>;
 
-// README §Upsert composite unique key. NOTE: the README example names the column `key`, which is a
-// RESERVED word in MySQL. litedbmodel embeds identifiers raw (it does not auto-quote reserved words —
-// a general, dialect-wide design choice, not an F1/F2 gap), so a literal `key` column is not portable
-// to MySQL. We keep the README's INTENT (composite-unique-key upsert) with a portable column name.
+// README §Upsert composite unique key. We keep the README's INTENT (composite-unique-key upsert) with a portable column name.
 @model('rc_user_prefs')
 class UserPrefModel extends DBModel {
   @column.bigint() user_id?: bigint;
@@ -259,7 +256,6 @@ interface Dialect {
 }
 
 const AUTO_PG = 'SERIAL PRIMARY KEY';
-const AUTO_MY = 'INT AUTO_INCREMENT PRIMARY KEY';
 const AUTO_SQ = 'INTEGER PRIMARY KEY AUTOINCREMENT';
 
 function schema(serial: string, uniqueEmail: string, boolT: string, prefKeyType: string): string[] {
@@ -302,13 +298,6 @@ const dialects: Dialect[] = [
     serial: AUTO_PG,
     boolType: 'BOOLEAN',
     ddl: schema(AUTO_PG, 'TEXT UNIQUE', 'BOOLEAN', 'TEXT'),
-  },
-  {
-    name: 'mysql',
-    cfg: mysqlConfig as typeof pgConfig,
-    serial: AUTO_MY,
-    boolType: 'BOOLEAN',
-    ddl: schema(AUTO_MY, 'VARCHAR(255) UNIQUE', 'BOOLEAN', 'VARCHAR(191)'),
   },
 ];
 
@@ -525,10 +514,8 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
       u = await User.findOne([[User.email, 'u@example.com']]);
       expect(u!.name).toBe('JohnUpdated'); // updated
 
-      // Composite unique key (README §Upsert). MySQL cannot index a TEXT column without a prefix
-      // length → use VARCHAR for the keyed col. (Property `pref_key`; the README's `key` name is a
-      // MySQL-reserved word — see the model note.)
-      const prefKeyType = d.name === 'mysql' ? 'VARCHAR(191)' : 'TEXT';
+      // Composite unique key (README §Upsert).
+      const prefKeyType = 'TEXT';
       await DBModel.execute('DROP TABLE IF EXISTS rc_user_prefs');
       await DBModel.execute(
         `CREATE TABLE rc_user_prefs (user_id INT, pref_key ${prefKeyType}, value TEXT, UNIQUE (user_id, pref_key))`,
@@ -1087,23 +1074,14 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
 
     // ---------------------------------------------------------------- Connection setup (setConfig)
     // @verifies CONF-10
-    it('setConfig — a configured connection carries the session values (SHOW VARIABLES / SHOW / PRAGMA)', async () => {
-      // One row per statement; its last column is the value (MySQL `Value`, PG the setting, SQLite the pragma).
+    it('setConfig — a configured connection carries the session values (SHOW / PRAGMA)', async () => {
       const valueOf = async (base: typeof DBModel, statement: string): Promise<string> => {
         const { rows } = await base.execute(statement);
         expect(rows.length).toBe(1);
         return String(Object.values(rows[0]).at(-1));
       };
       const expected: Record<string, Record<string, string>> = {
-        mysql: {
-          "SHOW VARIABLES LIKE 'character_set_client'": 'utf8mb4',
-          "SHOW VARIABLES LIKE 'character_set_connection'": 'utf8mb4',
-          "SHOW VARIABLES LIKE 'character_set_results'": 'utf8mb4',
-          "SHOW VARIABLES LIKE 'collation_connection'": 'utf8mb4_unicode_ci',
-          "SHOW VARIABLES LIKE 'time_zone'": 'SYSTEM',
-          "SHOW VARIABLES LIKE 'sql_mode'":
-            'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION',
-        },
+
         postgres: {
           'SHOW client_encoding': 'UTF8',
           'SHOW search_path': '"$user", public',

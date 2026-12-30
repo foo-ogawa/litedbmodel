@@ -29,7 +29,6 @@ pub fn config(kind: ConfigDialect, database: &str) -> DBConfig {
         database: database.into(),
         user: Some(env(user.0, user.1)),
         password: Some(env(password, "testpass")),
-        // Where nothing listens, MySQL is tried until the wait ends: the run gate shortens it.
         timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..DBConfig::default()
     };
@@ -39,12 +38,6 @@ pub fn config(kind: ConfigDialect, database: &str) -> DBConfig {
             ("TEST_DB_PORT", "5433"),
             ("TEST_DB_USER", "testuser"),
             "TEST_DB_PASSWORD",
-        ),
-        ConfigDialect::Mysql => of(
-            "TEST_MYSQL_HOST",
-            ("TEST_MYSQL_PORT", "3307"),
-            ("TEST_MYSQL_ROOT_USER", "root"),
-            "TEST_MYSQL_ROOT_PASSWORD",
         ),
         ConfigDialect::Sqlite => {
             let file = format!("{database}-{}.db", std::process::id());
@@ -104,10 +97,7 @@ impl Database {
                 "1",
                 "set LITEDBMODEL_LIVEDB=1 (see livedb-gates.env)"
             );
-            let (admin, force) = match kind {
-                ConfigDialect::Postgres => (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)"),
-                _ => ("mysql".into(), ""),
-            };
+            let (admin, force) = (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)");
             let admin = config(kind, &admin);
             // There has to be a configuration before another base is made.
             DBModel::set_config(admin.clone(), DBConfigOptions::default()).unwrap();

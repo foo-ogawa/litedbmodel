@@ -1,4 +1,4 @@
-/** The answers of `../.rows.json`, as the leaves of the generated code get them (layer 1) and as `pg` or `mysql2` gives them (layer 2). */
+/** The answers of `../.rows.json`, as the leaves of the generated code get them (layer 1) and as `pg` gives them (layer 2). */
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,12 +16,9 @@ interface Statement {
 // @implements BENCH-2
 type Ops = Record<string, { input: Record<string, unknown>; statements: Statement[] }>;
 // @implements BENCH-2
-const held = JSON.parse(readFileSync(new URL('../.rows.json', import.meta.url), 'utf8')) as { ops: Ops; mysql: { insertId: number; ops: Ops } };
-/** `mysql`: the operations on MySQL, which a process of their own runs. */
+const held = JSON.parse(readFileSync(new URL('../.rows.json', import.meta.url), 'utf8')) as { ops: Ops };
 // @implements BENCH-2
-export const MYSQL = process.argv[2] === 'mysql';
-// @implements BENCH-2
-const ops = MYSQL ? held.mysql.ops : held.ops;
+const ops = held.ops;
 
 // @implements BENCH-2
 export const OPS = Object.keys(ops);
@@ -116,28 +113,9 @@ export class Pool {
   // @implements BENCH-2
   async end(): Promise<void> {}
 }
-/** The connection of `mysql2` without a server. */
-// @implements BENCH-2
-class MysqlConnection {
-  // @implements BENCH-2
-  async query(query: string | { sql: string }, values?: unknown[]): Promise<[unknown, undefined]> {
-    const sql = typeof query === 'string' ? query : query.sql;
-    if (values !== undefined && values.length > 0) sent.params = values;
-    return [{ affectedRows: answerOf(sql).affected, insertId: held.mysql.insertId }, undefined];
-  }
-  // @implements BENCH-2
-  release(): void {}
-  // @implements BENCH-2
-  on(): void {}
-}
-// @implements BENCH-2
-const mysqlConnection = new MysqlConnection();
-// @implements BENCH-2
-export const mysqlPool = { query: mysqlConnection.query, getConnection: async (): Promise<MysqlConnection> => mysqlConnection, on: (): void => {}, end: async (): Promise<void> => {} };
 
 // The drivers the library loads: benchmark/ may have some of its own.
 // @implements BENCH-2
 const load = createRequire(new URL('../../../dist/index.cjs', import.meta.url));
 // @implements BENCH-2
-if (MYSQL) (load('mysql2/promise') as { createPool: unknown }).createPool = () => mysqlPool;
-else Object.assign(load('pg') as object, { Pool, types });
+Object.assign(load('pg') as object, { Pool, types });

@@ -24,11 +24,11 @@
  *   B. No tracked file is BUILD OUTPUT, in three shapes:
  *        - a PATH the repository itself declares is output: inside a `target/` whose parent holds a
  *          `Cargo.toml` (the manifest is what makes it cargo's output directory — the directory NAME
- *          alone proves nothing, and `go/lm_bench/lm_orm_native/target_mysql.go` is a source file whose
+ *          alone proves nothing, and `go/lm_bench/lm_orm_native/target_postgres.go` is a source file whose
  *          name starts with the same word), or a path the committed `.gitignore` set matches, which
  *          takes a `git add -f` and nothing else. Neither subsumes the other: the cargo cache above got
  *          in BECAUSE that crate's `.gitignore` was missing, and `.gitignore` in turn covers `dist/`,
- *          `php/vendor/`, `python/**\/__pycache__/`, `coverage/`, `*.log` — none of which cargo's rule
+ *          `coverage/`, `*.log` — none of which cargo's rule
  *          knows about.
  *        - a blob whose CONTENT is not source text: it begins with an executable or archive magic
  *          number ({@link MAGIC}), or it holds a NUL byte anywhere.
@@ -97,7 +97,7 @@
  *   - a build artifact that is TEXT, is not ignored, and sits outside a cargo `target/`: a `.d` dep
  *     file, a generated `.json`, an emitted `.ts`. Nothing in its bytes distinguishes it from source.
  *   - junk in a subdirectory OUTSIDE `src/` with a plausible name and text content: a stray `.go`,
- *     `.py`, `.php` or `.md`. Clause E answers this for the TypeScript source tree by asking what
+ *     `.rs` or `.md`. Clause E answers this for the TypeScript source tree by asking what
  *     reaches a module, and there is no equivalent for the others: an unreferenced `.go` file in an
  *     existing package still compiles under `go build ./...`, and a new package with no importer is
  *     built all the same, so the toolchain says nothing. The root inventory is the only thing covering
@@ -153,9 +153,9 @@ const ROOT_FILES = [
   'vitest.config.ts',
 ];
 
-/** Tracked files that are legitimately empty. A python package marker carries no content by design. */
+/** Tracked files that are legitimately empty. */
 // @implements CI-2
-const EMPTY_FILES = ['python/orm_bench_sdk/__init__.py', 'python/tests/userrepo/__init__.py'];
+const EMPTY_FILES = [];
 
 /** git's hash of the empty blob — every zero-byte file in the index has exactly this one. */
 // @implements CI-2
@@ -465,7 +465,7 @@ if (forceAdded.length > 0) {
     `${forceAdded.length} tracked file(s) are matched by this repository's own \`.gitignore\` — they can only have been added with \`git add -f\`:\n` +
       forceAdded.map((p) => `      ${JSON.stringify(p)}`).join('\n') +
       `\n\n      .gitignore is where this repository says what is not source: a build directory\n` +
-      `      (\`dist/\`, \`php/vendor/\`, \`__pycache__/\`), a log, a coverage report. \`git rm --cached\`\n` +
+      `      (\`dist/\`, \`docs-check/\`), a log, a coverage report. \`git rm --cached\`\n` +
       `      it — while it is tracked, the ignore rule that names it does nothing.`,
   );
 }
@@ -672,7 +672,7 @@ console.log(
     `   NOT checked, and these fall GREEN: a build artifact that is TEXT, is not ignored, and sits outside a\n` +
     `   cargo \`target/\` (a \`.d\` dep file, a generated \`.json\`, an emitted \`.ts\`) — nothing in its bytes\n` +
     `   distinguishes it from source; junk in a subdirectory OUTSIDE src/ with a plausible name and text\n` +
-    `   content (a stray .go/.py/.php — an unreferenced .go file still compiles under \`go build ./...\`, so\n` +
+    `   content (a stray .go/.rs — an unreferenced .go file still compiles under \`go build ./...\`, so\n` +
     `   the toolchain says nothing, and only the root is inventoried); and anything UNTRACKED — that is\n` +
     `   \`git status\`, which works, which is why only the tracked ones needed a gate. Where it errs otherwise it errs RED: a locally modified or added \`.gitignore\`, an\n` +
     `   entry whose mode or blob it cannot parse, blobs together past its 512 MB read buffer.`,

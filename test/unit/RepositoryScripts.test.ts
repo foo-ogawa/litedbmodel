@@ -146,23 +146,20 @@ describe('the format and the lint of hand-written code', () => {
 describe('the tests of a pull request', () => {
   const SCRIPT = 'scripts/check-reachable-test-gates.mjs';
   const WORKFLOW = '.github/workflows/conformance.yml';
-  const SUITES = ['ts:test', 'py:test', 'php:test', 'go:test', 'rust:test'];
+  const SUITES = ['ts:test', 'go:test', 'rust:test'];
   const { on, jobs } = workflow('conformance.yml');
 
-  it('[CR-007-01] run in the five languages with PostgreSQL and MySQL started and no test skipped', () => {
+  it('[CR-007-01] run in three languages with PostgreSQL started and no test skipped', () => {
     expect(on).toHaveProperty('pull_request');
     for (const suite of SUITES) {
       const job = jobs[`conformance-${suite.split(':')[0]}`];
       expect(job).toHaveProperty('timeout-minutes', 15);
       expect(job.services!.postgres).toMatchObject({ image: expect.stringMatching(/^postgres:/), ports: [`${job.env!.TEST_DB_PORT}:5432`] });
-      expect(job.services!.mysql).toMatchObject({ image: expect.stringMatching(/^mysql:/), ports: [`${job.env!.TEST_MYSQL_PORT}:3306`] });
       expect(commands(job).split('\n').map((line) => line.trim()), suite).toContain(`npm run ${suite}`);
       const gate = JSON.parse(read('package.json')).scripts[suite].replace('node ', '');
       expect(read(gate), gate).toMatch(/^const (SKIP|IGNORE)_BUDGET = 0;$/m);
     }
     // It fails for a language and a database without a scenario that passes.
-    expect(commands(jobs['conformance-py'])).toContain('npm run conformance:livedb -- --leg python');
-    expect(commands(jobs['conformance-php'])).toContain('npm run conformance:livedb -- --leg php');
     expect(commands(jobs['conformance-matrix'])).toContain('npx tsx conformance/matrix/run.ts');
     expect(commands(jobs['conformance-livedb'])).toContain('npm run conformance:gen:livedb');
     // The script fails when a suite, or the failure of one, would not fail the job.
@@ -262,8 +259,6 @@ describe('check-no-local-deps', () => {
     'package.json': JSON.stringify({ dependencies: { npm_dep: `file:./${to}npm_dep` } }),
     'rust/crate/Cargo.toml': `[dependencies]\ncargo_dep = { path = "../../${to}cargo_dep" }\n`,
     'go/go.mod': `module m\n\nreplace example.com/dep => ../${to}go_dep\n`,
-    'php/composer.json': JSON.stringify({ repositories: [{ type: 'path', url: `../${to}php_dep` }] }),
-    'python/pyproject.toml': `[tool.x]\npath = "../${to}python_dep"\n`,
   });
 
   it('passes for the repository, and runs for a pull request', () => {
@@ -274,7 +269,7 @@ describe('check-no-local-deps', () => {
   it('fails on a path outside the repository in the manifest of every language, and on none inside', () => {
     const outside = run(treeOf(manifests('../'), [SCRIPT]), SCRIPT);
     expect(outside.status).toBe(1);
-    for (const dep of ['npm_dep', 'cargo_dep', 'go_dep', 'php_dep', 'python_dep']) expect(outside.text).toContain(dep);
+    for (const dep of ['npm_dep', 'cargo_dep', 'go_dep']) expect(outside.text).toContain(dep);
     expect(run(treeOf(manifests(''), [SCRIPT]), SCRIPT)).toMatchObject({ status: 0 });
   });
 });
@@ -333,7 +328,6 @@ describe('the release workflows', () => {
 
   it.each([
     ['publish.yml', 'npm publish'],
-    ['publish-pypi.yml', 'twine upload'],
     ['publish-crates.yml', 'cargo publish -p litedbmodel_runtime'],
   ])('%s starts on a published release, on a manual dispatch and after the release workflow', (name, upload) => {
     const { on, jobs } = workflow(name);
@@ -357,8 +351,8 @@ describe('the release workflows', () => {
 describe('sync-versions', () => {
   const SCRIPT = 'scripts/sync-versions.mjs';
   const TARGETS = [
-    'python/pyproject.toml', 'python/litedbmodel_runtime/__init__.py', 'rust/litedbmodel_runtime/Cargo.toml', 'rust/litedbmodel_runtime/src/lib.rs',
-    'rust/Cargo.lock', 'rust/orm_bench/Cargo.lock', 'go/litedbmodel_runtime/runtime.go', 'php/src/Runtime.php',
+    'rust/litedbmodel_runtime/Cargo.toml', 'rust/litedbmodel_runtime/src/lib.rs',
+    'rust/Cargo.lock', 'rust/orm_bench/Cargo.lock', 'go/litedbmodel_runtime/runtime.go',
   ];
 
   it('every runtime has the version of package.json, and a pull request is checked for it', () => {

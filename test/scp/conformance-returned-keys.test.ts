@@ -8,7 +8,7 @@ const { vectors } = JSON.parse(readFileSync(join(__dirname, '../../conformance/v
 const int = (n: number) => ({ $bigint: String(n) });
 const ids = (...keys: number[]) => ({ key: ['id'], values: keys.map((n) => [int(n)]) });
 
-it.each(['sqlite', 'postgres', 'mysql'])('returned primary keys [%s]', (dialect) => {
+it.each(['sqlite', 'postgres'])('returned primary keys [%s]', (dialect) => {
   const cases = new Map<string, ExecVector>();
   for (const v of vectors) if (v.dialect === dialect) cases.set(v.case, v);
   function get(name: string): ExecVector {
@@ -24,7 +24,7 @@ it.each(['sqlite', 'postgres', 'mysql'])('returned primary keys [%s]', (dialect)
     const statements = v.expectedStatements.map((s) => s.sql);
     expect(statements.length, name).toBeGreaterThan(0);
     for (const sql of statements) {
-      expect(sql, name).not.toMatch(/\bRETURNING\b|\bLAST_INSERT_ID\s*\(|\bLAST_INSERT_ROWID\s*\(|^\s*SELECT\b/i);
+      expect(sql, name).not.toMatch(/\bRETURNING\b|\bLAST_INSERT_ROWID\s*\(|^\s*SELECT\b/i);
     }
   }
 

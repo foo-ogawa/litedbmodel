@@ -1,15 +1,15 @@
 /**
  * What the `sql` tag makes, given as a value, a key or a value of a condition: it is no value, and its members would be bound as
  * the text of an object. It fails before a statement is sent. In an `sql` it is SQL, as before.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, model, column, sql, dbCast, dbIn, type Conds } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('an sql fragment as a value on %s', (kind) => {
-  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig, mysql: mysqlConfig }[kind]);
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('an sql fragment as a value on %s', (kind) => {
+  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig }[kind]);
   const WORDS = `fragment_words_${process.pid}`;
 
   @model(WORDS)
@@ -23,7 +23,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   const drop = () => Base.execute(`DROP TABLE IF EXISTS ${WORDS}`);
   beforeAll(() => Base.transaction(async () => {
     await drop();
-    await Base.execute(`CREATE TABLE ${WORDS} (id VARCHAR(20) PRIMARY KEY, name VARCHAR(20), doc ${{ sqlite: 'TEXT', postgres: 'JSONB', mysql: 'JSON' }[kind]})`);
+    await Base.execute(`CREATE TABLE ${WORDS} (id VARCHAR(20) PRIMARY KEY, name VARCHAR(20), doc ${{ sqlite: 'TEXT', postgres: 'JSONB' }[kind]})`);
   }));
   beforeEach(() => Base.transaction(async () => {
     await Base.execute(`DELETE FROM ${WORDS}`);

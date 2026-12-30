@@ -112,27 +112,6 @@ pub struct _CastColumns {
     pub passthrough: Option<Vec<String>>,
 }
 
-/// What a write on MySQL yields the primary keys of its rows by.
-#[allow(non_snake_case)]
-#[derive(Clone, Default)]
-pub struct _WrittenKeys {
-    pub idColumn: String,
-    pub before: Option<_KeyRead>,
-    pub after: Option<_KeyRead>,
-    pub anchorSql: String,
-    pub counted: bool,
-    pub skipsDuplicate: bool,
-    pub duplicates: Option<_KeyRead>,
-}
-
-/// A read of primary keys on MySQL.
-#[derive(Clone, Default)]
-pub struct _KeyRead {
-    pub sql: String,
-    pub params: Vec<Param>,
-    pub tail: String,
-}
-
 /// The options of [`run_in_transaction`].
 #[allow(non_snake_case)]
 #[derive(Clone, Default)]
@@ -194,28 +173,6 @@ fn options_of(opts: Option<_ExecOptions>) -> ExecOptions {
         }),
         fields: &[],
     }
-}
-
-/// The keys as the statement leaves take them.
-fn keys_of(keys: _WrittenKeys) -> WireRow {
-    let read = |r: Option<_KeyRead>| {
-        r.map_or(WireValue::Null, |r| {
-            WireValue::Row(record([
-                ("sql", WireValue::Str(r.sql.into())),
-                ("params", list_of(cells_of(r.params))),
-                ("tail", WireValue::Str(r.tail.into())),
-            ]))
-        })
-    };
-    record([
-        ("idColumn", WireValue::Str(keys.idColumn.into())),
-        ("before", read(keys.before)),
-        ("after", read(keys.after)),
-        ("anchorSql", WireValue::Str(keys.anchorSql.into())),
-        ("counted", WireValue::Bool(keys.counted)),
-        ("skipsDuplicate", WireValue::Bool(keys.skipsDuplicate)),
-        ("duplicates", read(keys.duplicates)),
-    ])
 }
 
 // ── the row of a statement, as the generated code reads it ───────────────────────────────────────
@@ -317,8 +274,7 @@ impl Reader<'_> {
         })
     }
 
-    /// An integer. A whole number the driver has as a float is one, and so are the digits of one: a sum of PostgreSQL and
-    /// MySQL is a decimal.
+    /// An integer.
     pub fn int(&self, i: usize) -> Result<i64, State> {
         self.typed(i, |v| match v {
             WireValue::Int(n) => Ok(n),
@@ -362,7 +318,7 @@ impl Reader<'_> {
         })
     }
 
-    /// The elements of a PostgreSQL array, or on SQLite and MySQL, which have none, of the text of a JSON list: each a row of one
+    /// The elements of a PostgreSQL array, or on SQLite, which have none, of the text of a JSON list: each a row of one
     /// field.
     pub fn list(&self, i: usize) -> Result<Vec<Reader<'static>>, State> {
         let items = self.typed(i, |v| match v {
@@ -585,9 +541,9 @@ fn run_query(
     {
         let params = cells_of(params);
         let rows = if hooked {
-            leaves::method_rows(ctx, sql, params, opts, false, None, site)?
+            leaves::method_rows(ctx, sql, params, opts, false, site)?
         } else {
-            leaves::rows_of(ctx, sql, params, opts, false, None, |s, p, i| {
+            leaves::rows_of(ctx, sql, params, opts, false, |s, p, i| {
                 seam::execute(ctx, s, p, i)
             })?
         };
@@ -600,8 +556,8 @@ fn run_query(
         ..ReadSpec::default()
     });
     let rows = if opts.parts.is_none() {
-        let mut values: Vec<Value> = params.into_iter().map(|p| p.0).collect();
-        let sql = final_sql(sql, ctx.dialect(&intent), &mut values);
+        let values: Vec<Value> = params.into_iter().map(|p| p.0).collect();
+        let sql = final_sql(sql, ctx.dialect(&intent), &values);
         seam::execute(ctx, &sql, &values, &intent)
     } else {
         let Some((sql, params)) = leaves::statement(sql, cells_of(params), opts.parts) else {
@@ -654,14 +610,12 @@ pub fn write_sql(
     leaves::write_rows(sql, cells_of(params), options_of(opts), site)
 }
 
-/// The `writeReturning` leaf: run the write through the row seam and make a `T` of each row it wrote with `read`: those of
-/// its RETURNING (`keys` is `None`), or, on MySQL, which has no RETURNING, the primary keys `keys` says.
+/// Run the write and decode each row of its RETURNING clause.
 // @implements CRUD-4-1
 #[allow(clippy::too_many_arguments)]
 pub fn write_returning<T: 'static>(
     sql: &str,
     params: Vec<Param>,
-    keys: Option<_WrittenKeys>,
     call: &str,
     lead: &str,
     at: i64,
@@ -678,7 +632,7 @@ pub fn write_returning<T: 'static>(
     };
     let (params, mut opts) = (cells_of(params), options_of(opts));
     opts.fields = fields;
-    let rows = leaves::read_rows(sql, params, opts, true, keys.map(keys_of), site)?;
+    let rows = leaves::read_rows(sql, params, opts, true, site)?;
     collected(fields, read, None, None, |each| records(rows, each))
 }
 
@@ -899,7 +853,6 @@ pub trait Key {
     const CELLS: usize = 1;
     #[doc(hidden)]
     fn cells<'k>(&'k self, to: &mut Vec<KeyCell<'k>>);
-    /// The values of the key, as a JSON list has them; of `mysql`, as [`mysql_value`](crate::value_codec::mysql_value) gives them.
     #[doc(hidden)]
     fn write(&self, out: &mut String);
 }
@@ -938,7 +891,7 @@ impl Key for f64 {
     fn write(&self, out: &mut String) {
         let value = Value::Float(*self);
         // A list of the value alone, without its brackets.
-        let list = crate::value_codec::array_param_json(&[value], false);
+        let list = crate::value_codec::array_param_json(&[value]);
         out.push_str(list.trim_start_matches('[').trim_end_matches(']'));
     }
 }

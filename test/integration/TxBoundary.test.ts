@@ -1,5 +1,4 @@
 /**
- * Phase B-core (#86) — the PUBLIC user-controlled `transaction(fn)` boundary on LIVE PG + MySQL.
  *
  * This is the REAL transaction feature v2 was missing: `transaction(ctx, fn)` lets a caller wrap
  * MULTIPLE arbitrary operations so they commit / roll back TOGETHER. The proofs (real DB state, not
@@ -17,13 +16,13 @@
  *       rolls back the WHOLE tx.
  *
  * Builds on Phase A ownership (`PooledAsyncContext` / `withTransactionAsync`) + #81 tx primitives.
- * Requires live PG (:5433) + MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
-import mysql from 'mysql2/promise';
-import { leafHandlersAsync, transaction, PooledAsyncContext, pgConnectionPool, mysqlConnectionPool, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
+
+import { leafHandlersAsync, transaction, PooledAsyncContext, pgConnectionPool, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
 import { withReadOnly, WriteOutsideTransactionError, WriteInReadOnlyContextError } from '../../src/scp/tx-options';
 
 const PG = {
@@ -34,27 +33,17 @@ const PG = {
   password: process.env.TEST_DB_PASSWORD || 'testpass',
   max: 16,
 };
-const MY = {
-  host: process.env.TEST_MYSQL_HOST || '127.0.0.1',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
-  connectionLimit: 16,
-};
 
 const TBL = 'scp_tx_boundary';
 
 // ── The write behavior under test: a bare INSERT (id, worker, seq), run by the leaf a generated module binds ──
 /** `INSERT` one row on `ctx` through `leafHandlersAsync(…).writeSQL`; resolves the number of rows written. */
-function insert(ctx: PooledAsyncContext, dialect: 'postgres' | 'mysql', id: number, worker: number): Promise<bigint> {
+function insert(ctx: PooledAsyncContext, dialect: 'postgres', id: number, worker: number): Promise<bigint> {
   const { writeSQL } = leafHandlersAsync({ execAsync: ctx, dialect });
   return writeSQL(`INSERT INTO ${TBL} (id, worker, seq) VALUES (?, ?, ?)`, [id, worker, 0], 'T.create', '', 0, 0, null);
 }
 
 let pgPool: Pool | undefined;
-let myPool: mysql.Pool | undefined;
 
 beforeAll(async () => {
   try {
@@ -63,33 +52,18 @@ beforeAll(async () => {
   } catch (e) {
     throw new Error(`Postgres required for #86 tx-boundary at ${PG.host}:${PG.port} — ${(e as Error).message}. npm run docker:livedb:up`);
   }
-  try {
-    myPool = mysql.createPool(MY);
-    await myPool.query('SELECT 1');
-  } catch (e) {
-    throw new Error(`MySQL required for #86 tx-boundary at ${MY.host}:${MY.port} — ${(e as Error).message}. npm run docker:livedb:up`);
-  }
 });
 
 afterAll(async () => {
   await pgPool?.end().catch(() => undefined);
-  await myPool?.end().catch(() => undefined);
 }, 20000);
 
 async function resetPg(): Promise<void> {
   await pgPool!.query(`DROP TABLE IF EXISTS ${TBL}`);
   await pgPool!.query(`CREATE TABLE ${TBL} (id INTEGER PRIMARY KEY, worker INTEGER NOT NULL, seq INTEGER NOT NULL)`);
 }
-async function resetMy(): Promise<void> {
-  await myPool!.query(`DROP TABLE IF EXISTS ${TBL}`);
-  await myPool!.query(`CREATE TABLE ${TBL} (id INT PRIMARY KEY, worker INT NOT NULL, seq INT NOT NULL) ENGINE=InnoDB`);
-}
 async function readAllPg(): Promise<number[]> {
   return (await pgPool!.query(`SELECT id FROM ${TBL} ORDER BY id`)).rows.map((r) => Number(r.id));
-}
-async function readAllMy(): Promise<number[]> {
-  const [r] = await myPool!.query(`SELECT id FROM ${TBL} ORDER BY id`);
-  return (r as Record<string, unknown>[]).map((x) => Number(x.id));
 }
 
 /**
@@ -141,7 +115,7 @@ describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', ()
   async function multiOpCommits(
     reset: () => Promise<void>,
     rawPool: AsyncConnectionPool,
-    dialect: 'postgres' | 'mysql',
+    dialect: 'postgres',
     readAll: () => Promise<number[]>,
   ): Promise<void> {
     await reset();
@@ -174,7 +148,7 @@ describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', ()
   async function multiOpRollsBackWhenBFails(
     reset: () => Promise<void>,
     rawPool: AsyncConnectionPool,
-    dialect: 'postgres' | 'mysql',
+    dialect: 'postgres',
     readAll: () => Promise<number[]>,
   ): Promise<void> {
     await reset();
@@ -208,22 +182,18 @@ describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', ()
   it('PG: two ops commit atomically — ONE BEGIN + ONE COMMIT on ONE connection', async () => {
     await multiOpCommits(resetPg, pgConnectionPool(pgPool as never), 'postgres', readAllPg);
   });
-  it('MySQL: two ops commit atomically — ONE BEGIN + ONE COMMIT on ONE connection', async () => {
-    await multiOpCommits(resetMy, mysqlConnectionPool(myPool as never), 'mysql', readAllMy);
-  });
+
   it('PG: op B fails → op A is ALSO rolled back (ONE BEGIN + ONE ROLLBACK, ONE connection)', async () => {
     await multiOpRollsBackWhenBFails(resetPg, pgConnectionPool(pgPool as never), 'postgres', readAllPg);
   });
-  it('MySQL: op B fails → op A is ALSO rolled back (ONE BEGIN + ONE ROLLBACK, ONE connection)', async () => {
-    await multiOpRollsBackWhenBFails(resetMy, mysqlConnectionPool(myPool as never), 'mysql', readAllMy);
-  });
+
 });
 
 // ── (B) WRITE=TX GUARD ─────────────────────────────────────────────────────────
 
 // @verifies TX-9-01, RW-3
 describe('#86 write=tx guard (LIVE) — writes require an explicit transaction', () => {
-  async function guardOutside(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql'): Promise<void> {
+  async function guardOutside(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres'): Promise<void> {
     await reset();
     const ctx = new PooledAsyncContext(rawPool);
     // A write OUTSIDE any transaction(fn) is REJECTED.
@@ -231,7 +201,7 @@ describe('#86 write=tx guard (LIVE) — writes require an explicit transaction',
       WriteOutsideTransactionError,
     );
   }
-  async function guardReadOnly(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql'): Promise<void> {
+  async function guardReadOnly(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres'): Promise<void> {
     await reset();
     const ctx = new PooledAsyncContext(rawPool);
     // A write inside a withReadOnly scope is REJECTED (read-only takes precedence).
@@ -239,7 +209,7 @@ describe('#86 write=tx guard (LIVE) — writes require an explicit transaction',
       withReadOnly(() => insert(ctx, dialect, 6, 1)),
     ).rejects.toBeInstanceOf(WriteInReadOnlyContextError);
   }
-  async function guardInsideOk(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql', readAll: () => Promise<number[]>): Promise<void> {
+  async function guardInsideOk(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres', readAll: () => Promise<number[]>): Promise<void> {
     await reset();
     const ctx = new PooledAsyncContext(rawPool);
     await transaction(
@@ -257,28 +227,22 @@ describe('#86 write=tx guard (LIVE) — writes require an explicit transaction',
   it('PG: write outside transaction → WriteOutsideTransactionError', async () => {
     await guardOutside(resetPg, pgConnectionPool(pgPool as never), 'postgres');
   });
-  it('MySQL: write outside transaction → WriteOutsideTransactionError', async () => {
-    await guardOutside(resetMy, mysqlConnectionPool(myPool as never), 'mysql');
-  });
+
   it('PG: write in withReadOnly → WriteInReadOnlyContextError', async () => {
     await guardReadOnly(resetPg, pgConnectionPool(pgPool as never), 'postgres');
   });
-  it('MySQL: write in withReadOnly → WriteInReadOnlyContextError', async () => {
-    await guardReadOnly(resetMy, mysqlConnectionPool(myPool as never), 'mysql');
-  });
+
   it('PG: write inside transaction(fn) SUCCEEDS', async () => {
     await guardInsideOk(resetPg, pgConnectionPool(pgPool as never), 'postgres', readAllPg);
   });
-  it('MySQL: write inside transaction(fn) SUCCEEDS', async () => {
-    await guardInsideOk(resetMy, mysqlConnectionPool(myPool as never), 'mysql', readAllMy);
-  });
+
 });
 
 // ── (C) NESTED transaction(fn) — one BEGIN/COMMIT; inner error rolls back the whole ──
 
 // @verifies TX-10-2
 describe('#86 nested transaction(fn) (LIVE) — joins the outer (one physical BEGIN/COMMIT)', () => {
-  async function nestedCommits(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql', readAll: () => Promise<number[]>): Promise<void> {
+  async function nestedCommits(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres', readAll: () => Promise<number[]>): Promise<void> {
     await reset();
     const cap = capturingPool(rawPool);
     const ctx = new PooledAsyncContext(cap);
@@ -307,7 +271,7 @@ describe('#86 nested transaction(fn) (LIVE) — joins the outer (one physical BE
     expect(countCommits(cap.sql)).toBe(1); // ONE physical COMMIT
   }
 
-  async function nestedInnerErrorRollsBackWhole(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql', readAll: () => Promise<number[]>): Promise<void> {
+  async function nestedInnerErrorRollsBackWhole(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres', readAll: () => Promise<number[]>): Promise<void> {
     await reset();
     const cap = capturingPool(rawPool);
     const ctx = new PooledAsyncContext(cap);
@@ -343,13 +307,9 @@ describe('#86 nested transaction(fn) (LIVE) — joins the outer (one physical BE
   it('PG: nested transaction() commits as ONE physical BEGIN/COMMIT', async () => {
     await nestedCommits(resetPg, pgConnectionPool(pgPool as never), 'postgres', readAllPg);
   });
-  it('MySQL: nested transaction() commits as ONE physical BEGIN/COMMIT', async () => {
-    await nestedCommits(resetMy, mysqlConnectionPool(myPool as never), 'mysql', readAllMy);
-  });
+
   it('PG: an inner-tx error rolls back the WHOLE (outer op absent)', async () => {
     await nestedInnerErrorRollsBackWhole(resetPg, pgConnectionPool(pgPool as never), 'postgres', readAllPg);
   });
-  it('MySQL: an inner-tx error rolls back the WHOLE (outer op absent)', async () => {
-    await nestedInnerErrorRollsBackWhole(resetMy, mysqlConnectionPool(myPool as never), 'mysql', readAllMy);
-  });
+
 });

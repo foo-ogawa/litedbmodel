@@ -7,13 +7,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import mysql from 'mysql2/promise';
+
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, Middleware, type DBConfig } from '../../src';
-import { contextForDriver, leafHandlersAsync, mysqlConnectionPool, pgConnectionPool, PooledAsyncContext } from '../../src/scp';
+import { contextForDriver, leafHandlersAsync, pgConnectionPool, PooledAsyncContext } from '../../src/scp';
 import { leafHandlers } from '../../src/scp/leaves';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const ACTS = ['does not pass it on', 'throws before it', 'throws after it', 'runs it twice', 'changes the answer'] as const;
 type Act = (typeof ACTS)[number];
@@ -127,20 +127,6 @@ function postgres(): Db {
   };
 }
 
-function mysqlDb(): Db {
-  const { mysql2, driver: _driver, max: _max, ...where } = mysqlConfig;
-  const open = () => mysql.createPool({ ...where, ...mysql2, connectionLimit: 1 } as never);
-  const [own, outside] = [open(), open()];
-  return {
-    name: 'mysql',
-    config: { ...mysqlConfig, max: 1 },
-    saved: async () => ((await outside.query(`SELECT v FROM ${TABLE} ORDER BY v`))[0] as { v: number }[]).map((r) => Number(r.v)),
-    run: (sql) => outside.query(sql),
-    ways: [byDBModel, byLeaves('generated code', leafHandlersAsync({ execAsync: new PooledAsyncContext(mysqlConnectionPool(own as never)), dialect: 'mysql' }))],
-    close: async () => void (await Promise.all([own.end(), outside.end()])),
-  };
-}
-
 function sqlite(): Db {
   const [own, outside] = [new Database(file), new Database(file)];
   return {
@@ -177,7 +163,7 @@ async function attempt(db: Db, way: Way, statement: string, act: Act | 'hides it
 }
 
 // @verifies MW-1-1, MW-1-01, TX-4, TX-10
-for (const db of [...(skipIntegrationTests ? [] : [postgres(), mysqlDb()]), sqlite()]) describe(`a transaction whose statement a hook does not simply pass on (${db.name})`, () => {
+for (const db of [...(skipIntegrationTests ? [] : [postgres()]), sqlite()]) describe(`a transaction whose statement a hook does not simply pass on (${db.name})`, () => {
   beforeAll(async () => {
     await db.run(`DROP TABLE IF EXISTS ${TABLE}`);
     await db.run(`CREATE TABLE ${TABLE} (v INTEGER)`);

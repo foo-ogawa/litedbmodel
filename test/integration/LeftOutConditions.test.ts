@@ -3,9 +3,9 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, SKIP, closeAllPools, column, model } from '../../src';
 import type { ColumnsOf } from '../../src';
-import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, sqliteConfig } from '../helpers/setup';
 
-const configs = { sqlite: sqliteConfig, postgres: { ...pgConfig, driver: 'postgres' as const }, mysql: mysqlConfig };
+const configs = { sqlite: sqliteConfig, postgres: { ...pgConfig, driver: 'postgres' as const },  };
 
 function defineModels(db: keyof typeof configs) {
   const Base = DBModel.createDBBase(configs[db]);
@@ -25,7 +25,7 @@ function defineModels(db: keyof typeof configs) {
 afterAll(() => closeAllPools());
 
 // @verifies FR-025-04
-describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
+describe.each(['sqlite', 'postgres', ] as const)('%s', (db) => {
   const { Base, Row, Kept } = defineModels(db);
   beforeAll(async () => {
     await Base.execute('DROP TABLE IF EXISTS left_out_row');

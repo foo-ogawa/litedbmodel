@@ -12,7 +12,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { PostgresDriver } from '../../src/drivers/postgres';
-import { MysqlDriver } from '../../src/drivers/mysql';
 import type { Logger, DBConnection } from '../../src/drivers/types';
 import { DBModel, getTransactionConnection } from '../../src/DBModel';
 import { DBHandler } from '../../src/DBHandler';
@@ -20,7 +19,7 @@ import { TransactionClosedError } from '../../src/types';
 import { isConnectionError } from '../../src/connection-errors';
 import { isRetryableTxError } from '../../src/scp/tx-options';
 import * as publicApi from '../../src';
-import { fakePgPool, fakeMysqlPool, sentSql } from '../helpers/fakePools';
+import { fakePgPool, sentSql } from '../helpers/fakePools';
 
 const silentLogger: Logger = {
   debug: () => {},
@@ -112,24 +111,6 @@ describe('driver executeWrite does not re-send a write after a connection error'
     expect(sentSql(query)).toEqual(['SELECT 1', 'SELECT 1', 'SELECT 1']); // the read, the probe, the re-send
   });
   // #endregion
-
-  it('[TX-8] mysql: throws the connection error after one attempt (a read is still retried)', async () => {
-    const driver = new MysqlDriver({
-      config: { host: 'tx-safety-write-host', port: 3306, database: 'tx_safety_db', user: 'test', password: 'test', driver: 'mysql' },
-      logger: silentLogger,
-    });
-    const error = makeError('Connection lost: The server closed the connection.', 'PROTOCOL_CONNECTION_LOST');
-    const query = vi.fn().mockRejectedValueOnce(error).mockResolvedValue([[], null]);
-    (driver as unknown as { pool: unknown }).pool = fakeMysqlPool(query);
-
-    await expect(driver.executeWrite('INSERT INTO t (a) VALUES (?)', [1])).rejects.toBe(error);
-    expect(query).toHaveBeenCalledTimes(1);
-
-    query.mockClear();
-    query.mockRejectedValueOnce(error);
-    await driver.execute('SELECT 1');
-    expect(sentSql(query)).toEqual(['SELECT 1', 'SELECT 1', 'SELECT 1']); // the read, the probe, the re-send
-  });
 });
 
 // @verifies TX-1, TX-2-01, TX-3, TX-11, CONF-3-01, CONF-3, TX-3-1, TX-2-1

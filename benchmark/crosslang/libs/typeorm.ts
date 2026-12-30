@@ -1,7 +1,7 @@
 // @implements BENCH-3
 import 'reflect-metadata';
 import { DataSource, Entity, PrimaryGeneratedColumn, PrimaryColumn, Column, ManyToOne, OneToMany, JoinColumn, Like, type EntityManager } from 'typeorm';
-import { MYSQL, PG, POOL, SQLITE, type Dialect, type Library } from './library.js';
+import { PG, POOL, SQLITE, type Dialect, type Library } from './library.js';
 
 // @implements BENCH-3
 const D = (process.argv[3] ?? 'postgres') as Dialect;
@@ -21,7 +21,7 @@ class Post {
   @PrimaryGeneratedColumn() id!: number;
   @Column({ type: str as any }) title!: string;
   @Column({ type: 'text', nullable: true }) content!: string | null;
-  @Column({ type: (D === 'postgres' ? 'smallint' : D === 'mysql' ? 'tinyint' : 'integer') as any, default: 0 }) published!: number;
+  @Column({ type: (D === 'postgres' ? 'smallint' : 'integer') as any, default: 0 }) published!: number;
   @Column({ type: 'int', nullable: true }) author_id!: number;
   @Column({ type: (D === 'sqlite' ? 'text' : 'timestamp') as any, default: () => 'CURRENT_TIMESTAMP' }) created_at!: any;
   @ManyToOne(() => User, (u) => u.posts) @JoinColumn({ name: 'author_id' }) author!: any;
@@ -68,7 +68,6 @@ export async function open(d: Dialect, how: 'join' | 'query' = 'join', driver?: 
   let lite: any;
   const common = { entities: [User, Post, Comment, TUser, TPost, TComment], synchronize: false, logging: false as const, relationLoadStrategy: how };
   const ds = new DataSource((d === 'postgres' ? { type: 'postgres', ...PG, username: PG.user, extra: { max: POOL }, ...(driver ? { driver } : {}), ...common }
-    : d === 'mysql' ? { type: 'mysql', ...MYSQL, username: MYSQL.user, poolSize: POOL, ...common }
     : { type: 'better-sqlite3', database: ':memory:', ...SQLITE, prepareDatabase: (x: any) => { lite = x; }, ...common }) as any);
   await ds.initialize();
   const users = ds.getRepository(User), postsR = ds.getRepository(Post), tusers = ds.getRepository(TUser);

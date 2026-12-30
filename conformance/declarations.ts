@@ -1,8 +1,8 @@
 /**
  * What the conformance corpus runs: the models and methods an application writes, and nothing else.
  *
- * Every method is generated for the three databases ({@link import('./harness').build}) and, by `gen-livedb.ts`, for
- * go / rust / python / php, so every language runs this one declaration.
+ * Every method is generated for the two databases ({@link import('./harness').build}) and, by `gen-livedb.ts`, for
+ * go / rust, so every language runs this one declaration.
  */
 
 // @implements GEN-2
@@ -76,7 +76,7 @@ class ConfUserModel extends DBModel {
 // @implements MODEL-1
 export const ConfUser = ConfUserModel as typeof ConfUserModel & ColumnsOf<ConfUserModel>;
 
-/** `id` is given by the application, not by the database: MySQL finds the written row by the value the INSERT bound. */
+/** `id` is given by the application, not by the database. */
 // @implements GEN-2, REL-2
 @model('conf_posts')
 class ConfPostModel extends DBModel {
@@ -127,7 +127,7 @@ class ConfAuthorReportModel extends DBModel {
   @column.text() author!: string;
   @column.bigint() posts!: bigint;
   @column.bigint() statuses!: bigint;
-  /** The sum of counts, which is no integer type on PostgreSQL and MySQL. */
+  /** The sum of counts, which is no integer type on PostgreSQL. */
   @column.bigint() total!: bigint;
   @column.text() first_at!: string;
 
@@ -307,7 +307,7 @@ class ConfMemberModel extends DBModel {
 // @implements MODEL-1
 export const ConfMember = ConfMemberModel as typeof ConfMemberModel & ColumnsOf<ConfMemberModel>;
 
-/** A table of another schema: of another database of the server on MySQL, and of an attached one on SQLite. No vector reads it. */
+/** A table of another schema: of an attached one on SQLite. No vector reads it. */
 // @implements GEN-2, MODEL-1
 @model('scp_other.conf_badges')
 class ConfBadgeModel extends DBModel {
@@ -750,7 +750,7 @@ class ConfWriterModel extends DBModel {
 // @implements MODEL-1
 export const ConfWriter = ConfWriterModel as typeof ConfWriterModel & ColumnsOf<ConfWriterModel>;
 
-/** Its columns but the key are of one type, one has a capital and one is a word of Python: ordered by name, none stays where it is declared. */
+/** Its columns but the key are of one type, one has a capital: ordered by name, none stays where it is declared. */
 // @implements MODEL-1, REL-1, GEN-7, QM-1
 @model('queried_shelves')
 class ConfShelfModel extends DBModel {
@@ -1275,7 +1275,7 @@ export class Conformance {
     return await ConfPost.findById({ values: ids.map((id) => [id]) }, { order: ConfPost.id.asc(), forUpdate: true });
   }
 
-  /** On PostgreSQL and MySQL, as postsForUpdate. */
+  /** On PostgreSQL, as postsForUpdate. */
   // @implements CRUD-9
   @behavior static async postsForShare(id: bigint) {
     return await ConfPost.find([[ConfPost.id, id]], { forShare: true });

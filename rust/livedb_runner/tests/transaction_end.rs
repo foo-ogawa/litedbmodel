@@ -47,12 +47,6 @@ fn a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent_postgres()
     a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent(ConfigDialect::Postgres);
 }
 
-// @verifies FR-039-01, FR-039-02
-#[test]
-fn a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent_mysql() {
-    a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent(ConfigDialect::Mysql);
-}
-
 fn a_commit_that_a_middleware_does_not_pass_on_is_no_success(kind: ConfigDialect) {
     let db = Database::open(kind, "scp_transaction_end_rust", None);
     Middleware::run(|| {
@@ -87,10 +81,4 @@ fn a_commit_that_a_middleware_does_not_pass_on_is_no_success_sqlite() {
 #[test]
 fn a_commit_that_a_middleware_does_not_pass_on_is_no_success_postgres() {
     a_commit_that_a_middleware_does_not_pass_on_is_no_success(ConfigDialect::Postgres);
-}
-
-// @verifies FR-039-03
-#[test]
-fn a_commit_that_a_middleware_does_not_pass_on_is_no_success_mysql() {
-    a_commit_that_a_middleware_does_not_pass_on_is_no_success(ConfigDialect::Mysql);
 }

@@ -1,6 +1,6 @@
 // LIVE-DB concurrency tests for the bc-generated Go entries (#315): many goroutines calling the
 // generated `Posts` / `CreatePost` at the same time, the way a Go HTTP server calls them, against real
-// PostgreSQL and MySQL.
+// PostgreSQL.
 //
 // A generated entry reaches its connection only through the context it is called with
 // (litedbmodel_runtime.BindLeafTransport / WithAmbientTransaction), so what these assert is that
@@ -12,7 +12,7 @@
 // The schema is the live-DB corpus's (the tables the generated SQL targets). Gated behind
 // LITEDBMODEL_TX_ISOLATION=1 like the other live legs:
 //
-//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //	LITEDBMODEL_TX_ISOLATION=1 go test -race ./conformance/livedb/ -run Concurrent -v
 package main
 
@@ -29,13 +29,12 @@ import (
 
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 
-	my "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/mysql"
 	pg "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/postgres"
 )
 
 // liveDialect is one server the concurrency legs run against: how to reach it, the two generated
 // entries they drive, and — where the test user may read it — the server's own count of open
-// transactions ("" where it may not: MySQL's innodb_trx needs the PROCESS privilege).
+// transactions.
 type liveDialect struct {
 	name       string
 	open       func(t *testing.T) *sql.DB
@@ -68,26 +67,6 @@ func liveDialects() []liveDialect {
 			},
 			openTxs: "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'",
 		},
-		{
-			name: "mysql",
-			open: func(t *testing.T) *sql.DB { return openLive(t, rt.OpenMysql, mysqlDSN()) },
-			// A reader that never receives the writes: the corpus tables in a database of their own.
-			openRepl: func(t *testing.T, writer *sql.DB) *sql.DB {
-				if _, err := writer.Exec("CREATE DATABASE IF NOT EXISTS scp_go_replica"); err != nil {
-					t.Fatalf("replica database: %v", err)
-				}
-				return openLive(t, rt.OpenMysql, mysqlDSNOn("scp_go_replica"))
-			},
-			posts: func(ctx context.Context, authorID int64) (int, error) {
-				rows, err := my.Posts(ctx, authorID)
-				return len(rows), err
-			},
-			createPost: func(ctx context.Context, id, authorID int64) error {
-				_, err := my.CreatePost(ctx, id, authorID, "concurrent", "live", "2026-10-25")
-				return err
-			},
-			openTxs: "",
-		},
 	}
 }
 
@@ -98,7 +77,7 @@ const concurrency = 16
 func concurrencyGated(t *testing.T) {
 	t.Helper()
 	if os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433 + MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
 }
 

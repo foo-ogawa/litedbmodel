@@ -1,7 +1,7 @@
 /**
  * A column of every kind, and a class that converts its rows itself: the models the generated code gives are those of `find`.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import { ColumnsRepo } from './authored/columns-repo';
 describe.each(DIALECTS)('%s', (dialect) => {
   const T = {
     postgres: { at: 'TIMESTAMP(3)', uuid: 'UUID', json: 'JSONB', texts: 'TEXT[]', value: "'{a,b}'", bytes: 'BYTEA', raw: "'\\x00ff01'" },
-    mysql: { at: 'DATETIME(3)', uuid: 'CHAR(36)', json: 'JSON', texts: 'JSON', value: `'["a","b"]'`, bytes: 'BLOB', raw: "X'00ff01'" },
+
     sqlite: { at: 'TEXT', uuid: 'TEXT', json: 'JSON', texts: 'TEXT', value: `'["a","b"]'`, bytes: 'BLOB', raw: "X'00ff01'" },
   }[dialect];
   const { methods, own, seed } = boundAndDirect({

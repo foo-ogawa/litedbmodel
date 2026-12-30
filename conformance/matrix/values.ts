@@ -103,4 +103,4 @@ export const textOf = (s: Sample): string => s.text ?? (typeof s.want === 'strin
 
 /** 親子のキーに使う型（表で親子を結ぶ要件 FR-030 を持つ行）。値は 2 つで、それぞれに子が 1 行ある。 */
 const keysOf = (d: Dialect): readonly string[] => INSTANCES.filter((i) => i.dialect === d && i.verifiesTargets.includes('FR-030')).map((i) => i.name);
-export const KEY_TYPES: Readonly<Record<Dialect, readonly string[]>> = { postgres: keysOf('postgres'), mysql: keysOf('mysql'), sqlite: keysOf('sqlite') };
+export const KEY_TYPES: Readonly<Record<Dialect, readonly string[]>> = { postgres: keysOf('postgres'), sqlite: keysOf('sqlite') };

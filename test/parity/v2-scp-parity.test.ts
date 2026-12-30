@@ -8,16 +8,12 @@
  * statement set that satisfies the owner's DIALECT-SPECIFIC parity rule (issue #65
  * comment, 2026-07-16):
  *
- *   - postgres  → BYTE-IDENTICAL to the v1 golden (`= ANY(?::bigint[])`, `UNNEST(…)`,
+ * - postgres  → BYTE-IDENTICAL to the v1 golden (`= ANY(?::bigint[])`, `UNNEST(…)`,
  *                 `JOIN unnest(…)`, `ON CONFLICT`, etc). The golden captures the portable
  *                 `?` form ABOVE the driver; the pg driver rewrites `?`→`$N` internally
  *                 We reconcile that ONE
  *                 mechanical driver detail EXPLICITLY by applying `renderPlaceholders(…,
- *                 'postgres')` to BOTH sides, then assert byte-equality. Nothing else is
- *                 normalized.
- *   - mysql / sqlite → the v2 "multiple IDs bundled into ONE non-array JSON-array
- *                 parameter" form is AUTHORITATIVE (sqlite `json_each(?)`, mysql
- *                 `JSON_TABLE(?, …)`). We assert THAT form (single JSON param, no
+ *                 'postgres')` to BOTH sides, then assert byte-equality. We assert THAT form (single JSON param, no
  *                 per-id placeholder explosion). The v1 golden's tuple/IN expansion is
  *                 reference-only here — we do NOT byte-match it. For the non-bundling ops
  *                 (plain SELECT / single INSERT / UPDATE / DELETE / composite tuple-IN,
@@ -50,7 +46,6 @@ import {
   type Dialect,
   type MakeSQL,
 } from '../../src/scp/makesql';
-import { laidOut, LIST_MARK, LIST_START } from '../../src/scp/makesql/value-lists';
 import { dbCast, dbCastIn } from '../../src/DBValues';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -123,7 +118,7 @@ const opBuilders: Record<string, OpBuilder> = {
   // (decorators.ts `Boolean` → `sqlCast: 'boolean'`), so the value is a BOUND param with a
   // `::boolean` pg cast — NOT the `= TRUE` boolean-literal path. The v2 SCP threads the same
   // column type via `dbCast(value, 'boolean')` (the makesql-golden dbCast construct), so the
-  // pg cast + parameter binding are byte-identical to v1; mysql/sqlite drop the cast (identity
+  // pg cast + parameter binding are byte-identical to v1; sqlite drop the cast (identity
   // formatter) → bare `?`, matching the golden.
   'Filter, paginate & sort': (d) => [
     render(
@@ -289,7 +284,7 @@ const opBuilders: Record<string, OpBuilder> = {
     ),
   ],
 
-  // 15. Create Many (10): PG UNNEST batch / MySQL+SQLite ONE JSON-array param.
+  // 15. Create Many (10): PG UNNEST batch / SQLite ONE JSON-array param.
   'Create Many (10 records)': (d) => {
     const records = Array.from({ length: 10 }, (_, i) => ({
       email: `bulk${10003 + i}@example.com`,
@@ -298,7 +293,7 @@ const opBuilders: Record<string, OpBuilder> = {
     return renderMany(compileInsertMany(d, { tableName: 'benchmark_users', records, rawRecords: records }), d);
   },
 
-  // 16. Upsert Many (10): PG UNNEST + ON CONFLICT / MySQL+SQLite ONE JSON param + upsert verb.
+  // 16. Upsert Many (10): PG UNNEST + ON CONFLICT / SQLite ONE JSON param + upsert verb.
   'Upsert Many (10 records)': (d) => {
     const records = Array.from({ length: 10 }, (_, i) => ({
       email: `upsertbulk${20002 + i}@example.com`,
@@ -316,7 +311,7 @@ const opBuilders: Record<string, OpBuilder> = {
     );
   },
 
-  // 17. Update Many (10 different values): PG UNNEST-join / MySQL+SQLite ONE JSON param.
+  // 17. Update Many (10 different values): PG UNNEST-join / SQLite ONE JSON param.
   'Update Many (10 different values)': (d) => {
     const records = Array.from({ length: 10 }, (_, i) => ({ id: 100 + i, name: `Updated Different ${i}` }));
     return [
@@ -401,13 +396,13 @@ function compositeTuplesFromGolden(op: string, stmtIdx: number): number[][] {
 const BY_DBMODEL = ['Update', 'Nested update (update user + post)', 'Delete'];
 const ALL_OPS = Object.keys(golden.ops).filter((op) => !BY_DBMODEL.includes(op));
 
-// A v2 MySQL/SQLite statement is in the "bundled JSON" form (the owner-authoritative
+// A v2 SQLite statement is in the "bundled JSON" form (the owner-authoritative
 // deviation) iff it carries the server-side JSON-expansion marker. Detected structurally
 // (not by hardcoded op/index) so a new bundling site can't silently escape the check.
-function isBundledJson(dialect: 'mysql' | 'sqlite', sql: string): boolean {
-  return dialect === 'sqlite' ? sql.includes('json_each(?)') : sql.includes('JSON_TABLE(?');
+function isBundledJson(sql: string): boolean {
+  return sql.includes('json_each(?)');
 }
-/** The count of `?` placeholders in a rendered SQL (mysql/sqlite keep `?`). */
+/** The count of `?` placeholders in a rendered SQL (sqlite keep `?`). */
 function placeholderCount(sql: string): number {
   return (sql.match(/\?/g) ?? []).length;
 }
@@ -460,18 +455,17 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
     }
   });
 
-  // ── mysql / sqlite: non-bundling ops byte-match golden; bundling ops use the v2 JSON form ──
-  for (const dialect of ['mysql', 'sqlite'] as const) {
+  // ── sqlite: non-bundling ops byte-match golden; bundling ops use the v2 JSON form ──
+  for (const dialect of [ 'sqlite'] as const) {
     describe(`[${dialect}] v2 SCP SQL — non-bundling byte-matches golden; bundling ops = v2 JSON-array (authoritative)`, () => {
       for (const op of ALL_OPS) {
         it(op, () => {
-          const got = opBuilders[op](dialect).map(({ sql, params }) => (sql.includes(LIST_START) ? laidOut(LIST_MARK + sql, params) : { sql, params }));
+          const got = opBuilders[op](dialect);
           const want = goldenStmts(op, dialect);
           expect(got.length, `stmt count for "${op}"`).toBe(want.length);
           for (let i = 0; i < got.length; i++) {
-            if (isBundledJson(dialect, got[i].sql)) {
-              // AUTHORITATIVE v2 form: the ids/rows are bundled into ONE non-array JSON string
-              // parameter, expanded server-side (sqlite json_each / mysql JSON_TABLE). Assert
+            if (isBundledJson(got[i].sql)) {
+              // Assert
               // THAT shape — do NOT byte-match the golden's tuple/IN placeholder expansion.
               //  - every bound param is a JSON string (no scalar-per-id explosion);
               //  - each distinct JSON param round-trips as an array;
@@ -483,11 +477,7 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
                 expect(typeof p, `${op} stmt#${i} param#${k}: JSON string`).toBe('string');
                 expect(Array.isArray(JSON.parse(p as string)), `${op} stmt#${i} param#${k}: JSON array`).toBe(true);
               }
-              // Placeholder count == number of bundled JSON handles (one `?` per json_each /
-              // JSON_TABLE occurrence), NOT the golden's per-id expansion.
-              const handles = dialect === 'sqlite'
-                ? (got[i].sql.match(/json_each\(\?\)/g) ?? []).length
-                : (got[i].sql.match(/JSON_TABLE\(\?/g) ?? []).length;
+              const handles = (got[i].sql.match(/json_each\(\?\)/g) ?? []).length;
               expect(placeholderCount(got[i].sql), `${op} stmt#${i}: one ? per JSON handle`).toBe(handles);
               // Guard the DEVIATION is real: v1's golden for this statement uses MORE placeholders
               // (its per-id tuple/IN expansion) whenever the bundle holds >1 id.
@@ -498,8 +488,7 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
             } else {
               // Non-bundling statement (plain SELECT / single write / composite tuple-IN, which
               // v1 and v2 emit identically): byte-match the golden.
-              // MySQL reads the tuples of composite keys out of a JSON array of the same parameters.
-              const sql = got[i].sql.replace(/IN \(SELECT .* FROM JSON_TABLE\(JSON_ARRAY\((.*)\), '\$\[\*\]' .*\) _lm_keys\)/, (_, rows: string) => `IN (${rows.replaceAll('JSON_ARRAY(', '(')})`);
+              const sql = got[i].sql;
               expect(sql, `${op} stmt#${i} sql`).toBe(want[i].sql);
               expect(got[i].params, `${op} stmt#${i} params`).toEqual(want[i].params);
             }

@@ -4,7 +4,7 @@
 //
 // SINGLE source of truth for the axes every language runs: the 19 ORM-comparison
 // ops (== the v1 SQL golden == v2 SCP parity) × the three real dialects. Each language executes the SAME ops driver-
-// included on all three real DBs (SQLite in-proc, MySQL :3307, PostgreSQL :5433).
+// included on both real DBs (SQLite in-proc, PostgreSQL :5433).
 //
 // There is NO wire protocol. Each language is a STANDALONE process that runs all 19
 // ops × 3 dialects, self-measures, and writes a flat CSV
@@ -20,7 +20,7 @@ import { PARENTS } from './parents.js';
 
 // ── Dialects (the three real targets) ─────────────────────────────────────────
 // @implements BENCH-1
-export const ORM_DIALECTS = ['sqlite', 'mysql', 'postgres'] as const;
+export const ORM_DIALECTS = ['sqlite', 'postgres'] as const;
 // @implements BENCH-1
 export type OrmDialect = (typeof ORM_DIALECTS)[number];
 
@@ -36,7 +36,7 @@ export type OrmDialect = (typeof ORM_DIALECTS)[number];
 // Before this, nine cells each spelled them out (5 languages × native/sdk, TypeScript sharing one
 // across its three modes) and two had already drifted apart with every gate green (#172):
 //   - `findUnique` ran on `user500@example.com` in go/TypeScript and `user1@example.com` in
-//     rust-native/python/php — and rust's own two cells disagreed with EACH OTHER;
+//     rust-native — and rust's own two cells disagreed with EACH OTHER;
 //   - `updateMany` sent `Many 1…Many 10` from every native cell and `Many 0…Many 9` from every SDK
 //     cell but TypeScript's.
 // Both move the same NUMBER of rows, so rows/op parity — the only cross-cell check there was —
@@ -101,7 +101,7 @@ export const ORM_OPS: readonly OrmOpMeta[] = [
   // `user500@example.com` is the value the fixture is BUILT to answer — `orm-domain.ts` seeds user 500
   // for it by name ("the ops' fixed inputs (`id = 1`, `user500@example.com`, ids 1..10 …) always
   // resolve"). go and TypeScript already bound it; rust's
-  // native cell, python and php had drifted to `user1@example.com`.
+  // native cell had drifted to `user1@example.com`.
   { id: 'findUnique', label: 'Find unique (by email)', write: false, input: { email: 'user500@example.com' } },
   { id: 'nestedFindUnique', label: 'Nested find unique (include posts)', write: false, input: { email: 'user1@example.com' } },
   { id: 'create', label: 'Create', write: true, input: { email: 'new{it}@bench.com', name: 'New' } },

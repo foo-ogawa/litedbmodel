@@ -10,9 +10,7 @@ package litedbmodel_runtime
 import (
 	"errors"
 	"fmt"
-	"strconv"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
 
 	sqlite "modernc.org/sqlite"
@@ -41,11 +39,7 @@ type SqlFailure struct {
 	Policy     string // bc PolicyKind: "fail" / "retry" / "continue"
 	SqliteCode string
 	Msg        string
-	// wrapped retains the ORIGINAL concrete driver error (a live *pgconn.PgError / *mysql.MySQLError)
-	// when this failure maps a live-DB driver error (Phase B / #83). mapSqliteError flattens the driver
-	// error's TEXT into Msg, but a text string is opaque to errors.As — so isRetryableTxError's typed
-	// SQLSTATE/errno extraction (the robust, driver-version-independent classifier) would be DEAD unless
-	// the concrete error stays reachable. Unwrap() re-exposes it so errors.As(sqlFailure, &pg) traverses
+	// Unwrap() re-exposes it so errors.As(sqlFailure, &pg) traverses
 	// to the *pgconn.PgError even at COMMIT time (where mapSqliteError wraps tx.Commit()'s error). nil
 	// for a synthetically-constructed failure or an in-proc SQLite error (which carries its own typed
 	// path via sqliteCodeString). This field is UNEXPORTED so it never touches the byte-identical
@@ -146,7 +140,7 @@ func checkHardLimit(limit, count int, context LimitExceededContext, model, relat
 }
 
 // Unwrap re-exposes the original wrapped driver error (Phase B / #83) so errors.As can reach a
-// concrete live-DB error type (*pgconn.PgError / *mysql.MySQLError) through the mapped SqlFailure —
+// concrete live-DB error type (*pgconn.PgError) through the mapped SqlFailure —
 // keeping isRetryableTxError's typed SQLSTATE/errno classifier LOAD-BEARING (not dead code behind the
 // string fallback). Returns nil when no driver error was wrapped.
 // @implements TX-14
@@ -188,8 +182,8 @@ func sqliteCodeString(err error) string {
 }
 
 // driverCode is the number the database gave err, with the database it comes from: "sqlite:SQLITE_…"
-// (modernc sqlite, [sqliteCodeString]), "postgres:<SQLSTATE>" (*pgconn.PgError), "mysql:<errno>"
-// (*mysql.MySQLError); errors.As reaches it through a mapped [SqlFailure]. "" for an error that carries
+// (modernc sqlite, [sqliteCodeString]), "postgres:<SQLSTATE>" (*pgconn.PgError)
+// errors.As reaches it through a mapped [SqlFailure]. "" for an error that carries
 // none (a lost connection, an error of database/sql or of the library). The kind of a failure
 // ([mapSqliteError]), whether a transaction may run again ([isRetryableTxError]) and whether the
 // connection is lost ([IsConnectionError]) are all read from it.
@@ -202,10 +196,6 @@ func driverCode(err error) string {
 	if errors.As(err, &pg) {
 		return "postgres:" + pg.Code
 	}
-	var my *gomysql.MySQLError
-	if errors.As(err, &my) {
-		return "mysql:" + strconv.Itoa(int(my.Number))
-	}
 	return ""
 }
 
@@ -213,7 +203,7 @@ func driverCode(err error) string {
 // @implements TX-14
 const codeConnection SqlFailureKind = "connection"
 
-// byCode is what a PostgreSQL / MySQL number ([driverCode]) says the failure is.
+// byCode is what a PostgreSQL number ([driverCode]) says the failure is.
 // @implements TX-14
 var byCode = map[string]SqlFailureKind{
 	"postgres:23502": KindConstraintViolation, // not_null_violation
@@ -224,19 +214,9 @@ var byCode = map[string]SqlFailureKind{
 	"postgres:40001": KindRetryable,           // serialization_failure
 	"postgres:40P01": KindRetryable,           // deadlock_detected
 	"postgres:57P01": codeConnection,          // admin_shutdown: the server ended the connection
-	"mysql:4031":     codeConnection,          // ER_CLIENT_INTERACTION_TIMEOUT: the server ended the connection, which nobody used
-	"mysql:1048":     KindConstraintViolation, // ER_BAD_NULL_ERROR
-	"mysql:1062":     KindConstraintViolation, // ER_DUP_ENTRY
-	"mysql:3819":     KindConstraintViolation, // ER_CHECK_CONSTRAINT_VIOLATED
-	"mysql:1216":     KindForeignKeyViolation, // ER_NO_REFERENCED_ROW
-	"mysql:1217":     KindForeignKeyViolation, // ER_ROW_IS_REFERENCED
-	"mysql:1451":     KindForeignKeyViolation, // ER_ROW_IS_REFERENCED_2
-	"mysql:1452":     KindForeignKeyViolation, // ER_NO_REFERENCED_ROW_2
-	"mysql:1205":     KindRetryable,           // ER_LOCK_WAIT_TIMEOUT
-	"mysql:1213":     KindRetryable,           // ER_LOCK_DEADLOCK
 }
 
-// failureOfCode is what the number code ([driverCode]) of a PostgreSQL / MySQL failure says: a kind,
+// failureOfCode is what the number code ([driverCode]) of a PostgreSQL failure says: a kind,
 // [codeConnection], or "" for a number not in the table.
 // @implements TX-14
 func failureOfCode(code string) SqlFailureKind { return byCode[code] }

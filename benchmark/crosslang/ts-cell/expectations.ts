@@ -10,7 +10,7 @@
  * The statement count each op must issue. Relations prove 1 parent + 1 batched child per LEVEL
  * (N+1-free) regardless of parent fan-out; a write is one transaction: BEGIN + its ONE
  * statement (a batch too) + COMMIT, or BEGIN + 2 + COMMIT for the ops that write twice.
- * Identical to the go/rust/python/php cells' expectations.
+ * Identical to the go/rust cells' expectations.
  */
 // @implements BENCH-1
 export const EXPECTED_STATEMENTS: Readonly<Record<string, number>> = {

@@ -1,13 +1,13 @@
-/** The hand-written side: the same statements, results and checks, written over the rows (layer 1) and over `pg` or `mysql2` (layer 2). */
+/** The hand-written side: the same statements, results and checks, written over the rows (layer 1) and over `pg` (layer 2). */
 
-import { input, MYSQL, mysqlPool, OPS, pgTexts, Pool, read, texts, write, type Row } from './replay.js';
+import { input, OPS, pgTexts, Pool, read, texts, write, type Row } from './replay.js';
 
 // @implements BENCH-2
-const { email } = (MYSQL ? {} : input('findUnique')) as { email: string };
+const { email } = (input('findUnique')) as { email: string };
 // @implements BENCH-2
-const created = (MYSQL ? input('nestedCreate') : input('create')) as { email: string; name: string; title: string };
+const created = (input('create')) as { email: string; name: string; title: string };
 // @implements BENCH-2
-const { rows: newUsers } = (MYSQL ? { rows: [] } : input('createMany')) as { rows: { email: string; name: string }[] };
+const { rows: newUsers } = (input('createMany')) as { rows: { email: string; name: string }[] };
 
 /** `rows` by the key `keyOf` gives. */
 // @implements BENCH-2
@@ -111,7 +111,7 @@ class TenantComment {
 }
 
 // @implements BENCH-2
-const pg = MYSQL ? {} : Object.fromEntries(Object.keys(sql).map((op) => [op, pgTexts(op).map((text, i) => ({ name: `${op}_${i}`, text }))]));
+const pg = Object.fromEntries(Object.keys(sql).map((op) => [op, pgTexts(op).map((text, i) => ({ name: `${op}_${i}`, text }))]));
 // @implements BENCH-2
 const pool = new Pool();
 // @implements BENCH-2
@@ -158,22 +158,5 @@ export const layer2: Record<string, () => Promise<unknown>> = {
     return users;
   },
   create: () => inTransaction(pg.create[0], [created.email, created.name]),
-  nestedCreate: async () => {
-    const [user, post] = texts('nestedCreate');
-    const conn = await mysqlPool.getConnection();
-    try {
-      await conn.query('BEGIN');
-      const [{ insertId }] = (await conn.query(user, [created.email, created.name])) as unknown as [{ insertId: number }];
-      const id = BigInt(insertId);
-      await conn.query(post, [id, created.title]);
-      await conn.query('COMMIT');
-      return { key: ['id'], values: [[id]] };
-    } catch (e) {
-      await conn.query('ROLLBACK');
-      throw e;
-    } finally {
-      conn.release();
-    }
-  },
   createMany: () => inTransaction(pg.createMany[0], [newUsers.map((u) => u.email), newUsers.map((u) => u.name)]),
 };

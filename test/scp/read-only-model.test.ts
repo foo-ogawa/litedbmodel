@@ -5,15 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { generateBehaviors } from '../../src';
 
 const ROOT = resolve(__dirname, '../..');
-const DIALECTS = ['sqlite', 'postgres', 'mysql'] as const;
-const LANGUAGES = ['typescript', 'go', 'rust', 'python', 'php'] as const;
+const DIALECTS = ['sqlite', 'postgres'] as const;
+const LANGUAGES = ['typescript', 'go', 'rust'] as const;
 const WRITES = ['createOne', 'createRows', 'updateOne', 'updateRows', 'deleteOne'];
 
 // @verifies(ts) FR-035-04
 // @verifies(go) FR-035-04
 // @verifies(rust) FR-035-04
-// @verifies(python) FR-035-04
-// @verifies(php) FR-035-04
 describe.each(DIALECTS)('writes to a query-based model on %s', (dialect) => {
   it.each(LANGUAGES)(`are not generated for %s`, async (lang) => {
     const out = resolve(ROOT, 'conformance/.generated', `ReadOnly-${dialect}-${lang}`, 'refused');

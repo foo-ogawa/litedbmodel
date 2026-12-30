@@ -47,22 +47,18 @@ export {
 } from './compile-relation';
 export type { RelationCompileBase } from './compile-relation';
 
-// Single-JSON-param array/batch forms for MySQL 8 + SQLite (epic #43/#45) — the
+// Single-JSON-param array/batch forms for SQLite (epic #43/#45) — the
 // intentional deviation from v1's N-placeholder expansion (server-side JSON expansion).
 export { inListPredicate, encodeJsonArrayParam } from './json-array';
 export {
-  mysqlInsertJson,
   sqliteInsertJson,
-  mysqlUpdateManyJson,
   sqliteUpdateManyJson,
-  mysqlJsonTableColumn,
   rowsHaveDbToken,
 } from './json-batch';
 
 // Write descriptor → makeSQL statement.
 export {
   compileWriteNode,
-  keysOfWhole,
 } from './tx';
 
 export type {
@@ -70,7 +66,7 @@ export type {
   TxOp,
 } from './tx';
 
-// Pooled async executor factories (PG / MySQL) that turn the plan's concurrency into real parallel
+// Pooled async executor factories (PG) that turn the plan's concurrency into real parallel
 // read-relation DB I/O behind the async seam (#40).
-export { configurePgDeboxTypeParsers, mysqlDeboxPoolOptions, pgConnectionPool, mysqlConnectionPool, pgPoolFactory, mysqlPoolFactory } from './pool-executor';
-export type { PgTypesLike, PgOwnedPoolLike, PgPoolClientLike, MysqlOwnedPoolLike, MysqlPoolConnLike, PgOwnedPoolWithEnd, MysqlOwnedPoolWithEnd, PgFactoryModuleLike } from './pool-executor';
+export { configurePgDeboxTypeParsers, pgConnectionPool, pgPoolFactory } from './pool-executor';
+export type { PgTypesLike, PgOwnedPoolLike, PgPoolClientLike, PgOwnedPoolWithEnd, PgFactoryModuleLike } from './pool-executor';

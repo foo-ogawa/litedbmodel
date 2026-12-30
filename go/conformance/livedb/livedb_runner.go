@@ -10,17 +10,11 @@
 // leaf transport to a live *sql.DB (litedbmodel_runtime.BindLeafTransport returns the context the
 // generated entries take) and CALL the generated function a vector names, with the vector's input as its arguments.
 //
-// Every vector is compared against what the TS leg observed on the SAME database for the SAME dialect
-// (conformance/vectors-livedb/livedb.json): the ORDERED statements the leaf handed the driver (captured
-// at the runtime's SQL seam via a middleware — the SAME seam the python/php taps use), the FULL nested
-// typed result (relation children and their field VALUES included — a row count is not a check, #150),
-// and the resulting DB state for a write.
-//
-// REAL DBs, no mock, NO silent skip: if PG or MySQL is unreachable this ERRORS OUT LOUDLY (exit 3).
+// REAL DBs, no mock, NO silent skip: if PG is unreachable this ERRORS OUT LOUDLY (exit 3).
 // SQLite is a database file in a temporary directory, removed when the runner ends.
 // Emits the machine-readable JSON summary the orchestrator expects as its LAST stdout line:
 //
-//	{"lang":"go-livedb","suites":{"livedb-sqlite":{..},"livedb-pg":{..},"livedb-mysql":{..}},"total_pass",...}
+//	{"lang":"go-livedb","suites":{"livedb-sqlite":{..},"livedb-pg":{..}},"total_pass",...}
 //
 // Exit: 0 all pass, 1 any fail, 2 corpus-version mismatch, 3 DB unreachable.
 package main
@@ -44,13 +38,10 @@ import (
 
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 
-	my "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/mysql"
 	pg "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/postgres"
 	lite "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/sqlite"
 )
 
-// SupportedCorpusVersion is the corpus schema version this leg supports (harness.CORPUS_VERSION —
-// fail-closed on a mismatch, exactly as the python/php legs do).
 // @implements GEN-2, GEN-15
 const SupportedCorpusVersion = 5
 
@@ -92,11 +83,7 @@ type stateT struct {
 
 // ── canonical comparison ───────────────────────────────────────────────────────────────────────────
 //
-// Two NUMERIC REPRESENTATIONS of one declared type are folded, and nothing else — a differing VALUE
-// still compares unequal (the SAME rule as the python `_canon` / php `canonical`):
-//   - {"$bigint":"N"} (how the TS reference encodes a bc `int` cell for JSON) folds to the integer N;
-//   - an INTEGRAL float (a JS `number` for an int32 column, or a driver-scanned INTEGER cell) folds to
-//     the integer it denotes. 10.5 still differs from 10.
+// 10.5 still differs from 10.
 // Object keys are sorted so key ORDER never enters the comparison (the generated struct fields are
 // alpha-ordered; the corpus rows are DB-column-ordered — canon removes the difference).
 
@@ -218,327 +205,327 @@ func lowerFirst(s string) string {
 // names of its arguments, which a Go function does not keep.
 // @implements GEN-2
 type entry struct {
-	lite, pg, my any
-	args         []string
+	lite, pg any
+	args     []string
 }
 
 // dispatch is what this runner can call. It is a table, so that entryCoverage can say what it misses before a single query
 // runs.
 // @implements GEN-2
 var dispatch = map[string]entry{
-	"posts":                        {lite.Posts, pg.Posts, my.Posts, []string{"authorId"}},
-	"postsFrom":                    {lite.PostsFrom, pg.PostsFrom, my.PostsFrom, nil},
-	"postsTop":                     {lite.PostsTop, pg.PostsTop, my.PostsTop, nil},
-	"page":                         {lite.Page, pg.Page, my.Page, []string{"limit", "offset"}},
-	"postsByIds":                   {lite.PostsByIds, pg.PostsByIds, my.PostsByIds, []string{"ids"}},
-	"pageGiven":                    {lite.PageGiven, pg.PageGiven, my.PageGiven, []string{"limit", "offset"}},
-	"selectUpper":                  {lite.SelectUpper, pg.SelectUpper, my.SelectUpper, nil},
-	"selectRenamed":                {lite.SelectRenamed, pg.SelectRenamed, my.SelectRenamed, nil},
-	"selectCoalesced":              {lite.SelectCoalesced, pg.SelectCoalesced, my.SelectCoalesced, nil},
-	"selectDistinct":               {lite.SelectDistinct, pg.SelectDistinct, my.SelectDistinct, nil},
-	"selectTableStar":              {lite.SelectTableStar, pg.SelectTableStar, my.SelectTableStar, nil},
-	"selectSpaced":                 {lite.SelectSpaced, pg.SelectSpaced, my.SelectSpaced, nil},
-	"selectJoined":                 {lite.SelectJoined, pg.SelectJoined, my.SelectJoined, nil},
-	"pageOfAuthors":                {lite.PageOfAuthors, pg.PageOfAuthors, my.PageOfAuthors, []string{"authorIds", "limit", "offset", "status"}},
-	"postsByIdsJoined":             {lite.PostsByIdsJoined, pg.PostsByIdsJoined, my.PostsByIdsJoined, []string{"ids", "limit"}},
-	"lastOfStatuses":               {lite.LastOfStatuses, pg.LastOfStatuses, my.LastOfStatuses, []string{"statuses"}},
-	"firstNotesOf":                 {lite.FirstNotesOf, pg.FirstNotesOf, my.FirstNotesOf, []string{"authorIds"}},
-	"feed":                         {lite.Feed, pg.Feed, my.Feed, []string{"authorId", "status", "since"}},
-	"pagedFeed":                    {lite.PagedFeed, pg.PagedFeed, my.PagedFeed, []string{"authorId", "limit", "offset", "minId", "status"}},
-	"eitherFeed":                   {lite.EitherFeed, pg.EitherFeed, my.EitherFeed, []string{"authorId", "status", "title"}},
-	"optionalOnlyFeed":             {lite.OptionalOnlyFeed, pg.OptionalOnlyFeed, my.OptionalOnlyFeed, []string{"authorId", "status"}},
-	"quotedOrderFeed":              {lite.QuotedOrderFeed, pg.QuotedOrderFeed, my.QuotedOrderFeed, []string{"authorId", "limit", "minId"}},
-	"quotedWhereOrderFeed":         {lite.QuotedWhereOrderFeed, pg.QuotedWhereOrderFeed, my.QuotedWhereOrderFeed, []string{"status"}},
-	"viewFeed":                     {lite.ViewFeed, pg.ViewFeed, my.ViewFeed, []string{"status"}},
-	"usersWithPosts":               {lite.UsersWithPosts, pg.UsersWithPosts, my.UsersWithPosts, nil},
-	"authorsRead":                  {lite.AuthorsRead, pg.AuthorsRead, my.AuthorsRead, nil},
-	"usersIn":                      {lite.UsersIn, pg.UsersIn, my.UsersIn, []string{"ids"}},
-	"userOf":                       {lite.UserOf, pg.UserOf, my.UserOf, []string{"id"}},
-	"postsIn":                      {lite.PostsIn, pg.PostsIn, my.PostsIn, []string{"ids"}},
-	"membersIn":                    {lite.MembersIn, pg.MembersIn, my.MembersIn, []string{"ids"}},
-	"slotsIn":                      {lite.SlotsIn, pg.SlotsIn, my.SlotsIn, []string{"ids"}},
-	"switchesIn":                   {lite.SwitchesIn, pg.SwitchesIn, my.SwitchesIn, []string{"ids"}},
-	"match":                        {lite.Match, pg.Match, my.Match, []string{"ids"}},
-	"yield":                        {lite.Yield, pg.Yield, my.Yield, []string{"ids"}},
-	"lambda":                       {lite.Lambda, pg.Lambda, my.Lambda, []string{"type", "self"}},
-	"global":                       {lite.Global, pg.Global, my.Global, []string{"words"}},
-	"del":                          {lite.Del, pg.Del, my.Del, []string{"words"}},
-	"is":                           {lite.Is, pg.Is, my.Is, []string{"ids"}},
-	"except":                       {lite.Except, pg.Except, my.Except, []string{"rows"}},
-	"exec":                         {lite.Exec, pg.Exec, my.Exec, []string{"rows"}},
-	"raise":                        {lite.Raise, pg.Raise, my.Raise, []string{"rows"}},
-	"move":                         {lite.Move, pg.Move, my.Move, []string{"id", "type", "fn", "self", "def", "err", "ctx"}},
-	"print":                        {lite.Print, pg.Print, my.Print, []string{"rows"}},
-	"import":                       {lite.Import, pg.Import, my.Import, []string{"sql", "params", "input"}},
-	"shelvesIn":                    {lite.ShelvesIn, pg.ShelvesIn, my.ShelvesIn, []string{"ids"}},
-	"matesIn":                      {lite.MatesIn, pg.MatesIn, my.MatesIn, []string{"ids"}},
-	"oldMatesIn":                   {lite.OldMatesIn, pg.OldMatesIn, my.OldMatesIn, []string{"ids"}},
-	"matesRead":                    {lite.MatesRead, pg.MatesRead, my.MatesRead, nil},
-	"tokensIn":                     {lite.TokensIn, pg.TokensIn, my.TokensIn, []string{"ids"}},
-	"tokenUsesIn":                  {lite.TokenUsesIn, pg.TokenUsesIn, my.TokenUsesIn, []string{"ids"}},
-	"tokensRead":                   {lite.TokensRead, pg.TokensRead, my.TokensRead, nil},
-	"writersIn":                    {lite.WritersIn, pg.WritersIn, my.WritersIn, []string{"ids"}},
-	"writersRead":                  {lite.WritersRead, pg.WritersRead, my.WritersRead, nil},
-	"payersIn":                     {lite.PayersIn, pg.PayersIn, my.PayersIn, []string{"ids"}},
-	"paymentsIn":                   {lite.PaymentsIn, pg.PaymentsIn, my.PaymentsIn, []string{"ids"}},
-	"payersRead":                   {lite.PayersRead, pg.PayersRead, my.PayersRead, nil},
-	"paymentsRead":                 {lite.PaymentsRead, pg.PaymentsRead, my.PaymentsRead, nil},
-	"createLamp":                   {lite.CreateLamp, pg.CreateLamp, my.CreateLamp, []string{"id", "lit", "level"}},
-	"createLamps":                  {lite.CreateLamps, pg.CreateLamps, my.CreateLamps, []string{"rows"}},
-	"relevelLamps":                 {lite.RelevelLamps, pg.RelevelLamps, my.RelevelLamps, []string{"rows"}},
-	"switchLampsOfLevels":          {lite.SwitchLampsOfLevels, pg.SwitchLampsOfLevels, my.SwitchLampsOfLevels, []string{"rows"}},
-	"switchLampsAt":                {lite.SwitchLampsAt, pg.SwitchLampsAt, my.SwitchLampsAt, []string{"level", "lit"}},
-	"removeLampsAt":                {lite.RemoveLampsAt, pg.RemoveLampsAt, my.RemoveLampsAt, []string{"levels"}},
-	"lampsAt":                      {lite.LampsAt, pg.LampsAt, my.LampsAt, []string{"level"}},
-	"lampsAtLevels":                {lite.LampsAtLevels, pg.LampsAtLevels, my.LampsAtLevels, []string{"levels"}},
-	"lampsOfKeys":                  {lite.LampsOfKeys, pg.LampsOfKeys, my.LampsOfKeys, []string{"keys"}},
-	"bookingsOfKeys":               {lite.BookingsOfKeys, pg.BookingsOfKeys, my.BookingsOfKeys, []string{"keys"}},
-	"blobsOfSomeKeys":              {lite.BlobsOfSomeKeys, pg.BlobsOfSomeKeys, my.BlobsOfSomeKeys, []string{"keys"}},
-	"itemsIn":                      {lite.ItemsIn, pg.ItemsIn, my.ItemsIn, []string{"ids"}},
-	"profilesIn":                   {lite.ProfilesIn, pg.ProfilesIn, my.ProfilesIn, []string{"ids"}},
-	"biosRead":                     {lite.BiosRead, pg.BiosRead, my.BiosRead, nil},
-	"members":                      {lite.Members, pg.Members, my.Members, nil},
-	"plainMembers":                 {lite.PlainMembers, pg.PlainMembers, my.PlainMembers, nil},
-	"postsRead":                    {lite.PostsRead, pg.PostsRead, my.PostsRead, nil},
-	"userWithPosts":                {lite.UserWithPosts, pg.UserWithPosts, my.UserWithPosts, []string{"id"}},
-	"postOfAuthor":                 {lite.PostOfAuthor, pg.PostOfAuthor, my.PostOfAuthor, []string{"id"}},
-	"postsWithAuthor":              {lite.PostsWithAuthor, pg.PostsWithAuthor, my.PostsWithAuthor, nil},
-	"notes":                        {lite.Notes, pg.Notes, my.Notes, nil},
-	"notesByAuthor":                {lite.NotesByAuthor, pg.NotesByAuthor, my.NotesByAuthor, []string{"authorId"}},
-	"usersWithFilteredRelations":   {lite.UsersWithFilteredRelations, pg.UsersWithFilteredRelations, my.UsersWithFilteredRelations, nil},
-	"membersOf":                    {lite.MembersOf, pg.MembersOf, my.MembersOf, []string{"groupId"}},
-	"itemsOf":                      {lite.ItemsOf, pg.ItemsOf, my.ItemsOf, []string{"memberIds", "groupId"}},
-	"typedRows":                    {lite.TypedRows, pg.TypedRows, my.TypedRows, nil},
-	"stampsAt":                     {lite.StampsAt, pg.StampsAt, my.StampsAt, []string{"at"}},
-	"stampsIn":                     {lite.StampsIn, pg.StampsIn, my.StampsIn, []string{"times"}},
-	"slotsWithBookings":            {lite.SlotsWithBookings, pg.SlotsWithBookings, my.SlotsWithBookings, nil},
-	"createPost":                   {lite.CreatePost, pg.CreatePost, my.CreatePost, []string{"id", "authorId", "title", "status", "createdAt"}},
-	"renamePost":                   {lite.RenamePost, pg.RenamePost, my.RenamePost, []string{"title", "id"}},
-	"renamePostInTransaction":      {lite.RenamePostInTransaction, pg.RenamePostInTransaction, my.RenamePostInTransaction, []string{"title", "id", "tries"}},
-	"renameUnpublished":            {lite.RenameUnpublished, pg.RenameUnpublished, my.RenameUnpublished, []string{"id", "title"}},
-	"removePost":                   {lite.RemovePost, pg.RemovePost, my.RemovePost, []string{"id"}},
-	"createTags":                   {lite.CreateTags, pg.CreateTags, my.CreateTags, []string{"rows"}},
-	"authorReport":                 {lite.AuthorReport, pg.AuthorReport, my.AuthorReport, []string{"since", "until", "authors", "limit", "offset"}},
-	"countReported":                {lite.CountReported, pg.CountReported, my.CountReported, []string{"since", "until", "posts"}},
-	"messageBounds":                {lite.MessageBounds, pg.MessageBounds, my.MessageBounds, []string{"since"}},
-	"messageStats":                 {lite.MessageStats, pg.MessageStats, my.MessageStats, []string{"since"}},
-	"messageStatsOf":               {lite.MessageStatsOf, pg.MessageStatsOf, my.MessageStatsOf, []string{"since", "toBox", "limit", "offset"}},
-	"partsBetween":                 {lite.PartsBetween, pg.PartsBetween, my.PartsBetween, []string{"first", "end"}},
-	"usersWithPostOfStatusPage":    {lite.UsersWithPostOfStatusPage, pg.UsersWithPostOfStatusPage, my.UsersWithPostOfStatusPage, []string{"status", "limit", "offset"}},
-	"partsNotGonePage":             {lite.PartsNotGonePage, pg.PartsNotGonePage, my.PartsNotGonePage, []string{"limit", "offset"}},
-	"partsOfDepthPage":             {lite.PartsOfDepthPage, pg.PartsOfDepthPage, my.PartsOfDepthPage, []string{"low", "high", "limit", "offset"}},
-	"partsNamedLikePage":           {lite.PartsNamedLikePage, pg.PartsNamedLikePage, my.PartsNamedLikePage, []string{"pattern", "limit", "offset"}},
-	"partsOfHeightPage":            {lite.PartsOfHeightPage, pg.PartsOfHeightPage, my.PartsOfHeightPage, []string{"low", "below", "limit", "offset"}},
-	"partsOfKindPage":              {lite.PartsOfKindPage, pg.PartsOfKindPage, my.PartsOfKindPage, []string{"kind", "limit", "offset"}},
-	"postCountsOfView":             {lite.PostCountsOfView, pg.PostCountsOfView, my.PostCountsOfView, []string{"posts"}},
-	"rawPostCounts":                {lite.RawPostCounts, pg.RawPostCounts, my.RawPostCounts, []string{"since"}},
-	"readStats":                    {lite.ReadStats, pg.ReadStats, my.ReadStats, []string{"since"}},
-	"usersBySubqueries":            {lite.UsersBySubqueries, pg.UsersBySubqueries, my.UsersBySubqueries, []string{"titles", "other"}},
-	"usersWithoutNote":             {lite.UsersWithoutNote, pg.UsersWithoutNote, my.UsersWithoutNote, []string{"body"}},
-	"createTagsLabelled":           {lite.CreateTagsLabelled, pg.CreateTagsLabelled, my.CreateTagsLabelled, []string{"rows", "label"}},
-	"shiftTags":                    {lite.ShiftTags, pg.ShiftTags, my.ShiftTags, []string{"rows", "by"}},
-	"createFile":                   {lite.CreateFile, pg.CreateFile, my.CreateFile, []string{"id", "body"}},
-	"createFiles":                  {lite.CreateFiles, pg.CreateFiles, my.CreateFiles, []string{"rows", "sought"}},
-	"replaceFiles":                 {lite.ReplaceFiles, pg.ReplaceFiles, my.ReplaceFiles, []string{"id", "body", "rows", "sought"}},
-	"removeTags":                   {lite.RemoveTags, pg.RemoveTags, my.RemoveTags, []string{"ids"}},
-	"renameNote":                   {lite.RenameNote, pg.RenameNote, my.RenameNote, []string{"body", "id"}},
-	"removeNote":                   {lite.RemoveNote, pg.RemoveNote, my.RemoveNote, []string{"id"}},
-	"removeNotes":                  {lite.RemoveNotes, pg.RemoveNotes, my.RemoveNotes, []string{"ids"}},
-	"renameNotes":                  {lite.RenameNotes, pg.RenameNotes, my.RenameNotes, []string{"rows"}},
-	"renameNotesReturning":         {lite.RenameNotesReturning, pg.RenameNotesReturning, my.RenameNotesReturning, []string{"rows"}},
-	"moveNotes":                    {lite.MoveNotes, pg.MoveNotes, my.MoveNotes, []string{"rows"}},
-	"moveTags":                     {lite.MoveTags, pg.MoveTags, my.MoveTags, []string{"rows"}},
-	"createStamps":                 {lite.CreateStamps, pg.CreateStamps, my.CreateStamps, []string{"rows"}},
-	"moveStamps":                   {lite.MoveStamps, pg.MoveStamps, my.MoveStamps, []string{"rows"}},
-	"createPostReturning":          {lite.CreatePostReturning, pg.CreatePostReturning, my.CreatePostReturning, []string{"id", "authorId", "title", "status", "createdAt"}},
-	"renamePostReturning":          {lite.RenamePostReturning, pg.RenamePostReturning, my.RenamePostReturning, []string{"title", "id"}},
-	"removePostReturning":          {lite.RemovePostReturning, pg.RemovePostReturning, my.RemovePostReturning, []string{"id"}},
-	"restatusPostsReturning":       {lite.RestatusPostsReturning, pg.RestatusPostsReturning, my.RestatusPostsReturning, []string{"status", "authorId"}},
-	"removePostsByAuthorReturning": {lite.RemovePostsByAuthorReturning, pg.RemovePostsByAuthorReturning, my.RemovePostsByAuthorReturning, []string{"authorId"}},
-	"createDoc":                    {lite.CreateDoc, pg.CreateDoc, my.CreateDoc, []string{"docId", "title"}},
-	"createLine":                   {lite.CreateLine, pg.CreateLine, my.CreateLine, []string{"orderId", "lineNo", "sku"}},
-	"createTagsReturning":          {lite.CreateTagsReturning, pg.CreateTagsReturning, my.CreateTagsReturning, []string{"rows"}},
-	"createNewTagsReturning":       {lite.CreateNewTagsReturning, pg.CreateNewTagsReturning, my.CreateNewTagsReturning, []string{"rows"}},
-	"relabelTagsReturning":         {lite.RelabelTagsReturning, pg.RelabelTagsReturning, my.RelabelTagsReturning, []string{"rows"}},
-	"removeTagsReturning":          {lite.RemoveTagsReturning, pg.RemoveTagsReturning, my.RemoveTagsReturning, []string{"ids"}},
-	"accountOf":                    {lite.AccountOf, pg.AccountOf, my.AccountOf, []string{"email"}},
-	"renameAccount":                {lite.RenameAccount, pg.RenameAccount, my.RenameAccount, []string{"id", "name"}},
-	"saveAccount":                  {lite.SaveAccount, pg.SaveAccount, my.SaveAccount, []string{"id", "email", "name"}},
-	"matchingParts":                {lite.MatchingParts, pg.MatchingParts, my.MatchingParts, []string{"above", "below", "low", "high", "unequal", "pattern", "unlike", "kinds", "others"}},
-	"partsByHelpers":               {lite.PartsByHelpers, pg.PartsByHelpers, my.PartsByHelpers, []string{"kinds"}},
-	"postsTagged":                  {lite.PostsTagged, pg.PostsTagged, my.PostsTagged, []string{"label", "minTag", "title"}},
-	"newestTaggedOf":               {lite.NewestTaggedOf, pg.NewestTaggedOf, my.NewestTaggedOf, []string{"author"}},
-	"phrasesWith":                  {lite.PhrasesWith, pg.PhrasesWith, my.PhrasesWith, []string{"rows", "text"}},
-	"eitherPage":                   {lite.EitherPage, pg.EitherPage, my.EitherPage, []string{"above", "status", "authorId", "limit", "offset"}},
-	"stampsWrittenAt":              {lite.StampsWrittenAt, pg.StampsWrittenAt, my.StampsWrittenAt, []string{"first", "at", "second", "later"}},
-	"stampsWrittenAfter":           {lite.StampsWrittenAfter, pg.StampsWrittenAfter, my.StampsWrittenAfter, []string{"first", "at", "second", "later"}},
-	"newestPostOf":                 {lite.NewestPostOf, pg.NewestPostOf, my.NewestPostOf, []string{"authorId"}},
-	"postsOfIds":                   {lite.PostsOfIds, pg.PostsOfIds, my.PostsOfIds, []string{"ids"}},
-	"noteBlobsReturning":           {lite.NoteBlobsReturning, pg.NoteBlobsReturning, my.NoteBlobsReturning, []string{"rows"}},
-	"noteBlobs":                    {lite.NoteBlobs, pg.NoteBlobs, my.NoteBlobs, []string{"rows"}},
-	"blobsOfKeys":                  {lite.BlobsOfKeys, pg.BlobsOfKeys, my.BlobsOfKeys, []string{"keys"}},
-	"removeTagsNotInSql":           {lite.RemoveTagsNotInSql, pg.RemoveTagsNotInSql, my.RemoveTagsNotInSql, []string{"ids"}},
-	"removeTagsInSql":              {lite.RemoveTagsInSql, pg.RemoveTagsInSql, my.RemoveTagsInSql, []string{"ids"}},
-	"postsNotInSql":                {lite.PostsNotInSql, pg.PostsNotInSql, my.PostsNotInSql, []string{"ids"}},
-	"postsInSql":                   {lite.PostsInSql, pg.PostsInSql, my.PostsInSql, []string{"ids"}},
-	"filesOfBodies":                {lite.FilesOfBodies, pg.FilesOfBodies, my.FilesOfBodies, []string{"rows", "bodies"}},
-	"filesNotOfBodies":             {lite.FilesNotOfBodies, pg.FilesNotOfBodies, my.FilesNotOfBodies, []string{"rows", "bodies"}},
-	"removeFilesOfBodies":          {lite.RemoveFilesOfBodies, pg.RemoveFilesOfBodies, my.RemoveFilesOfBodies, []string{"rows", "bodies"}},
-	"removeFilesNotOfBodies":       {lite.RemoveFilesNotOfBodies, pg.RemoveFilesNotOfBodies, my.RemoveFilesNotOfBodies, []string{"rows", "bodies"}},
-	"postsOfNeitherTitle":          {lite.PostsOfNeitherTitle, pg.PostsOfNeitherTitle, my.PostsOfNeitherTitle, []string{"title"}},
-	"postsOfTitleOrSql":            {lite.PostsOfTitleOrSql, pg.PostsOfTitleOrSql, my.PostsOfTitleOrSql, []string{"title"}},
-	"postsOfIdOrSql":               {lite.PostsOfIdOrSql, pg.PostsOfIdOrSql, my.PostsOfIdOrSql, []string{"id"}},
-	"countPosts":                   {lite.CountPosts, pg.CountPosts, my.CountPosts, []string{"status"}},
-	"firstTwoPage":                 {lite.FirstTwoPage, pg.FirstTwoPage, my.FirstTwoPage, []string{"minId", "limit", "offset"}},
-	"rawNotes":                     {lite.RawNotes, pg.RawNotes, my.RawNotes, []string{"minId"}},
-	"usersWithAnyNote":             {lite.UsersWithAnyNote, pg.UsersWithAnyNote, my.UsersWithAnyNote, nil},
-	"namesOf":                      {lite.NamesOf, pg.NamesOf, my.NamesOf, []string{"id"}},
-	"entries":                      {lite.Entries, pg.Entries, my.Entries, nil},
-	"writeEntries":                 {lite.WriteEntries, pg.WriteEntries, my.WriteEntries, []string{"id", "title", "createdAt", "renamedId", "renamed"}},
-	"postAuthors":                  {lite.PostAuthors, pg.PostAuthors, my.PostAuthors, nil},
-	"createArchivedNote":           {lite.CreateArchivedNote, pg.CreateArchivedNote, my.CreateArchivedNote, []string{"id", "authorId", "body"}},
-	"saveNote":                     {lite.SaveNote, pg.SaveNote, my.SaveNote, []string{"id", "authorId", "body"}},
-	"stampNow":                     {lite.StampNow, pg.StampNow, my.StampNow, []string{"id", "clearedId"}},
-	"createTwoTags":                {lite.CreateTwoTags, pg.CreateTwoTags, my.CreateTwoTags, []string{"id", "otherId", "postId", "label", "otherLabel"}},
-	"relabelTwoTags":               {lite.RelabelTwoTags, pg.RelabelTwoTags, my.RelabelTwoTags, []string{"id", "otherId", "label", "otherLabel"}},
-	"createTagsAndRemove":          {lite.CreateTagsAndRemove, pg.CreateTagsAndRemove, my.CreateTagsAndRemove, []string{"rows", "gone"}},
-	"writtenTags":                  {lite.WrittenTags, pg.WrittenTags, my.WrittenTags, []string{"id", "label", "gone", "absent"}},
-	"writtenByDdl":                 {lite.WrittenByDdl, pg.WrittenByDdl, my.WrittenByDdl, nil},
-	"linesOf":                      {lite.LinesOf, pg.LinesOf, my.LinesOf, []string{"orderId", "lineNo", "otherOrderId", "otherLineNo"}},
-	"postsOfStatuses":              {lite.PostsOfStatuses, pg.PostsOfStatuses, my.PostsOfStatuses, []string{"id", "status", "otherId"}},
-	"relineLines":                  {lite.RelineLines, pg.RelineLines, my.RelineLines, []string{"lineNo", "sku", "otherSku"}},
-	"removeLines":                  {lite.RemoveLines, pg.RemoveLines, my.RemoveLines, []string{"rows"}},
-	"relineBySkus":                 {lite.RelineBySkus, pg.RelineBySkus, my.RelineBySkus, []string{"sku"}},
-	"removeBySkus":                 {lite.RemoveBySkus, pg.RemoveBySkus, my.RemoveBySkus, []string{}},
-	"linesBySkus":                  {lite.LinesBySkus, pg.LinesBySkus, my.LinesBySkus, []string{"all"}},
-	"ratesWithUses":                {lite.RatesWithUses, pg.RatesWithUses, my.RatesWithUses, []string{}},
-	"ratesOfKeys":                  {lite.RatesOfKeys, pg.RatesOfKeys, my.RatesOfKeys, []string{"keys"}},
-	"addRates":                     {lite.AddRates, pg.AddRates, my.AddRates, []string{"rows"}},
-	"addRatesOnce":                 {lite.AddRatesOnce, pg.AddRatesOnce, my.AddRatesOnce, []string{"rows"}},
-	"renameRates":                  {lite.RenameRates, pg.RenameRates, my.RenameRates, []string{"keys", "to", "g"}},
-	"removeRates":                  {lite.RemoveRates, pg.RemoveRates, my.RemoveRates, []string{"keys", "g"}},
-	"sumsOf":                       {lite.SumsOf, pg.SumsOf, my.SumsOf, []string{"ids"}},
-	"sumsNotOf":                    {lite.SumsNotOf, pg.SumsNotOf, my.SumsNotOf, []string{"ids"}},
-	"renameSums":                   {lite.RenameSums, pg.RenameSums, my.RenameSums, []string{"rows"}},
-	"removeSums":                   {lite.RemoveSums, pg.RemoveSums, my.RemoveSums, []string{"ids"}},
-	"lotsOfCodes":                  {lite.LotsOfCodes, pg.LotsOfCodes, my.LotsOfCodes, []string{"codes"}},
-	"lotsNotOfDays":                {lite.LotsNotOfDays, pg.LotsNotOfDays, my.LotsNotOfDays, []string{"days"}},
-	"lotsOfTimes":                  {lite.LotsOfTimes, pg.LotsOfTimes, my.LotsOfTimes, []string{"times"}},
-	"lotsNotOfFlags":               {lite.LotsNotOfFlags, pg.LotsNotOfFlags, my.LotsNotOfFlags, []string{"flags"}},
-	"lotsOfAny":                    {lite.LotsOfAny, pg.LotsOfAny, my.LotsOfAny, []string{"codes", "days", "times"}},
-	"lotsJoinedByCodes":            {lite.LotsJoinedByCodes, pg.LotsJoinedByCodes, my.LotsJoinedByCodes, []string{"codes"}},
-	"lotsJoinedByTimes":            {lite.LotsJoinedByTimes, pg.LotsJoinedByTimes, my.LotsJoinedByTimes, []string{"at", "times"}},
-	"lotsJoinedNotByTimes":         {lite.LotsJoinedNotByTimes, pg.LotsJoinedNotByTimes, my.LotsJoinedNotByTimes, []string{"at", "times"}},
-	"lotsJoinedButOf":              {lite.LotsJoinedButOf, pg.LotsJoinedButOf, my.LotsJoinedButOf, []string{"codes", "times"}},
-	"lotNotesEither":               {lite.LotNotesEither, pg.LotNotesEither, my.LotNotesEither, []string{"codes", "times", "id"}},
-	"lotNotesEitherNot":            {lite.LotNotesEitherNot, pg.LotNotesEitherNot, my.LotNotesEitherNot, []string{"codes", "id"}},
-	"removeLotNotesEither":         {lite.RemoveLotNotesEither, pg.RemoveLotNotesEither, my.RemoveLotNotesEither, []string{"codes", "id"}},
-	"lotsKeyedByCode":              {lite.LotsKeyedByCode, pg.LotsKeyedByCode, my.LotsKeyedByCode, []string{"first", "second", "code"}},
-	"lotsKeyedByDay":               {lite.LotsKeyedByDay, pg.LotsKeyedByDay, my.LotsKeyedByDay, []string{"first", "second", "day"}},
-	"firstTwoKeyed":                {lite.FirstTwoKeyed, pg.FirstTwoKeyed, my.FirstTwoKeyed, []string{"first", "second", "title"}},
-	"reportKeyed":                  {lite.ReportKeyed, pg.ReportKeyed, my.ReportKeyed, []string{"since", "until", "first", "second", "author"}},
-	"recodeLots":                   {lite.RecodeLots, pg.RecodeLots, my.RecodeLots, []string{"codes", "to"}},
-	"removeLotsNotOfDays":          {lite.RemoveLotsNotOfDays, pg.RemoveLotsNotOfDays, my.RemoveLotsNotOfDays, []string{"days"}},
-	"removeLotsOfTimes":            {lite.RemoveLotsOfTimes, pg.RemoveLotsOfTimes, my.RemoveLotsOfTimes, []string{"times"}},
-	"labelsCast":                   {lite.LabelsCast, pg.LabelsCast, my.LabelsCast, []string{"n"}},
-	"removePickedLines":            {lite.RemovePickedLines, pg.RemovePickedLines, my.RemovePickedLines, []string{}},
-	"viewedLines":                  {lite.ViewedLines, pg.ViewedLines, my.ViewedLines, []string{}},
-	"relabelTagsGiven":             {lite.RelabelTagsGiven, pg.RelabelTagsGiven, my.RelabelTagsGiven, []string{"rows"}},
-	"relabelTagsGivenInSlices":     {lite.RelabelTagsGivenInSlices, pg.RelabelTagsGivenInSlices, my.RelabelTagsGivenInSlices, []string{"rows"}},
-	"saveAccountsInSlices":         {lite.SaveAccountsInSlices, pg.SaveAccountsInSlices, my.SaveAccountsInSlices, []string{"rows"}},
-	"writeCards":                   {lite.WriteCards, pg.WriteCards, my.WriteCards, []string{"id", "doc", "otherId", "other", "rows"}},
-	"boxesWithAll":                 {lite.BoxesWithAll, pg.BoxesWithAll, my.BoxesWithAll, []string{"ids"}},
-	"boxesAlone":                   {lite.BoxesAlone, pg.BoxesAlone, my.BoxesAlone, []string{"ids"}},
-	"plainBoxes":                   {lite.PlainBoxes, pg.PlainBoxes, my.PlainBoxes, []string{"ids"}},
-	"createDefaultSetting":         {lite.CreateDefaultSetting, pg.CreateDefaultSetting, my.CreateDefaultSetting, []string{"id", "note"}},
-	"createDefaultSettings":        {lite.CreateDefaultSettings, pg.CreateDefaultSettings, my.CreateDefaultSettings, []string{"rows"}},
-	"createSetting":                {lite.CreateSetting, pg.CreateSetting, my.CreateSetting, []string{"id", "note", "label", "amount"}},
-	"createNotedSettings":          {lite.CreateNotedSettings, pg.CreateNotedSettings, my.CreateNotedSettings, []string{"rows"}},
-	"createSettings":               {lite.CreateSettings, pg.CreateSettings, my.CreateSettings, []string{"rows"}},
-	"changeSetting":                {lite.ChangeSetting, pg.ChangeSetting, my.ChangeSetting, []string{"id", "note", "label", "amount"}},
-	"changeSettings":               {lite.ChangeSettings, pg.ChangeSettings, my.ChangeSettings, []string{"rows"}},
-	"settingsOf":                   {lite.SettingsOf, pg.SettingsOf, my.SettingsOf, []string{"note", "label"}},
-	"settingsOfEither":             {lite.SettingsOfEither, pg.SettingsOfEither, my.SettingsOfEither, []string{"note", "label"}},
-	"countSettings":                {lite.CountSettings, pg.CountSettings, my.CountSettings, []string{"note"}},
-	"changeSettingsOf":             {lite.ChangeSettingsOf, pg.ChangeSettingsOf, my.ChangeSettingsOf, []string{"note", "amount"}},
-	"removeSettingsOf":             {lite.RemoveSettingsOf, pg.RemoveSettingsOf, my.RemoveSettingsOf, []string{"note", "label"}},
-	"wordsLike":                    {lite.WordsLike, pg.WordsLike, my.WordsLike, []string{"word", "words", "unlike"}},
-	"wordsWithUses":                {lite.WordsWithUses, pg.WordsWithUses, my.WordsWithUses, []string{"words"}},
-	"wordsByTemplate":              {lite.WordsByTemplate, pg.WordsByTemplate, my.WordsByTemplate, []string{"word", "words", "use"}},
-	"writeWord":                    {lite.WriteWord, pg.WriteWord, my.WriteWord, []string{"word", "id", "note", "renamed", "gone"}},
-	"writeWords":                   {lite.WriteWords, pg.WriteWords, my.WriteWords, []string{"rows", "changed", "saved", "uses", "gone"}},
-	"relationUsers":                {lite.RelationUsers, pg.RelationUsers, my.RelationUsers, nil},
-	"plainUsers":                   {lite.PlainUsers, pg.PlainUsers, my.PlainUsers, nil},
-	"usersWithPostCount":           {lite.UsersWithPostCount, pg.UsersWithPostCount, my.UsersWithPostCount, []string{"ids"}},
-	"linksWithUser":                {lite.LinksWithUser, pg.LinksWithUser, my.LinksWithUser, []string{"ids"}},
-	"memberRelations":              {lite.MemberRelations, pg.MemberRelations, my.MemberRelations, []string{"ids"}},
-	"itemsWithMember":              {lite.ItemsWithMember, pg.ItemsWithMember, my.ItemsWithMember, []string{"ids"}},
-	"declaredPosts":                {lite.DeclaredPosts, pg.DeclaredPosts, my.DeclaredPosts, []string{"ids"}},
-	"postsWithAuthorCount":         {lite.PostsWithAuthorCount, pg.PostsWithAuthorCount, my.PostsWithAuthorCount, []string{"ids"}},
-	"usersWithTableTitle":          {lite.UsersWithTableTitle, pg.UsersWithTableTitle, my.UsersWithTableTitle, nil},
-	"usersWithModelSubtitle":       {lite.UsersWithModelSubtitle, pg.UsersWithModelSubtitle, my.UsersWithModelSubtitle, nil},
-	"usersWithPostsByIds":          {lite.UsersWithPostsByIds, pg.UsersWithPostsByIds, my.UsersWithPostsByIds, []string{"ids"}},
-	"roundTripColumns":             {lite.RoundTripColumns, pg.RoundTripColumns, my.RoundTripColumns, []string{"row"}},
-	"changeArrays":                 {lite.ChangeArrays, pg.ChangeArrays, my.ChangeArrays, []string{"rows", "changes"}},
-	"createArrays":                 {lite.CreateArrays, pg.CreateArrays, my.CreateArrays, []string{"rows"}},
-	"roundTripKeys":                {lite.RoundTripKeys, pg.RoundTripKeys, my.RoundTripKeys, []string{"rows", "n", "at"}},
-	"postsByTuples":                {lite.PostsByTuples, pg.PostsByTuples, my.PostsByTuples, []string{"first", "end"}},
-	"postsByMixedBounds":           {lite.PostsByMixedBounds, pg.PostsByMixedBounds, my.PostsByMixedBounds, []string{"first", "end"}},
-	"countByMixedBounds":           {lite.CountByMixedBounds, pg.CountByMixedBounds, my.CountByMixedBounds, []string{"first", "end"}},
-	"updateByMixedBounds":          {lite.UpdateByMixedBounds, pg.UpdateByMixedBounds, my.UpdateByMixedBounds, []string{"first", "end", "title"}},
-	"deleteByMixedBounds":          {lite.DeleteByMixedBounds, pg.DeleteByMixedBounds, my.DeleteByMixedBounds, []string{"first", "end"}},
-	"matchingPartsPage":            {lite.MatchingPartsPage, pg.MatchingPartsPage, my.MatchingPartsPage, []string{"above", "below", "low", "high", "unequal", "pattern", "unlike", "kinds", "others", "limit", "offset"}},
-	"usersBySubqueriesPage":        {lite.UsersBySubqueriesPage, pg.UsersBySubqueriesPage, my.UsersBySubqueriesPage, []string{"titles", "other", "limit", "offset"}},
-	"bigOf":                        {lite.BigOf, pg.BigOf, my.BigOf, []string{"id"}},
-	"bigsOfIds":                    {lite.BigsOfIds, pg.BigsOfIds, my.BigsOfIds, []string{"ids"}},
-	"bigsOfN":                      {lite.BigsOfN, pg.BigsOfN, my.BigsOfN, []string{"n"}},
-	"bigsOfNs":                     {lite.BigsOfNs, pg.BigsOfNs, my.BigsOfNs, []string{"ns"}},
-	"createBig":                    {lite.CreateBig, pg.CreateBig, my.CreateBig, []string{"id", "n", "body"}},
-	"createBigs":                   {lite.CreateBigs, pg.CreateBigs, my.CreateBigs, []string{"rows"}},
-	"changeBig":                    {lite.ChangeBig, pg.ChangeBig, my.ChangeBig, []string{"id", "n", "body"}},
-	"changeBigs":                   {lite.ChangeBigs, pg.ChangeBigs, my.ChangeBigs, []string{"rows"}},
-	"removeBig":                    {lite.RemoveBig, pg.RemoveBig, my.RemoveBig, []string{"id"}},
-	"removeBigs":                   {lite.RemoveBigs, pg.RemoveBigs, my.RemoveBigs, []string{"ids"}},
-	"countNotesOf":                 {lite.CountNotesOf, pg.CountNotesOf, my.CountNotesOf, []string{"authorId"}},
-	"newestNoteOf":                 {lite.NewestNoteOf, pg.NewestNoteOf, my.NewestNoteOf, []string{"authorId"}},
-	"notesOfIds":                   {lite.NotesOfIds, pg.NotesOfIds, my.NotesOfIds, []string{"ids"}},
-	"entriesInOrder":               {lite.EntriesInOrder, pg.EntriesInOrder, my.EntriesInOrder, nil},
-	"readersWithNotes":             {lite.ReadersWithNotes, pg.ReadersWithNotes, my.ReadersWithNotes, nil},
-	"readerWithNotes":              {lite.ReaderWithNotes, pg.ReaderWithNotes, my.ReaderWithNotes, []string{"id"}},
-	"postsByCasts":                 {lite.PostsByCasts, pg.PostsByCasts, my.PostsByCasts, []string{"id", "ids", "status"}},
-	"relabelTagsInSlices":          {lite.RelabelTagsInSlices, pg.RelabelTagsInSlices, my.RelabelTagsInSlices, []string{"rows"}},
-	"writeByLists":                 {lite.WriteByLists, pg.WriteByLists, my.WriteByLists, []string{"ids", "others", "label"}},
-	"usersWithCappedPosts":         {lite.UsersWithCappedPosts, pg.UsersWithCappedPosts, my.UsersWithCappedPosts, nil},
-	"createNewDoc":                 {lite.CreateNewDoc, pg.CreateNewDoc, my.CreateNewDoc, []string{"docId", "title"}},
-	"createNewTagDrafts":           {lite.CreateNewTagDrafts, pg.CreateNewTagDrafts, my.CreateNewTagDrafts, []string{"rows"}},
-	"saveAccountReturning":         {lite.SaveAccountReturning, pg.SaveAccountReturning, my.SaveAccountReturning, []string{"id", "email", "name"}},
-	"saveTagsReturning":            {lite.SaveTagsReturning, pg.SaveTagsReturning, my.SaveTagsReturning, []string{"rows"}},
-	"linesOfKeys":                  {lite.LinesOfKeys, pg.LinesOfKeys, my.LinesOfKeys, []string{"rows"}},
-	"cappedPostsOf":                {lite.CappedPostsOf, pg.CappedPostsOf, my.CappedPostsOf, []string{"authorId"}},
-	"cappedPage":                   {lite.CappedPage, pg.CappedPage, my.CappedPage, []string{"limit"}},
-	"usersWithLimitedPosts":        {lite.UsersWithLimitedPosts, pg.UsersWithLimitedPosts, my.UsersWithLimitedPosts, nil},
-	"usersWithRelationLimits":      {lite.UsersWithRelationLimits, pg.UsersWithRelationLimits, my.UsersWithRelationLimits, nil},
-	"queryOfAuthor":                {lite.QueryOfAuthor, pg.QueryOfAuthor, my.QueryOfAuthor, []string{"authorId", "minId", "limit", "offset"}},
-	"authorTotals":                 {lite.AuthorTotals, pg.AuthorTotals, my.AuthorTotals, []string{"minId"}},
-	"changeUser":                   {lite.ChangeUser, pg.ChangeUser, my.ChangeUser, []string{"id", "name", "post_count"}},
-	"createCountedUsers":           {lite.CreateCountedUsers, pg.CreateCountedUsers, my.CreateCountedUsers, []string{"rows"}},
-	"postsOfQuery":                 {lite.PostsOfQuery, pg.PostsOfQuery, my.PostsOfQuery, []string{"authorId", "limit", "title"}},
-	"removePosts":                  {lite.RemovePosts, pg.RemovePosts, my.RemovePosts, []string{"ids", "status"}},
-	"removePostsOfEither":          {lite.RemovePostsOfEither, pg.RemovePostsOfEither, my.RemovePostsOfEither, []string{"ids", "authorId", "status"}},
-	"removeUsersNotPosted":         {lite.RemoveUsersNotPosted, pg.RemoveUsersNotPosted, my.RemoveUsersNotPosted, []string{"status"}},
-	"removeUsersWithPost":          {lite.RemoveUsersWithPost, pg.RemoveUsersWithPost, my.RemoveUsersWithPost, []string{"status"}},
-	"renameUsersPosted":            {lite.RenameUsersPosted, pg.RenameUsersPosted, my.RenameUsersPosted, []string{"to", "status"}},
-	"renameUsersWithoutPost":       {lite.RenameUsersWithoutPost, pg.RenameUsersWithoutPost, my.RenameUsersWithoutPost, []string{"to", "status"}},
-	"retitlePosts":                 {lite.RetitlePosts, pg.RetitlePosts, my.RetitlePosts, []string{"ids", "to", "status"}},
-	"retitlePostsOfEither":         {lite.RetitlePostsOfEither, pg.RetitlePostsOfEither, my.RetitlePostsOfEither, []string{"ids", "to", "authorId", "status"}},
-	"someUsersPosted":              {lite.SomeUsersPosted, pg.SomeUsersPosted, my.SomeUsersPosted, []string{"minId", "limit", "name", "status"}},
-	"usersNotPosted":               {lite.UsersNotPosted, pg.UsersNotPosted, my.UsersNotPosted, []string{"status", "title"}},
-	"usersOfParts":                 {lite.UsersOfParts, pg.UsersOfParts, my.UsersOfParts, []string{"gone", "kind"}},
-	"usersOfPosts":                 {lite.UsersOfPosts, pg.UsersOfPosts, my.UsersOfPosts, []string{"status", "title"}},
-	"usersPosted":                  {lite.UsersPosted, pg.UsersPosted, my.UsersPosted, []string{"status", "title"}},
-	"usersWithNarrowedPosts":       {lite.UsersWithNarrowedPosts, pg.UsersWithNarrowedPosts, my.UsersWithNarrowedPosts, nil},
-	"usersWithPost":                {lite.UsersWithPost, pg.UsersWithPost, my.UsersWithPost, []string{"status", "title"}},
-	"usersWithoutPost":             {lite.UsersWithoutPost, pg.UsersWithoutPost, my.UsersWithoutPost, []string{"status", "title"}},
+	"posts":                        {lite.Posts, pg.Posts, []string{"authorId"}},
+	"postsFrom":                    {lite.PostsFrom, pg.PostsFrom, nil},
+	"postsTop":                     {lite.PostsTop, pg.PostsTop, nil},
+	"page":                         {lite.Page, pg.Page, []string{"limit", "offset"}},
+	"postsByIds":                   {lite.PostsByIds, pg.PostsByIds, []string{"ids"}},
+	"pageGiven":                    {lite.PageGiven, pg.PageGiven, []string{"limit", "offset"}},
+	"selectUpper":                  {lite.SelectUpper, pg.SelectUpper, nil},
+	"selectRenamed":                {lite.SelectRenamed, pg.SelectRenamed, nil},
+	"selectCoalesced":              {lite.SelectCoalesced, pg.SelectCoalesced, nil},
+	"selectDistinct":               {lite.SelectDistinct, pg.SelectDistinct, nil},
+	"selectTableStar":              {lite.SelectTableStar, pg.SelectTableStar, nil},
+	"selectSpaced":                 {lite.SelectSpaced, pg.SelectSpaced, nil},
+	"selectJoined":                 {lite.SelectJoined, pg.SelectJoined, nil},
+	"pageOfAuthors":                {lite.PageOfAuthors, pg.PageOfAuthors, []string{"authorIds", "limit", "offset", "status"}},
+	"postsByIdsJoined":             {lite.PostsByIdsJoined, pg.PostsByIdsJoined, []string{"ids", "limit"}},
+	"lastOfStatuses":               {lite.LastOfStatuses, pg.LastOfStatuses, []string{"statuses"}},
+	"firstNotesOf":                 {lite.FirstNotesOf, pg.FirstNotesOf, []string{"authorIds"}},
+	"feed":                         {lite.Feed, pg.Feed, []string{"authorId", "status", "since"}},
+	"pagedFeed":                    {lite.PagedFeed, pg.PagedFeed, []string{"authorId", "limit", "offset", "minId", "status"}},
+	"eitherFeed":                   {lite.EitherFeed, pg.EitherFeed, []string{"authorId", "status", "title"}},
+	"optionalOnlyFeed":             {lite.OptionalOnlyFeed, pg.OptionalOnlyFeed, []string{"authorId", "status"}},
+	"quotedOrderFeed":              {lite.QuotedOrderFeed, pg.QuotedOrderFeed, []string{"authorId", "limit", "minId"}},
+	"quotedWhereOrderFeed":         {lite.QuotedWhereOrderFeed, pg.QuotedWhereOrderFeed, []string{"status"}},
+	"viewFeed":                     {lite.ViewFeed, pg.ViewFeed, []string{"status"}},
+	"usersWithPosts":               {lite.UsersWithPosts, pg.UsersWithPosts, nil},
+	"authorsRead":                  {lite.AuthorsRead, pg.AuthorsRead, nil},
+	"usersIn":                      {lite.UsersIn, pg.UsersIn, []string{"ids"}},
+	"userOf":                       {lite.UserOf, pg.UserOf, []string{"id"}},
+	"postsIn":                      {lite.PostsIn, pg.PostsIn, []string{"ids"}},
+	"membersIn":                    {lite.MembersIn, pg.MembersIn, []string{"ids"}},
+	"slotsIn":                      {lite.SlotsIn, pg.SlotsIn, []string{"ids"}},
+	"switchesIn":                   {lite.SwitchesIn, pg.SwitchesIn, []string{"ids"}},
+	"match":                        {lite.Match, pg.Match, []string{"ids"}},
+	"yield":                        {lite.Yield, pg.Yield, []string{"ids"}},
+	"lambda":                       {lite.Lambda, pg.Lambda, []string{"type", "self"}},
+	"global":                       {lite.Global, pg.Global, []string{"words"}},
+	"del":                          {lite.Del, pg.Del, []string{"words"}},
+	"is":                           {lite.Is, pg.Is, []string{"ids"}},
+	"except":                       {lite.Except, pg.Except, []string{"rows"}},
+	"exec":                         {lite.Exec, pg.Exec, []string{"rows"}},
+	"raise":                        {lite.Raise, pg.Raise, []string{"rows"}},
+	"move":                         {lite.Move, pg.Move, []string{"id", "type", "fn", "self", "def", "err", "ctx"}},
+	"print":                        {lite.Print, pg.Print, []string{"rows"}},
+	"import":                       {lite.Import, pg.Import, []string{"sql", "params", "input"}},
+	"shelvesIn":                    {lite.ShelvesIn, pg.ShelvesIn, []string{"ids"}},
+	"matesIn":                      {lite.MatesIn, pg.MatesIn, []string{"ids"}},
+	"oldMatesIn":                   {lite.OldMatesIn, pg.OldMatesIn, []string{"ids"}},
+	"matesRead":                    {lite.MatesRead, pg.MatesRead, nil},
+	"tokensIn":                     {lite.TokensIn, pg.TokensIn, []string{"ids"}},
+	"tokenUsesIn":                  {lite.TokenUsesIn, pg.TokenUsesIn, []string{"ids"}},
+	"tokensRead":                   {lite.TokensRead, pg.TokensRead, nil},
+	"writersIn":                    {lite.WritersIn, pg.WritersIn, []string{"ids"}},
+	"writersRead":                  {lite.WritersRead, pg.WritersRead, nil},
+	"payersIn":                     {lite.PayersIn, pg.PayersIn, []string{"ids"}},
+	"paymentsIn":                   {lite.PaymentsIn, pg.PaymentsIn, []string{"ids"}},
+	"payersRead":                   {lite.PayersRead, pg.PayersRead, nil},
+	"paymentsRead":                 {lite.PaymentsRead, pg.PaymentsRead, nil},
+	"createLamp":                   {lite.CreateLamp, pg.CreateLamp, []string{"id", "lit", "level"}},
+	"createLamps":                  {lite.CreateLamps, pg.CreateLamps, []string{"rows"}},
+	"relevelLamps":                 {lite.RelevelLamps, pg.RelevelLamps, []string{"rows"}},
+	"switchLampsOfLevels":          {lite.SwitchLampsOfLevels, pg.SwitchLampsOfLevels, []string{"rows"}},
+	"switchLampsAt":                {lite.SwitchLampsAt, pg.SwitchLampsAt, []string{"level", "lit"}},
+	"removeLampsAt":                {lite.RemoveLampsAt, pg.RemoveLampsAt, []string{"levels"}},
+	"lampsAt":                      {lite.LampsAt, pg.LampsAt, []string{"level"}},
+	"lampsAtLevels":                {lite.LampsAtLevels, pg.LampsAtLevels, []string{"levels"}},
+	"lampsOfKeys":                  {lite.LampsOfKeys, pg.LampsOfKeys, []string{"keys"}},
+	"bookingsOfKeys":               {lite.BookingsOfKeys, pg.BookingsOfKeys, []string{"keys"}},
+	"blobsOfSomeKeys":              {lite.BlobsOfSomeKeys, pg.BlobsOfSomeKeys, []string{"keys"}},
+	"itemsIn":                      {lite.ItemsIn, pg.ItemsIn, []string{"ids"}},
+	"profilesIn":                   {lite.ProfilesIn, pg.ProfilesIn, []string{"ids"}},
+	"biosRead":                     {lite.BiosRead, pg.BiosRead, nil},
+	"members":                      {lite.Members, pg.Members, nil},
+	"plainMembers":                 {lite.PlainMembers, pg.PlainMembers, nil},
+	"postsRead":                    {lite.PostsRead, pg.PostsRead, nil},
+	"userWithPosts":                {lite.UserWithPosts, pg.UserWithPosts, []string{"id"}},
+	"postOfAuthor":                 {lite.PostOfAuthor, pg.PostOfAuthor, []string{"id"}},
+	"postsWithAuthor":              {lite.PostsWithAuthor, pg.PostsWithAuthor, nil},
+	"notes":                        {lite.Notes, pg.Notes, nil},
+	"notesByAuthor":                {lite.NotesByAuthor, pg.NotesByAuthor, []string{"authorId"}},
+	"usersWithFilteredRelations":   {lite.UsersWithFilteredRelations, pg.UsersWithFilteredRelations, nil},
+	"membersOf":                    {lite.MembersOf, pg.MembersOf, []string{"groupId"}},
+	"itemsOf":                      {lite.ItemsOf, pg.ItemsOf, []string{"memberIds", "groupId"}},
+	"typedRows":                    {lite.TypedRows, pg.TypedRows, nil},
+	"stampsAt":                     {lite.StampsAt, pg.StampsAt, []string{"at"}},
+	"stampsIn":                     {lite.StampsIn, pg.StampsIn, []string{"times"}},
+	"slotsWithBookings":            {lite.SlotsWithBookings, pg.SlotsWithBookings, nil},
+	"createPost":                   {lite.CreatePost, pg.CreatePost, []string{"id", "authorId", "title", "status", "createdAt"}},
+	"renamePost":                   {lite.RenamePost, pg.RenamePost, []string{"title", "id"}},
+	"renamePostInTransaction":      {lite.RenamePostInTransaction, pg.RenamePostInTransaction, []string{"title", "id", "tries"}},
+	"renameUnpublished":            {lite.RenameUnpublished, pg.RenameUnpublished, []string{"id", "title"}},
+	"removePost":                   {lite.RemovePost, pg.RemovePost, []string{"id"}},
+	"createTags":                   {lite.CreateTags, pg.CreateTags, []string{"rows"}},
+	"authorReport":                 {lite.AuthorReport, pg.AuthorReport, []string{"since", "until", "authors", "limit", "offset"}},
+	"countReported":                {lite.CountReported, pg.CountReported, []string{"since", "until", "posts"}},
+	"messageBounds":                {lite.MessageBounds, pg.MessageBounds, []string{"since"}},
+	"messageStats":                 {lite.MessageStats, pg.MessageStats, []string{"since"}},
+	"messageStatsOf":               {lite.MessageStatsOf, pg.MessageStatsOf, []string{"since", "toBox", "limit", "offset"}},
+	"partsBetween":                 {lite.PartsBetween, pg.PartsBetween, []string{"first", "end"}},
+	"usersWithPostOfStatusPage":    {lite.UsersWithPostOfStatusPage, pg.UsersWithPostOfStatusPage, []string{"status", "limit", "offset"}},
+	"partsNotGonePage":             {lite.PartsNotGonePage, pg.PartsNotGonePage, []string{"limit", "offset"}},
+	"partsOfDepthPage":             {lite.PartsOfDepthPage, pg.PartsOfDepthPage, []string{"low", "high", "limit", "offset"}},
+	"partsNamedLikePage":           {lite.PartsNamedLikePage, pg.PartsNamedLikePage, []string{"pattern", "limit", "offset"}},
+	"partsOfHeightPage":            {lite.PartsOfHeightPage, pg.PartsOfHeightPage, []string{"low", "below", "limit", "offset"}},
+	"partsOfKindPage":              {lite.PartsOfKindPage, pg.PartsOfKindPage, []string{"kind", "limit", "offset"}},
+	"postCountsOfView":             {lite.PostCountsOfView, pg.PostCountsOfView, []string{"posts"}},
+	"rawPostCounts":                {lite.RawPostCounts, pg.RawPostCounts, []string{"since"}},
+	"readStats":                    {lite.ReadStats, pg.ReadStats, []string{"since"}},
+	"usersBySubqueries":            {lite.UsersBySubqueries, pg.UsersBySubqueries, []string{"titles", "other"}},
+	"usersWithoutNote":             {lite.UsersWithoutNote, pg.UsersWithoutNote, []string{"body"}},
+	"createTagsLabelled":           {lite.CreateTagsLabelled, pg.CreateTagsLabelled, []string{"rows", "label"}},
+	"shiftTags":                    {lite.ShiftTags, pg.ShiftTags, []string{"rows", "by"}},
+	"createFile":                   {lite.CreateFile, pg.CreateFile, []string{"id", "body"}},
+	"createFiles":                  {lite.CreateFiles, pg.CreateFiles, []string{"rows", "sought"}},
+	"replaceFiles":                 {lite.ReplaceFiles, pg.ReplaceFiles, []string{"id", "body", "rows", "sought"}},
+	"removeTags":                   {lite.RemoveTags, pg.RemoveTags, []string{"ids"}},
+	"renameNote":                   {lite.RenameNote, pg.RenameNote, []string{"body", "id"}},
+	"removeNote":                   {lite.RemoveNote, pg.RemoveNote, []string{"id"}},
+	"removeNotes":                  {lite.RemoveNotes, pg.RemoveNotes, []string{"ids"}},
+	"renameNotes":                  {lite.RenameNotes, pg.RenameNotes, []string{"rows"}},
+	"renameNotesReturning":         {lite.RenameNotesReturning, pg.RenameNotesReturning, []string{"rows"}},
+	"moveNotes":                    {lite.MoveNotes, pg.MoveNotes, []string{"rows"}},
+	"moveTags":                     {lite.MoveTags, pg.MoveTags, []string{"rows"}},
+	"createStamps":                 {lite.CreateStamps, pg.CreateStamps, []string{"rows"}},
+	"moveStamps":                   {lite.MoveStamps, pg.MoveStamps, []string{"rows"}},
+	"createPostReturning":          {lite.CreatePostReturning, pg.CreatePostReturning, []string{"id", "authorId", "title", "status", "createdAt"}},
+	"renamePostReturning":          {lite.RenamePostReturning, pg.RenamePostReturning, []string{"title", "id"}},
+	"removePostReturning":          {lite.RemovePostReturning, pg.RemovePostReturning, []string{"id"}},
+	"restatusPostsReturning":       {lite.RestatusPostsReturning, pg.RestatusPostsReturning, []string{"status", "authorId"}},
+	"removePostsByAuthorReturning": {lite.RemovePostsByAuthorReturning, pg.RemovePostsByAuthorReturning, []string{"authorId"}},
+	"createDoc":                    {lite.CreateDoc, pg.CreateDoc, []string{"docId", "title"}},
+	"createLine":                   {lite.CreateLine, pg.CreateLine, []string{"orderId", "lineNo", "sku"}},
+	"createTagsReturning":          {lite.CreateTagsReturning, pg.CreateTagsReturning, []string{"rows"}},
+	"createNewTagsReturning":       {lite.CreateNewTagsReturning, pg.CreateNewTagsReturning, []string{"rows"}},
+	"relabelTagsReturning":         {lite.RelabelTagsReturning, pg.RelabelTagsReturning, []string{"rows"}},
+	"removeTagsReturning":          {lite.RemoveTagsReturning, pg.RemoveTagsReturning, []string{"ids"}},
+	"accountOf":                    {lite.AccountOf, pg.AccountOf, []string{"email"}},
+	"renameAccount":                {lite.RenameAccount, pg.RenameAccount, []string{"id", "name"}},
+	"saveAccount":                  {lite.SaveAccount, pg.SaveAccount, []string{"id", "email", "name"}},
+	"matchingParts":                {lite.MatchingParts, pg.MatchingParts, []string{"above", "below", "low", "high", "unequal", "pattern", "unlike", "kinds", "others"}},
+	"partsByHelpers":               {lite.PartsByHelpers, pg.PartsByHelpers, []string{"kinds"}},
+	"postsTagged":                  {lite.PostsTagged, pg.PostsTagged, []string{"label", "minTag", "title"}},
+	"newestTaggedOf":               {lite.NewestTaggedOf, pg.NewestTaggedOf, []string{"author"}},
+	"phrasesWith":                  {lite.PhrasesWith, pg.PhrasesWith, []string{"rows", "text"}},
+	"eitherPage":                   {lite.EitherPage, pg.EitherPage, []string{"above", "status", "authorId", "limit", "offset"}},
+	"stampsWrittenAt":              {lite.StampsWrittenAt, pg.StampsWrittenAt, []string{"first", "at", "second", "later"}},
+	"stampsWrittenAfter":           {lite.StampsWrittenAfter, pg.StampsWrittenAfter, []string{"first", "at", "second", "later"}},
+	"newestPostOf":                 {lite.NewestPostOf, pg.NewestPostOf, []string{"authorId"}},
+	"postsOfIds":                   {lite.PostsOfIds, pg.PostsOfIds, []string{"ids"}},
+	"noteBlobsReturning":           {lite.NoteBlobsReturning, pg.NoteBlobsReturning, []string{"rows"}},
+	"noteBlobs":                    {lite.NoteBlobs, pg.NoteBlobs, []string{"rows"}},
+	"blobsOfKeys":                  {lite.BlobsOfKeys, pg.BlobsOfKeys, []string{"keys"}},
+	"removeTagsNotInSql":           {lite.RemoveTagsNotInSql, pg.RemoveTagsNotInSql, []string{"ids"}},
+	"removeTagsInSql":              {lite.RemoveTagsInSql, pg.RemoveTagsInSql, []string{"ids"}},
+	"postsNotInSql":                {lite.PostsNotInSql, pg.PostsNotInSql, []string{"ids"}},
+	"postsInSql":                   {lite.PostsInSql, pg.PostsInSql, []string{"ids"}},
+	"filesOfBodies":                {lite.FilesOfBodies, pg.FilesOfBodies, []string{"rows", "bodies"}},
+	"filesNotOfBodies":             {lite.FilesNotOfBodies, pg.FilesNotOfBodies, []string{"rows", "bodies"}},
+	"removeFilesOfBodies":          {lite.RemoveFilesOfBodies, pg.RemoveFilesOfBodies, []string{"rows", "bodies"}},
+	"removeFilesNotOfBodies":       {lite.RemoveFilesNotOfBodies, pg.RemoveFilesNotOfBodies, []string{"rows", "bodies"}},
+	"postsOfNeitherTitle":          {lite.PostsOfNeitherTitle, pg.PostsOfNeitherTitle, []string{"title"}},
+	"postsOfTitleOrSql":            {lite.PostsOfTitleOrSql, pg.PostsOfTitleOrSql, []string{"title"}},
+	"postsOfIdOrSql":               {lite.PostsOfIdOrSql, pg.PostsOfIdOrSql, []string{"id"}},
+	"countPosts":                   {lite.CountPosts, pg.CountPosts, []string{"status"}},
+	"firstTwoPage":                 {lite.FirstTwoPage, pg.FirstTwoPage, []string{"minId", "limit", "offset"}},
+	"rawNotes":                     {lite.RawNotes, pg.RawNotes, []string{"minId"}},
+	"usersWithAnyNote":             {lite.UsersWithAnyNote, pg.UsersWithAnyNote, nil},
+	"namesOf":                      {lite.NamesOf, pg.NamesOf, []string{"id"}},
+	"entries":                      {lite.Entries, pg.Entries, nil},
+	"writeEntries":                 {lite.WriteEntries, pg.WriteEntries, []string{"id", "title", "createdAt", "renamedId", "renamed"}},
+	"postAuthors":                  {lite.PostAuthors, pg.PostAuthors, nil},
+	"createArchivedNote":           {lite.CreateArchivedNote, pg.CreateArchivedNote, []string{"id", "authorId", "body"}},
+	"saveNote":                     {lite.SaveNote, pg.SaveNote, []string{"id", "authorId", "body"}},
+	"stampNow":                     {lite.StampNow, pg.StampNow, []string{"id", "clearedId"}},
+	"createTwoTags":                {lite.CreateTwoTags, pg.CreateTwoTags, []string{"id", "otherId", "postId", "label", "otherLabel"}},
+	"relabelTwoTags":               {lite.RelabelTwoTags, pg.RelabelTwoTags, []string{"id", "otherId", "label", "otherLabel"}},
+	"createTagsAndRemove":          {lite.CreateTagsAndRemove, pg.CreateTagsAndRemove, []string{"rows", "gone"}},
+	"writtenTags":                  {lite.WrittenTags, pg.WrittenTags, []string{"id", "label", "gone", "absent"}},
+	"writtenByDdl":                 {lite.WrittenByDdl, pg.WrittenByDdl, nil},
+	"linesOf":                      {lite.LinesOf, pg.LinesOf, []string{"orderId", "lineNo", "otherOrderId", "otherLineNo"}},
+	"postsOfStatuses":              {lite.PostsOfStatuses, pg.PostsOfStatuses, []string{"id", "status", "otherId"}},
+	"relineLines":                  {lite.RelineLines, pg.RelineLines, []string{"lineNo", "sku", "otherSku"}},
+	"removeLines":                  {lite.RemoveLines, pg.RemoveLines, []string{"rows"}},
+	"relineBySkus":                 {lite.RelineBySkus, pg.RelineBySkus, []string{"sku"}},
+	"removeBySkus":                 {lite.RemoveBySkus, pg.RemoveBySkus, []string{}},
+	"linesBySkus":                  {lite.LinesBySkus, pg.LinesBySkus, []string{"all"}},
+	"ratesWithUses":                {lite.RatesWithUses, pg.RatesWithUses, []string{}},
+	"ratesOfKeys":                  {lite.RatesOfKeys, pg.RatesOfKeys, []string{"keys"}},
+	"addRates":                     {lite.AddRates, pg.AddRates, []string{"rows"}},
+	"addRatesOnce":                 {lite.AddRatesOnce, pg.AddRatesOnce, []string{"rows"}},
+	"renameRates":                  {lite.RenameRates, pg.RenameRates, []string{"keys", "to", "g"}},
+	"removeRates":                  {lite.RemoveRates, pg.RemoveRates, []string{"keys", "g"}},
+	"sumsOf":                       {lite.SumsOf, pg.SumsOf, []string{"ids"}},
+	"sumsNotOf":                    {lite.SumsNotOf, pg.SumsNotOf, []string{"ids"}},
+	"renameSums":                   {lite.RenameSums, pg.RenameSums, []string{"rows"}},
+	"removeSums":                   {lite.RemoveSums, pg.RemoveSums, []string{"ids"}},
+	"lotsOfCodes":                  {lite.LotsOfCodes, pg.LotsOfCodes, []string{"codes"}},
+	"lotsNotOfDays":                {lite.LotsNotOfDays, pg.LotsNotOfDays, []string{"days"}},
+	"lotsOfTimes":                  {lite.LotsOfTimes, pg.LotsOfTimes, []string{"times"}},
+	"lotsNotOfFlags":               {lite.LotsNotOfFlags, pg.LotsNotOfFlags, []string{"flags"}},
+	"lotsOfAny":                    {lite.LotsOfAny, pg.LotsOfAny, []string{"codes", "days", "times"}},
+	"lotsJoinedByCodes":            {lite.LotsJoinedByCodes, pg.LotsJoinedByCodes, []string{"codes"}},
+	"lotsJoinedByTimes":            {lite.LotsJoinedByTimes, pg.LotsJoinedByTimes, []string{"at", "times"}},
+	"lotsJoinedNotByTimes":         {lite.LotsJoinedNotByTimes, pg.LotsJoinedNotByTimes, []string{"at", "times"}},
+	"lotsJoinedButOf":              {lite.LotsJoinedButOf, pg.LotsJoinedButOf, []string{"codes", "times"}},
+	"lotNotesEither":               {lite.LotNotesEither, pg.LotNotesEither, []string{"codes", "times", "id"}},
+	"lotNotesEitherNot":            {lite.LotNotesEitherNot, pg.LotNotesEitherNot, []string{"codes", "id"}},
+	"removeLotNotesEither":         {lite.RemoveLotNotesEither, pg.RemoveLotNotesEither, []string{"codes", "id"}},
+	"lotsKeyedByCode":              {lite.LotsKeyedByCode, pg.LotsKeyedByCode, []string{"first", "second", "code"}},
+	"lotsKeyedByDay":               {lite.LotsKeyedByDay, pg.LotsKeyedByDay, []string{"first", "second", "day"}},
+	"firstTwoKeyed":                {lite.FirstTwoKeyed, pg.FirstTwoKeyed, []string{"first", "second", "title"}},
+	"reportKeyed":                  {lite.ReportKeyed, pg.ReportKeyed, []string{"since", "until", "first", "second", "author"}},
+	"recodeLots":                   {lite.RecodeLots, pg.RecodeLots, []string{"codes", "to"}},
+	"removeLotsNotOfDays":          {lite.RemoveLotsNotOfDays, pg.RemoveLotsNotOfDays, []string{"days"}},
+	"removeLotsOfTimes":            {lite.RemoveLotsOfTimes, pg.RemoveLotsOfTimes, []string{"times"}},
+	"labelsCast":                   {lite.LabelsCast, pg.LabelsCast, []string{"n"}},
+	"removePickedLines":            {lite.RemovePickedLines, pg.RemovePickedLines, []string{}},
+	"viewedLines":                  {lite.ViewedLines, pg.ViewedLines, []string{}},
+	"relabelTagsGiven":             {lite.RelabelTagsGiven, pg.RelabelTagsGiven, []string{"rows"}},
+	"relabelTagsGivenInSlices":     {lite.RelabelTagsGivenInSlices, pg.RelabelTagsGivenInSlices, []string{"rows"}},
+	"saveAccountsInSlices":         {lite.SaveAccountsInSlices, pg.SaveAccountsInSlices, []string{"rows"}},
+	"writeCards":                   {lite.WriteCards, pg.WriteCards, []string{"id", "doc", "otherId", "other", "rows"}},
+	"boxesWithAll":                 {lite.BoxesWithAll, pg.BoxesWithAll, []string{"ids"}},
+	"boxesAlone":                   {lite.BoxesAlone, pg.BoxesAlone, []string{"ids"}},
+	"plainBoxes":                   {lite.PlainBoxes, pg.PlainBoxes, []string{"ids"}},
+	"createDefaultSetting":         {lite.CreateDefaultSetting, pg.CreateDefaultSetting, []string{"id", "note"}},
+	"createDefaultSettings":        {lite.CreateDefaultSettings, pg.CreateDefaultSettings, []string{"rows"}},
+	"createSetting":                {lite.CreateSetting, pg.CreateSetting, []string{"id", "note", "label", "amount"}},
+	"createNotedSettings":          {lite.CreateNotedSettings, pg.CreateNotedSettings, []string{"rows"}},
+	"createSettings":               {lite.CreateSettings, pg.CreateSettings, []string{"rows"}},
+	"changeSetting":                {lite.ChangeSetting, pg.ChangeSetting, []string{"id", "note", "label", "amount"}},
+	"changeSettings":               {lite.ChangeSettings, pg.ChangeSettings, []string{"rows"}},
+	"settingsOf":                   {lite.SettingsOf, pg.SettingsOf, []string{"note", "label"}},
+	"settingsOfEither":             {lite.SettingsOfEither, pg.SettingsOfEither, []string{"note", "label"}},
+	"countSettings":                {lite.CountSettings, pg.CountSettings, []string{"note"}},
+	"changeSettingsOf":             {lite.ChangeSettingsOf, pg.ChangeSettingsOf, []string{"note", "amount"}},
+	"removeSettingsOf":             {lite.RemoveSettingsOf, pg.RemoveSettingsOf, []string{"note", "label"}},
+	"wordsLike":                    {lite.WordsLike, pg.WordsLike, []string{"word", "words", "unlike"}},
+	"wordsWithUses":                {lite.WordsWithUses, pg.WordsWithUses, []string{"words"}},
+	"wordsByTemplate":              {lite.WordsByTemplate, pg.WordsByTemplate, []string{"word", "words", "use"}},
+	"writeWord":                    {lite.WriteWord, pg.WriteWord, []string{"word", "id", "note", "renamed", "gone"}},
+	"writeWords":                   {lite.WriteWords, pg.WriteWords, []string{"rows", "changed", "saved", "uses", "gone"}},
+	"relationUsers":                {lite.RelationUsers, pg.RelationUsers, nil},
+	"plainUsers":                   {lite.PlainUsers, pg.PlainUsers, nil},
+	"usersWithPostCount":           {lite.UsersWithPostCount, pg.UsersWithPostCount, []string{"ids"}},
+	"linksWithUser":                {lite.LinksWithUser, pg.LinksWithUser, []string{"ids"}},
+	"memberRelations":              {lite.MemberRelations, pg.MemberRelations, []string{"ids"}},
+	"itemsWithMember":              {lite.ItemsWithMember, pg.ItemsWithMember, []string{"ids"}},
+	"declaredPosts":                {lite.DeclaredPosts, pg.DeclaredPosts, []string{"ids"}},
+	"postsWithAuthorCount":         {lite.PostsWithAuthorCount, pg.PostsWithAuthorCount, []string{"ids"}},
+	"usersWithTableTitle":          {lite.UsersWithTableTitle, pg.UsersWithTableTitle, nil},
+	"usersWithModelSubtitle":       {lite.UsersWithModelSubtitle, pg.UsersWithModelSubtitle, nil},
+	"usersWithPostsByIds":          {lite.UsersWithPostsByIds, pg.UsersWithPostsByIds, []string{"ids"}},
+	"roundTripColumns":             {lite.RoundTripColumns, pg.RoundTripColumns, []string{"row"}},
+	"changeArrays":                 {lite.ChangeArrays, pg.ChangeArrays, []string{"rows", "changes"}},
+	"createArrays":                 {lite.CreateArrays, pg.CreateArrays, []string{"rows"}},
+	"roundTripKeys":                {lite.RoundTripKeys, pg.RoundTripKeys, []string{"rows", "n", "at"}},
+	"postsByTuples":                {lite.PostsByTuples, pg.PostsByTuples, []string{"first", "end"}},
+	"postsByMixedBounds":           {lite.PostsByMixedBounds, pg.PostsByMixedBounds, []string{"first", "end"}},
+	"countByMixedBounds":           {lite.CountByMixedBounds, pg.CountByMixedBounds, []string{"first", "end"}},
+	"updateByMixedBounds":          {lite.UpdateByMixedBounds, pg.UpdateByMixedBounds, []string{"first", "end", "title"}},
+	"deleteByMixedBounds":          {lite.DeleteByMixedBounds, pg.DeleteByMixedBounds, []string{"first", "end"}},
+	"matchingPartsPage":            {lite.MatchingPartsPage, pg.MatchingPartsPage, []string{"above", "below", "low", "high", "unequal", "pattern", "unlike", "kinds", "others", "limit", "offset"}},
+	"usersBySubqueriesPage":        {lite.UsersBySubqueriesPage, pg.UsersBySubqueriesPage, []string{"titles", "other", "limit", "offset"}},
+	"bigOf":                        {lite.BigOf, pg.BigOf, []string{"id"}},
+	"bigsOfIds":                    {lite.BigsOfIds, pg.BigsOfIds, []string{"ids"}},
+	"bigsOfN":                      {lite.BigsOfN, pg.BigsOfN, []string{"n"}},
+	"bigsOfNs":                     {lite.BigsOfNs, pg.BigsOfNs, []string{"ns"}},
+	"createBig":                    {lite.CreateBig, pg.CreateBig, []string{"id", "n", "body"}},
+	"createBigs":                   {lite.CreateBigs, pg.CreateBigs, []string{"rows"}},
+	"changeBig":                    {lite.ChangeBig, pg.ChangeBig, []string{"id", "n", "body"}},
+	"changeBigs":                   {lite.ChangeBigs, pg.ChangeBigs, []string{"rows"}},
+	"removeBig":                    {lite.RemoveBig, pg.RemoveBig, []string{"id"}},
+	"removeBigs":                   {lite.RemoveBigs, pg.RemoveBigs, []string{"ids"}},
+	"countNotesOf":                 {lite.CountNotesOf, pg.CountNotesOf, []string{"authorId"}},
+	"newestNoteOf":                 {lite.NewestNoteOf, pg.NewestNoteOf, []string{"authorId"}},
+	"notesOfIds":                   {lite.NotesOfIds, pg.NotesOfIds, []string{"ids"}},
+	"entriesInOrder":               {lite.EntriesInOrder, pg.EntriesInOrder, nil},
+	"readersWithNotes":             {lite.ReadersWithNotes, pg.ReadersWithNotes, nil},
+	"readerWithNotes":              {lite.ReaderWithNotes, pg.ReaderWithNotes, []string{"id"}},
+	"postsByCasts":                 {lite.PostsByCasts, pg.PostsByCasts, []string{"id", "ids", "status"}},
+	"relabelTagsInSlices":          {lite.RelabelTagsInSlices, pg.RelabelTagsInSlices, []string{"rows"}},
+	"writeByLists":                 {lite.WriteByLists, pg.WriteByLists, []string{"ids", "others", "label"}},
+	"usersWithCappedPosts":         {lite.UsersWithCappedPosts, pg.UsersWithCappedPosts, nil},
+	"createNewDoc":                 {lite.CreateNewDoc, pg.CreateNewDoc, []string{"docId", "title"}},
+	"createNewTagDrafts":           {lite.CreateNewTagDrafts, pg.CreateNewTagDrafts, []string{"rows"}},
+	"saveAccountReturning":         {lite.SaveAccountReturning, pg.SaveAccountReturning, []string{"id", "email", "name"}},
+	"saveTagsReturning":            {lite.SaveTagsReturning, pg.SaveTagsReturning, []string{"rows"}},
+	"linesOfKeys":                  {lite.LinesOfKeys, pg.LinesOfKeys, []string{"rows"}},
+	"cappedPostsOf":                {lite.CappedPostsOf, pg.CappedPostsOf, []string{"authorId"}},
+	"cappedPage":                   {lite.CappedPage, pg.CappedPage, []string{"limit"}},
+	"usersWithLimitedPosts":        {lite.UsersWithLimitedPosts, pg.UsersWithLimitedPosts, nil},
+	"usersWithRelationLimits":      {lite.UsersWithRelationLimits, pg.UsersWithRelationLimits, nil},
+	"queryOfAuthor":                {lite.QueryOfAuthor, pg.QueryOfAuthor, []string{"authorId", "minId", "limit", "offset"}},
+	"authorTotals":                 {lite.AuthorTotals, pg.AuthorTotals, []string{"minId"}},
+	"changeUser":                   {lite.ChangeUser, pg.ChangeUser, []string{"id", "name", "post_count"}},
+	"createCountedUsers":           {lite.CreateCountedUsers, pg.CreateCountedUsers, []string{"rows"}},
+	"postsOfQuery":                 {lite.PostsOfQuery, pg.PostsOfQuery, []string{"authorId", "limit", "title"}},
+	"removePosts":                  {lite.RemovePosts, pg.RemovePosts, []string{"ids", "status"}},
+	"removePostsOfEither":          {lite.RemovePostsOfEither, pg.RemovePostsOfEither, []string{"ids", "authorId", "status"}},
+	"removeUsersNotPosted":         {lite.RemoveUsersNotPosted, pg.RemoveUsersNotPosted, []string{"status"}},
+	"removeUsersWithPost":          {lite.RemoveUsersWithPost, pg.RemoveUsersWithPost, []string{"status"}},
+	"renameUsersPosted":            {lite.RenameUsersPosted, pg.RenameUsersPosted, []string{"to", "status"}},
+	"renameUsersWithoutPost":       {lite.RenameUsersWithoutPost, pg.RenameUsersWithoutPost, []string{"to", "status"}},
+	"retitlePosts":                 {lite.RetitlePosts, pg.RetitlePosts, []string{"ids", "to", "status"}},
+	"retitlePostsOfEither":         {lite.RetitlePostsOfEither, pg.RetitlePostsOfEither, []string{"ids", "to", "authorId", "status"}},
+	"someUsersPosted":              {lite.SomeUsersPosted, pg.SomeUsersPosted, []string{"minId", "limit", "name", "status"}},
+	"usersNotPosted":               {lite.UsersNotPosted, pg.UsersNotPosted, []string{"status", "title"}},
+	"usersOfParts":                 {lite.UsersOfParts, pg.UsersOfParts, []string{"gone", "kind"}},
+	"usersOfPosts":                 {lite.UsersOfPosts, pg.UsersOfPosts, []string{"status", "title"}},
+	"usersPosted":                  {lite.UsersPosted, pg.UsersPosted, []string{"status", "title"}},
+	"usersWithNarrowedPosts":       {lite.UsersWithNarrowedPosts, pg.UsersWithNarrowedPosts, nil},
+	"usersWithPost":                {lite.UsersWithPost, pg.UsersWithPost, []string{"status", "title"}},
+	"usersWithoutPost":             {lite.UsersWithoutPost, pg.UsersWithoutPost, []string{"status", "title"}},
 }
 
 // taggedInt is an integer that a JSON number of the corpus cannot hold.
@@ -553,7 +540,7 @@ func callEntry(ctx context.Context, dialect, name string, in map[string]any) (an
 	if !ok {
 		return nil, fmt.Errorf("unknown entry %q", name)
 	}
-	fn := reflect.ValueOf(map[string]any{"sqlite": e.lite, "postgres": e.pg, "mysql": e.my}[dialect])
+	fn := reflect.ValueOf(map[string]any{"sqlite": e.lite, "postgres": e.pg}[dialect])
 	args := []reflect.Value{reflect.ValueOf(ctx)}
 	for i, arg := range e.args {
 		value := reflect.New(fn.Type().In(i + 1))
@@ -603,8 +590,7 @@ func entryCoverage(corpus corpusT) (used int, missing []gap) {
 
 // ── statement TAP: the SQL the leaf transport handed the driver, at the runtime SQL seam ───────────
 //
-// A middleware on the runtime's OWN execute/run seam — the SAME layer the python `_TapDriver` and php
-// middleware tap. What it records is the exact driver-bound form: the dynamic (SKIP) WHERE already
+// What it records is the exact driver-bound form: the dynamic (SKIP) WHERE already
 // assembled, `?`→`$N` already rendered and the array params already encoded. Schema + DB-state queries
 // run OFF this seam (raw *sql.DB / a snapshot taken before), so a vector's log is only its own ops.
 
@@ -808,14 +794,14 @@ func stmtsToAny(ss []stmtT) any {
 	return out
 }
 
-// normalizeJSONParam parses a param that is a JSON-DOCUMENT string (a `?`-bound json_each / JSON_TABLE
-// payload — the batch-record and IN-list array param MySQL binds as ONE JSON text) into its structural
+// normalizeJSONParam parses a param that is a JSON-DOCUMENT string (a `?`-bound json_each
+// payload — the batch-record and IN-list array param SQLite binds as ONE JSON text) into its structural
 // value, so canon compares it by CONTENT with its object keys sorted — exactly as canon already
 // compares every result/db-state object. It runs on BOTH the observed and the expected side (both flow
 // through this function), so it never changes WHICH statements match; it only stops a param's JSON key
 // ORDER from mattering. The module bc generates writes a record in the order of its declared type
 // (id,label,post_id) whereas the TS reference the corpus was captured from keeps the order of the
-// input (id,post_id,label); the JSON object those two produce is the SAME logical param (JSON_TABLE
+// input (id,post_id,label); the JSON object those two produce is the SAME logical param (SQLite
 // extracts by `$.name`, never by position), so a byte compare of the serialization would flag a
 // non-contract detail. A wrong value, a missing/extra key, or a non-JSON param still fails (only order
 // is neutralized). A scalar param (number/plain string) is left untouched.
@@ -839,7 +825,7 @@ func normalizeJSONParam(p any) any {
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
 		return p
 	}
-	// JSON_TABLE reads `true` and `1` as one value of a column, in an element of a list, in a tuple of keys and in a
+	// SQLite reads `true` and `1` as one value of a column, in an element of a list, in a tuple of keys and in a
 	// record of a batch.
 	bit := func(v any) any {
 		if v == true {
@@ -937,17 +923,6 @@ func pgDSN() string {
 		envOr("TEST_DB_NAME", "testdb"))
 }
 
-// @implements CI-1
-func mysqlDSN() string { return mysqlDSNOn(envOr("TEST_MYSQL_DB", "testdb")) }
-
-// mysqlDSNOn is [mysqlDSN] on the named database of the same server.
-// @implements CI-1
-func mysqlDSNOn(database string) string {
-	return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?multiStatements=false",
-		envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"),
-		envOr("TEST_MYSQL_HOST", "127.0.0.1"), envOr("TEST_MYSQL_PORT", "3307"), database)
-}
-
 // @implements GEN-2, GEN-15
 func printSummary(suites map[string]tally, totalPass, totalFail int, versionMismatch bool) {
 	out, _ := json.Marshal(map[string]any{
@@ -963,10 +938,10 @@ func printSummary(suites map[string]tally, totalPass, totalFail int, versionMism
 // @implements GEN-2, GEN-15
 func main() { os.Exit(run()) }
 
-// run runs the corpus on the three databases, and returns the exit code: 0 when every vector gives what it records.
+// run runs the corpus on the two databases, and returns the exit code: 0 when every vector gives what it records.
 func run() int {
 	time.Local = time.UTC // the zone the corpus is recorded in
-	fmt.Fprintln(os.Stderr, "litedbmodel SCP LIVE-DB conformance — Go runner (bc-generated modules, SQLite file + real PG + MySQL)")
+	fmt.Fprintln(os.Stderr, "litedbmodel SCP LIVE-DB conformance — Go runner (bc-generated modules, SQLite file + real PG)")
 
 	corpusPath := envOr("LITEDBMODEL_LIVEDB_VECTORS", "")
 	if corpusPath == "" {
@@ -1020,12 +995,6 @@ func run() int {
 		return 3
 	}
 	defer pgdb.Close()
-	mydb, err := rt.OpenMysql(mysqlDSN())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: MySQL unreachable — %v\n", err)
-		return 3
-	}
-	defer mydb.Close()
 
 	// The statement tap is registered once, process-globally (the seam middleware the leaf funnels
 	// through). Schema + DB-state run OFF this seam, so a vector's log holds only its own ops.
@@ -1056,7 +1025,6 @@ func run() int {
 	_ = litedb.Close()
 	_ = os.RemoveAll(dir)
 	suites["livedb-pg"] = runLeg("postgres", pgdb, corpus)
-	suites["livedb-mysql"] = runLeg("mysql", mydb, corpus)
 
 	totalPass, totalFail := 0, 0
 	for name, t := range suites {

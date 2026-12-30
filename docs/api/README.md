@@ -7,7 +7,7 @@
 <!--@embedoc:explanation id="DOC-92"-->
 The public API of the `litedbmodel` package, generated from the sources by `npm run docs`. For how to
 use it, start with [Usage](../usage.md). The language runtimes have their own references:
-[Python](python/README.md), [PHP](php/README.md), [Go](go/README.md), [Rust](rust/README.md).
+[Go](go/README.md), [Rust](rust/README.md).
 <!--@embedoc:end-->
 
 <!--@embedoc:api_index-->
@@ -82,7 +82,6 @@ use it, start with [Usage](../usage.md). The language runtimes have their own re
 - [DBConnection](interfaces/DBConnection.md)
 - [GenerateSpec](interfaces/GenerateSpec.md)
 - [LowerSpec](interfaces/LowerSpec.md)
-- [Mysql2ConnectionOptions](interfaces/Mysql2ConnectionOptions.md)
 - [PostgresSslOptions](interfaces/PostgresSslOptions.md)
 - [PostgresConnectionOptions](interfaces/PostgresConnectionOptions.md)
 - [DBConfig](interfaces/DBConfig.md)
@@ -544,7 +543,7 @@ reports the migration instead (see `requireColumnFamily`).
 | <a id="float"></a> `float` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<number \| null \| undefined>` | Floating-point type (REAL / FLOAT / DOUBLE) — a JS `number`. An integer column is `bigint`, an exact NUMERIC / DECIMAL one `decimal`. | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
 | <a id="number"></a> `number` | `(_columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) => never` | `@column.number()` — REMOVED: it did not say whether the column holds integers. | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
 | <a id="bigint"></a> `bigint` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<bigint \| null \| undefined>` | BigInt type conversion Preserves null for nullable columns, undefined stays undefined | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
-| <a id="datetime"></a> `datetime` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<string \| null \| undefined>` | DateTime type conversion (timestamp, timestamptz) Preserves null for nullable columns, undefined stays undefined<br><br>Timezone handling: - PostgreSQL: Serializes to ISO 8601 UTC string with 'Z' suffix for explicit timezone - MySQL/SQLite: Passes Date object to driver (driver-dependent timezone handling) | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
+| <a id="datetime"></a> `datetime` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<string \| null \| undefined>` | DateTime type conversion (timestamp, timestamptz) Preserves null for nullable columns, undefined stays undefined<br><br>Timezone handling: - PostgreSQL: Serializes to ISO 8601 UTC string with 'Z' suffix for explicit timezone - SQLite: Passes Date object to driver (driver-dependent timezone handling) | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
 | <a id="date"></a> `date` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<string \| null \| undefined>` | Date type conversion — returns YYYY-MM-DD string. Preserves null for nullable columns, undefined stays undefined.<br><br>DB values (Date object or string) are normalized to 'YYYY-MM-DD' string. On write, string values are passed through; Date objects are formatted as 'YYYY-MM-DD'. | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
 | <a id="stringarray"></a> `stringArray` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<string[] \| null \| undefined>` | String array type conversion (text[]) Preserves null for nullable columns, undefined stays undefined | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |
 | <a id="intarray"></a> `intArray` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<number[] \| null \| undefined>` | Integer array type conversion (integer[]) Preserves null for nullable columns, undefined stays undefined | [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts) |

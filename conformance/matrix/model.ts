@@ -1,19 +1,19 @@
 /**
- * 5 言語 × 3 つの DB の表（matrix）の、手順の書き方。
+ * 3 言語 × 2 つの DB の表（matrix）の、手順の書き方。
  *
- * 手順と期待値は `cases.ts`・`values.ts` の 1 か所だけにある。5 言語の実行役（`exec/`）は、手順を流して起きた事を
+ * 手順と期待値は `cases.ts`・`values.ts` の 1 か所だけにある。3 言語の実行役（`exec/`）は、手順を流して起きた事を
  * 1 行ずつ書き出すだけで、期待値を持たない。照らし合わせは `report.ts` が 1 か所で行う。
  */
-export type Dialect = 'sqlite' | 'postgres' | 'mysql';
-export type Lang = 'ts' | 'go' | 'rust' | 'py' | 'php';
-export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', 'mysql'];
-export const LANGS: readonly Lang[] = ['ts', 'go', 'rust', 'py', 'php'];
+export type Dialect = 'sqlite' | 'postgres';
+export type Lang = 'ts' | 'go' | 'rust';
+export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres'];
+export const LANGS: readonly Lang[] = ['ts', 'go', 'rust'];
 
-/** 値。整数は `bigint`、小数は `number` で書く。5 言語の実行役も、この 2 つを分けて書き出す。 */
+/** 値。整数は `bigint`、小数は `number` で書く。3 言語の実行役も、この 2 つを分けて書き出す。 */
 export type Value = null | boolean | bigint | number | string | readonly Value[] | { readonly [field: string]: Value };
 export type Input = Readonly<Record<string, Value>>;
 
-/** 1 つの手順に期待する事。`perLang` は、言語で値が違うと決めた物（MySQL の FLOAT の 6 桁を超える値）だけに使う。 */
+/** 1 つの手順に期待する事。`perLang` は、言語で値が違うと決めた物だけに使う。 */
 export type Expect = ExpectOf & {
   /** この言語では、呼び出しが失敗する（docs/usage.md の限りの表に在る物）。失敗しなくなったら、照らし合わせが知らせる。 */
   readonly failsFor?: readonly Lang[];
@@ -36,7 +36,7 @@ export interface Case {
   readonly id: string;
   /** この手順が確かめる要件（`ssot/requirements` の ID）。`@verifies FR-027` の形で書く。 */
   readonly verifies?: string;
-  /** 省くと 3 つの DB。 */
+  /** 省くと 2 つの DB。 */
   readonly on?: readonly Dialect[];
   readonly steps: (dialect: Dialect) => readonly Step[];
 }

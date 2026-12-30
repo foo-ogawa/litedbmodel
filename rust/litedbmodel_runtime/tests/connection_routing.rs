@@ -1,19 +1,17 @@
-//! Phase C (#88, rust) — CONNECTION ROUTING + CONFIG on live PG + MySQL.
+//! Phase C (#88, rust) — CONNECTION ROUTING + CONFIG on live PostgreSQL.
 //!
 //! The rust mirror of #87's `test/integration/ConnectionRouting.test.ts`. It proves the completion of
 //! `connection_for(intent)`'s resolution (design §3 steps 2-4) on the Phase A/B exec-context seam,
-//! against REAL databases (PG:5433 + MySQL:3307). Every live assertion has a faithful-mutation RED
+//! against REAL databases (PG:5433. Every live assertion has a faithful-mutation RED
 //! proof (break the routing/timeout/cap ⇒ the assertion goes RED) — see the `MUTATION:` blocks.
 //!
 //!   C1 reader/writer separation + the writer of a scope + with_writer
-//!   C2 multi-DB connection registry + name→connection routing (PG = A, MySQL = B) + tx-pin precedence
+//!   C2 multi-DB connection registry + name→connection routing (PG = A, SQLite = B) + tx-pin precedence
 //!   C3 setConfig: query_timeout (server statement timeout), maxPool SOLE cap, session reset-on-release
 //!
-//! rust-namespaced to avoid colliding with the parallel language ports sharing docker PG:5433 +
-//! MySQL:3307: PG uses the schema `phase_c_routing_rust` (tables qualified), MySQL uses the `scp_rust`
-//! database. Gated behind the `livedb` feature AND `LITEDBMODEL_PHASE_C=1` so the default `cargo test`
+//! Gated behind the `livedb` feature AND `LITEDBMODEL_PHASE_C=1` so the default `cargo test`
 //! (no DBs) never runs it. Bring up + run:
-//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //!   LITEDBMODEL_PHASE_C=1 cargo test -p litedbmodel_runtime --features livedb \
 //!     --test connection_routing -- --nocapture --test-threads=1
 
@@ -29,7 +27,7 @@ use litedbmodel_runtime::internal::{
 use litedbmodel_runtime::internal::{WireRow, WireValue};
 use litedbmodel_runtime::{
     build_routing_config, for_routing, ConfigDialect, ConnectionConfig, ConnectionSetup, DBConfig,
-    DBConfigOptions, DBModel, Driver, LogReceiver, MysqlDriver, PostgresDriver, PreparedStatement,
+    DBConfigOptions, DBModel, Driver, LogReceiver, PostgresDriver, PreparedStatement,
     RoutingConfig, TransactionOptions, Value,
 };
 
@@ -51,9 +49,16 @@ fn env(k: &str, d: &str) -> String {
 // PG: a rust-specific SCHEMA so the table name never collides with the other ports on the shared PG.
 // @implements RW-1, CONF-8
 const PG_SCHEMA: &str = "phase_c_routing_rust";
-// MySQL: the rust-owned database (testuser has full rights; the go/py/php/ts ports use their own DBs).
+// The second pool owns its temporary table for the lifetime of its connection.
 // @implements RW-1, CONF-8
-const MYSQL_DB: &str = "scp_rust";
+fn second_driver() -> Arc<dyn Driver + Send + Sync> {
+    let d = PostgresDriver::connect_with_config(&pg_config(1).resolve()).unwrap();
+    d.exec_ddl(&[format!(
+        "CREATE TEMP TABLE {TBL} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)"
+    )])
+    .unwrap();
+    Arc::new(d)
+}
 // @implements RW-1, CONF-8
 const TBL: &str = "scp_route_rust";
 
@@ -120,7 +125,7 @@ impl Driver for RecordingDriver {
     }
 }
 
-// ── PG / MySQL connect helpers ─────────────────────────────────────────────────
+// ── PG connect helpers ─────────────────────────────────────────────────
 
 // @implements RW-1, CONF-8
 fn pg_driver() -> Arc<dyn Driver + Send + Sync> {
@@ -133,19 +138,6 @@ fn pg_driver() -> Arc<dyn Driver + Send + Sync> {
         env("TEST_DB_NAME", "testdb"),
     );
     Arc::new(PostgresDriver::connect(&conn).expect("pg connect"))
-}
-
-// @implements RW-1, CONF-8
-fn mysql_driver() -> Arc<dyn Driver + Send + Sync> {
-    let url = format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env("TEST_MYSQL_USER", "testuser"),
-        env("TEST_MYSQL_PASSWORD", "testpass"),
-        env("TEST_MYSQL_HOST", "127.0.0.1"),
-        env("TEST_MYSQL_PORT", "3307"),
-        MYSQL_DB,
-    );
-    Arc::new(MysqlDriver::connect(&url).expect("mysql connect"))
 }
 
 // @implements RW-1, CONF-8
@@ -168,24 +160,6 @@ fn reset_pg() {
         ),
     ])
     .expect("pg reset");
-}
-
-// @implements RW-1, CONF-8
-fn reset_mysql() {
-    let url = format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env("TEST_MYSQL_USER", "testuser"),
-        env("TEST_MYSQL_PASSWORD", "testpass"),
-        env("TEST_MYSQL_HOST", "127.0.0.1"),
-        env("TEST_MYSQL_PORT", "3307"),
-        MYSQL_DB,
-    );
-    let d = MysqlDriver::connect(&url).expect("mysql connect");
-    d.exec_ddl(&[
-        format!("DROP TABLE IF EXISTS {TBL}"),
-        format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
-    ])
-    .expect("mysql reset");
 }
 
 // @implements RW-1
@@ -400,7 +374,7 @@ fn c1_with_writer() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// C1 — the same routing under REAL concurrent threads (PG + MySQL)
+// C1 — the same routing under REAL concurrent threads (PostgreSQL)
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// One live server, as the concurrent legs need it: a driver, the SQL in its placeholder style, its
@@ -434,62 +408,29 @@ fn pg_config(max_pool: u32) -> ConnectionConfig {
     }
 }
 
-// @implements CONF-8
-fn mysql_config(max_pool: u32) -> ConnectionConfig {
-    ConnectionConfig {
-        driver: Some(ConfigDialect::Mysql),
-        host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-        port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-        database: Some(MYSQL_DB.to_string()),
-        user: Some(env("TEST_MYSQL_USER", "testuser")),
-        password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-        max_pool: Some(max_pool),
-        ..Default::default()
-    }
-}
-
 // @implements RW-2, REQ-2
-/// The live server of the kind `name`, `"postgres"` or `"mysql"`.
 fn live(name: &str) -> Live {
-    let [postgres, mysql] = live_servers();
-    if name == "postgres" {
-        postgres
-    } else {
-        mysql
-    }
+    assert_eq!(name, "postgres");
+    live_servers().into_iter().next().unwrap()
 }
 
 // @implements RW-2, REQ-2
-fn live_servers() -> [Live; 2] {
-    [
-        Live {
-            name: "postgres",
-            driver: pg_driver,
-            config: pg_config,
-            tx: TxDialect::Postgres,
-            insert: format!("INSERT INTO {} (id, val) VALUES ($1, $2)", pg_tbl()),
-            select_ids: format!(
-                "SELECT id FROM {} WHERE id >= $1 AND id < $2 ORDER BY id",
-                pg_tbl()
-            ),
-            select_val: format!("SELECT val FROM {} WHERE id = $1", pg_tbl()),
-            session_id: "SELECT pg_backend_pid() AS sid",
-            alive: "SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1",
-            sleep: "SELECT 1 AS d FROM pg_sleep(0.05)",
-        },
-        Live {
-            name: "mysql",
-            driver: mysql_driver,
-            config: mysql_config,
-            tx: TxDialect::Mysql,
-            insert: format!("INSERT INTO {TBL} (id, val) VALUES (?, ?)"),
-            select_ids: format!("SELECT id FROM {TBL} WHERE id >= ? AND id < ? ORDER BY id"),
-            select_val: format!("SELECT val FROM {TBL} WHERE id = ?"),
-            session_id: "SELECT CONNECTION_ID() AS sid",
-            alive: "SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID = ?",
-            sleep: "SELECT SLEEP(0.05) AS d",
-        },
-    ]
+fn live_servers() -> [Live; 1] {
+    [Live {
+        name: "postgres",
+        driver: pg_driver,
+        config: pg_config,
+        tx: TxDialect::Postgres,
+        insert: format!("INSERT INTO {} (id, val) VALUES ($1, $2)", pg_tbl()),
+        select_ids: format!(
+            "SELECT id FROM {} WHERE id >= $1 AND id < $2 ORDER BY id",
+            pg_tbl()
+        ),
+        select_val: format!("SELECT val FROM {} WHERE id = $1", pg_tbl()),
+        session_id: "SELECT pg_backend_pid() AS sid",
+        alive: "SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1",
+        sleep: "SELECT 1 AS d FROM pg_sleep(0.05)",
+    }]
 }
 
 // @implements RW-2
@@ -509,7 +450,7 @@ fn ids_in(ctx: &litedbmodel_runtime::ExecutionContext, l: &Live, lo: i64, hi: i6
 /// The writer a request scope used is read-your-writes for that scope alone. One thread commits and
 /// reads in one scope (→ WRITER, and sees its row); five other threads, alive at the same time, then read
 /// in scopes of their own (→ READER, every one). The phases are fenced by barriers, so every log entry
-/// between two fences belongs to the phase's threads. On PG and on MySQL, with two distinct pools.
+/// between two fences belongs to the phase's threads. On PostgreSQL, with two distinct pools.
 // @implements REQ-3, RW-2
 fn c1_writer_of_a_scope_is_per_scope(l: Live) {
     use litedbmodel_runtime::internal::{seam_execute as raw_execute, seam_run as raw_run};
@@ -589,13 +530,13 @@ fn c1_writer_of_a_scope_is_per_scope(l: Live) {
         "{}: concurrent scopes that did not write read from the reader",
         l.name
     );
-    println!("C1 the writer of a scope per scope (PG + MySQL, 6 threads): green");
+    println!("C1 the writer of a scope per scope (PostgreSQL, 6 threads): green");
 }
 
 /// Four threads hold a transaction open at the same time while a fifth runs plain statements. Each
 /// transaction is on its own server session and sees only its own uncommitted row; the fifth thread's
 /// statements run on none of those sessions and see none of those rows. After COMMIT every row is
-/// there. On PG and on MySQL.
+/// there. On PostgreSQL.
 // @implements TX-10, REQ-2
 // @verifies FR-006-03
 fn c1_concurrent_transactions_each_own_a_connection(l: Live) {
@@ -682,7 +623,7 @@ fn c1_concurrent_transactions_each_own_a_connection(l: Live) {
         "{}: every transaction committed",
         l.name
     );
-    println!("C1 concurrent transactions isolated per thread (PG + MySQL, 5 threads): green");
+    println!("C1 concurrent transactions isolated per thread (PostgreSQL, 5 threads): green");
 }
 
 /// A captured pool's live connection count.
@@ -704,17 +645,10 @@ fn built(
     let sink = captured.clone();
     let factory = move |config: &litedbmodel_runtime::ResolvedConnectionConfig,
                         _role: litedbmodel_runtime::PoolRole| {
-        let (pool, total): Captured = match config.driver {
-            ConfigDialect::Postgres => {
-                let d = Arc::new(PostgresDriver::connect_with_config(config)?);
-                let c = d.clone();
-                (d, Box::new(move || c.total_connections()))
-            }
-            _ => {
-                let d = Arc::new(MysqlDriver::connect_with_config(config)?);
-                let c = d.clone();
-                (d, Box::new(move || c.total_connections()))
-            }
+        let (pool, total): Captured = {
+            let d = Arc::new(PostgresDriver::connect_with_config(config)?);
+            let c = d.clone();
+            (d, Box::new(move || c.total_connections()))
         };
         *sink.lock().unwrap() = Some((pool.clone(), total));
         Ok(litedbmodel_runtime::BuiltPool { pool })
@@ -732,7 +666,7 @@ fn built(
 
 /// More threads than connections: twelve threads (six transactions, six plain reads) on a pool of TWO
 /// built by the factory from the config. Every acquire past the second waits for a release and then
-/// succeeds — no hang, no lost result, never more than two connections open. On PG and on MySQL.
+/// succeeds — no hang, no lost result, never more than two connections open. On PostgreSQL.
 // @implements CONF-8
 fn c1_pool_contention_waits_then_succeeds(l: Live) {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -810,18 +744,14 @@ fn c1_pool_contention_waits_then_succeeds(l: Live) {
         l.name
     );
     handle.close();
-    println!("C1 pool contention (pool of 2, 12 threads, PG + MySQL): green");
+    println!("C1 pool contention (pool of 2, 12 threads, PostgreSQL): green");
 }
-
-// ════════════════════════════════════════════════════════════════════════════════
-// C2 — multi-DB name routing (PG = A default, MySQL = B) + tx-pin precedence
-// ════════════════════════════════════════════════════════════════════════════════
 
 // @implements GEN-6
 fn c2_multi_db_routing() {
     let l = log();
     let a = RecordingDriver::wrap(pg_driver(), "A", l.clone());
-    let b = RecordingDriver::wrap(mysql_driver(), "B", l.clone());
+    let b = RecordingDriver::wrap(second_driver(), "B", l.clone());
     let routing = RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::single(a))
             .add("B", ReaderWriterPools::single(b))
@@ -833,7 +763,6 @@ fn c2_multi_db_routing() {
     // Untagged read → default (DB A = PG). PG placeholder + real query.
     let ra = seam_execute(&ctx, "SELECT 42 AS n", &[], &StatementIntent::read()).unwrap();
     assert_eq!(n_of(&ra[0], "n"), 42);
-    // "B"-tagged read → DB B = MySQL. MySQL executes `SELECT 7 AS n`.
     let rb = seam_execute(
         &ctx,
         "SELECT 7 AS n",
@@ -861,7 +790,7 @@ fn c2_multi_db_routing() {
     .unwrap();
     seam_run(
         &ctx,
-        &format!("INSERT INTO {TBL} (id, val) VALUES (?,?) ON DUPLICATE KEY UPDATE val=val"),
+        &format!("INSERT INTO {TBL} (id, val) VALUES ($1,$2) ON CONFLICT(id) DO NOTHING"),
         &[Value::Int(200), Value::Str("in-B".into())],
         &StatementIntent {
             write: true,
@@ -879,7 +808,7 @@ fn c2_multi_db_routing() {
     .unwrap();
     let in_b = seam_execute(
         &ctx,
-        &format!("SELECT val FROM {TBL} WHERE id=?"),
+        &format!("SELECT val FROM {TBL} WHERE id=$1"),
         &[Value::Int(200)],
         &StatementIntent {
             write: false,
@@ -893,7 +822,7 @@ fn c2_multi_db_routing() {
     // The A-only row is NOT in B (separate databases).
     let miss = seam_execute(
         &ctx,
-        &format!("SELECT val FROM {TBL} WHERE id=?"),
+        &format!("SELECT val FROM {TBL} WHERE id=$1"),
         &[Value::Int(100)],
         &StatementIntent {
             write: false,
@@ -905,19 +834,19 @@ fn c2_multi_db_routing() {
     assert_eq!(miss.len(), 0);
 
     // MUTATION (RED proof): if named routing IGNORED intent.db and always used the default (PG), the
-    // "B"-tagged MySQL query (a `?` placeholder) sent to PG (which uses `$N`) would THROW. Force the
+    // "B"-tagged second pool query (a `?` placeholder) sent to PG (which uses `$N`) would THROW. Force the
     // "B"-tagged read onto the default pool (db:None ⇒ PG) and confirm it fails on PG.
     let miss_route = seam_execute(
         &ctx,
-        &format!("SELECT val FROM {TBL} WHERE id=?"),
+        &format!("SELECT val FROM {TBL} WHERE id=$1"),
         &[Value::Int(200)],
         &StatementIntent::read(), // db:None ⇒ default (PG); the `?` placeholder is rejected by PG
     );
     assert!(
         miss_route.is_err(),
-        "a MySQL `?`-placeholder query on the PG default pool must fail (routing ignored ⇒ RED)"
+        "a second pool `?`-placeholder query on the PG default pool must fail (routing ignored ⇒ RED)"
     );
-    println!("C2 multi-DB routing (PG=A/MySQL=B): green + RED proof");
+    println!("C2 multi-DB routing (PG=A/second pool=B): green + RED proof");
 }
 
 /// A missing connection name is a LOUD error (never a silent default fallback).
@@ -948,15 +877,12 @@ fn c2_unknown_name_loud() {
 }
 
 /// tx-pin precedence: a named-DB transaction runs its WHOLE body on ONE pinned writer connection of
-/// that DB — the active-tx pin comes first for every in-body statement of that DB. Prove: inside a tx to "B",
-/// even a read-intent statement resolves the SAME pinned MySQL connection (label recorded ONCE at
-/// begin_tx, then the pinned conn serves every statement of the tx's own database (an unnamed one, or one naming that database) — no further
-/// checkouts on B's recording driver).
+/// that DB — the active-tx pin comes first for every in-body statement of that DB.
 // @implements GEN-6, TX-10
 fn c2_tx_pin_precedence() {
     let l = log();
     let a = RecordingDriver::wrap(pg_driver(), "A", l.clone());
-    let b = RecordingDriver::wrap(mysql_driver(), "B", l.clone());
+    let b = RecordingDriver::wrap(second_driver(), "B", l.clone());
     let routing = RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::single(a))
             .add("B", ReaderWriterPools::single(b))
@@ -968,24 +894,28 @@ fn c2_tx_pin_precedence() {
     // A transaction routed to "B": one checkout on B's recording driver (begin_tx), and every statement
     // in the body of the tx's own database — write AND read — runs on the pinned owned connection
     // (NOT a fresh checkout); a statement naming a DIFFERENT database is rejected instead.
-    transaction_on(&ctx, Some("B"), TxDialect::Mysql, &TransactionOptions::default(), |tx| {
-        seam_run(
-            tx,
-            &format!("INSERT INTO {TBL} (id, val) VALUES (?,?) ON DUPLICATE KEY UPDATE val=VALUES(val)"),
-            &[Value::Int(300), Value::Str("tx-B".into())],
-            &StatementIntent::write(),
-        )?;
-        // A read INSIDE the tx: the pin comes first, so it runs on the SAME MySQL connection
-        // (sees the just-inserted row before COMMIT) — NOT routed afresh to any pool.
-        let r = seam_execute(
-            tx,
-            &format!("SELECT val FROM {TBL} WHERE id=?"),
-            &[Value::Int(300)],
-            &StatementIntent::read(),
-        )?;
-        assert_eq!(str_of(&r[0], "val").as_deref(), Some("tx-B"));
-        Ok(())
-    })
+    transaction_on(
+        &ctx,
+        Some("B"),
+        TxDialect::Postgres,
+        &TransactionOptions::default(),
+        |tx| {
+            seam_run(
+                tx,
+                &format!("INSERT INTO {TBL} (id, val) VALUES ($1,$2) ON CONFLICT(id) DO NOTHING"),
+                &[Value::Int(300), Value::Str("tx-B".into())],
+                &StatementIntent::write(),
+            )?;
+            let r = seam_execute(
+                tx,
+                &format!("SELECT val FROM {TBL} WHERE id=$1"),
+                &[Value::Int(300)],
+                &StatementIntent::read(),
+            )?;
+            assert_eq!(str_of(&r[0], "val").as_deref(), Some("tx-B"));
+            Ok(())
+        },
+    )
     .unwrap();
 
     // The recording log shows EXACTLY ONE "B" checkout (the begin_tx); the body's write + read reused
@@ -1000,7 +930,7 @@ fn c2_tx_pin_precedence() {
     // Read-back OUTSIDE the tx (routed): the committed row is on B, absent from A.
     let on_b = seam_execute(
         &ctx,
-        &format!("SELECT val FROM {TBL} WHERE id=?"),
+        &format!("SELECT val FROM {TBL} WHERE id=$1"),
         &[Value::Int(300)],
         &StatementIntent {
             write: false,
@@ -1151,18 +1081,11 @@ fn c4_a_leaf_with_the_outer_ctx_is_part_of_the_transaction(dialect: &str, table:
     for max_pool in [1, 2] {
         let build = |config: &litedbmodel_runtime::ResolvedConnectionConfig,
                      _role: litedbmodel_runtime::PoolRole| {
-            let pool: Arc<dyn Driver + Send + Sync> = if dialect == "postgres" {
-                Arc::new(PostgresDriver::connect_with_config(config)?)
-            } else {
-                Arc::new(MysqlDriver::connect_with_config(config)?)
-            };
+            let pool: Arc<dyn Driver + Send + Sync> =
+                Arc::new(PostgresDriver::connect_with_config(config)?);
             Ok(litedbmodel_runtime::BuiltPool { pool })
         };
-        let config = if dialect == "postgres" {
-            pg_config(max_pool)
-        } else {
-            mysql_config(max_pool)
-        };
+        let config = pg_config(max_pool);
         let handle = build_routing_config(vec![ConnectionSetup {
             name: None,
             config,
@@ -1209,7 +1132,7 @@ fn c4_a_leaf_with_the_outer_ctx_is_part_of_the_transaction(dialect: &str, table:
             assert_eq!(count().unwrap(), 0, "the ROLLBACK undoes both: {what}");
         });
     }
-    println!("C4 a leaf with the outer ctx is part of the transaction (PG + MySQL, pools of 1 and 2): green");
+    println!("C4 a leaf with the outer ctx is part of the transaction (PostgreSQL, pools of 1 and 2): green");
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -1235,114 +1158,8 @@ fn value_of(sql: &str) -> String {
     })
 }
 
-/// The session values of a connection `DBModel::set_config` opens, read back from the server
-/// (`SHOW VARIABLES` / `SHOW` / `PRAGMA`), which are the defaults of the published drivers; and the
-/// number of SET statements a MySQL connection has run stays what its opening ran, however many statements
-/// and transactions follow.
 // @implements CONF-8, CONF-10
 fn c5_connection_values() {
-    // MySQL
-    DBModel::set_config(
-        DBConfig {
-            driver: Some(ConfigDialect::Mysql),
-            host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-            port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-            database: MYSQL_DB.to_string(),
-            user: Some(env("TEST_MYSQL_USER", "testuser")),
-            password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-            max: Some(1),
-            ..DBConfig::default()
-        },
-        DBConfigOptions::default(),
-    )
-    .expect("mysql set_config");
-    for (statement, expected) in [
-        ("SHOW VARIABLES LIKE 'character_set_client'", "utf8mb4"),
-        ("SHOW VARIABLES LIKE 'character_set_connection'", "utf8mb4"),
-        ("SHOW VARIABLES LIKE 'character_set_results'", "utf8mb4"),
-        ("SHOW VARIABLES LIKE 'time_zone'", "SYSTEM"),
-    ] {
-        assert_eq!(value_of(statement), expected, "{statement}");
-    }
-    // The one connection of the pool: its SET statements are the ones of its opening, whatever follows.
-    let sets = || {
-        value_of("SHOW SESSION STATUS LIKE 'Com_set_option'")
-            .parse::<u64>()
-            .unwrap()
-    };
-    let opened = sets();
-    assert!(opened <= 1, "a connection opens with one SET, ran {opened}");
-    for _ in 0..20 {
-        value_of("SELECT 1");
-    }
-    DBModel::transaction(
-        || {
-            value_of("SELECT 2");
-            Ok(())
-        },
-        TransactionOptions::default(),
-    )
-    .expect("transaction");
-    DBModel::with_writer(|| value_of("SELECT 3")).expect("with_writer");
-    assert_eq!(
-        sets(),
-        opened,
-        "no SET around a statement, a transaction or a request"
-    );
-
-    // A TIMESTAMP is read as the server writes it in the session's zone: written at +00:00 and read at +09:00 on
-    // the same connection, 03:04:05 reads as 12:04:05 (the library adds and subtracts nothing).
-    let read_at_nine = litedbmodel_runtime::middleware::Middleware::run(|| {
-        let write = |sql: &str| {
-            litedbmodel_runtime::internal::execute_sql(sql, vec![], "", "", 0, 0, None)
-                .unwrap_or_else(|e| panic!("{sql}: {}", e.message))
-        };
-        write("CREATE TEMPORARY TABLE scp_tz_rust (id INT PRIMARY KEY, at TIMESTAMP NOT NULL)");
-        write("SET time_zone = '+00:00'");
-        write("INSERT INTO scp_tz_rust (id, at) VALUES (1, '2026-01-02 03:04:05')");
-        write("SET time_zone = '+09:00'");
-        let read = value_of("SELECT at FROM scp_tz_rust WHERE id = 1");
-        write("SET time_zone = 'SYSTEM'");
-        write("DROP TEMPORARY TABLE scp_tz_rust");
-        read
-    });
-    println!("C5 TIMESTAMP written at +00:00 and read at +09:00: {read_at_nine}");
-    assert_eq!(read_at_nine, "2026-01-02 12:04:05");
-
-    // CLIENT_FOUND_ROWS: a write that sets the values a row already holds counts the row it matched.
-    let my = MysqlDriver::connect_with_config(&mysql_config(1).resolve()).expect("mysql");
-    let changes = |sql: &str| my.prepare(sql).run(&[]).expect(sql).changes;
-    changes(&format!("INSERT INTO {TBL} (id, val) VALUES (5000, 'a')"));
-    assert_eq!(
-        changes(&format!("UPDATE {TBL} SET val = 'a' WHERE id = 5000")),
-        1
-    );
-    assert_eq!(
-        changes(&format!(
-            "INSERT INTO {TBL} (id, val) VALUES (5000, 'a') ON DUPLICATE KEY UPDATE val = VALUES(val)"
-        )),
-        1
-    );
-    changes(&format!("DELETE FROM {TBL} WHERE id = 5000"));
-
-    // A charset the user names wins over the default one.
-    let latin = MysqlDriver::connect_with_config(
-        &ConnectionConfig {
-            charset: Some("latin1".into()),
-            ..mysql_config(1)
-        }
-        .resolve(),
-    )
-    .expect("mysql latin1");
-    let rows = latin
-        .prepare("SHOW VARIABLES LIKE 'character_set_connection'")
-        .all(&[])
-        .expect("charset");
-    let WireValue::Row(row) = &rows[0] else {
-        panic!("not a row")
-    };
-    assert!(matches!(&row.entries[1].1, WireValue::Str(s) if s == "latin1"));
-
     // PostgreSQL
     DBModel::set_config(
         DBConfig {
@@ -1371,7 +1188,7 @@ fn c5_connection_values() {
         value_of("SELECT 1");
     }
     assert_eq!(value_of("SHOW statement_timeout"), "0");
-    println!("C5 connection values (MySQL, PostgreSQL): green");
+    println!("C5 connection values (PostgreSQL): green");
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -1527,13 +1344,8 @@ fn c6_settings_and_second_database() {
     // A second database, registered by name.
     let analytics = DBModel::create_db_base(
         DBConfig {
-            driver: Some(ConfigDialect::Mysql),
-            host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-            port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-            database: MYSQL_DB.to_string(),
-            user: Some(env("TEST_MYSQL_USER", "testuser")),
-            password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-            min_pool: Some(1),
+            driver: Some(ConfigDialect::Sqlite),
+            database: ":memory:".into(),
             ..DBConfig::default()
         },
         DBConfigOptions {
@@ -1543,6 +1355,17 @@ fn c6_settings_and_second_database() {
     )
     .expect("create_db_base");
     let failed = |e: litedbmodel_runtime::BehaviorError| e.message;
+    analytics
+        .transaction(
+            || {
+                write_on(
+                    Some("analytics"),
+                    &format!("CREATE TABLE {TBL} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)"),
+                )
+            },
+            TransactionOptions::default(),
+        )
+        .unwrap();
     // Each database writes to itself, in its own transactions.
     DBModel::transaction(
         || {
@@ -1600,8 +1423,6 @@ fn c6_settings_and_second_database() {
         [7002],
         "the second database holds its own row only"
     );
-    // A statement is rendered for the database it runs on: `?` and a list as one JSON text on the MySQL one,
-    // `$1` and a list as an array on the PostgreSQL default one.
     let listed = || {
         vec![
             WireValue::List(litedbmodel_runtime::internal::WireList {
@@ -1613,11 +1434,11 @@ fn c6_settings_and_second_database() {
     assert_eq!(
         ids_on(
             Some("analytics"),
-            "id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS (v INT PATH '$')) AS j) AND val <> ?",
+            "id IN (SELECT value FROM json_each(?)) AND val <> ?",
             listed(),
         ),
         [7002],
-        "the MySQL database reads in its own dialect"
+        "the SQLite database reads in its own dialect"
     );
     assert_eq!(
         ids_on(None, "id = ANY(?::int[]) AND val <> ?", listed()),
@@ -1683,29 +1504,22 @@ fn c6_settings_and_second_database() {
         )
         .expect("cleanup");
 
-    // A writer that names no driver is of the database's driver (MySQL here).
-    let my = DBConfig {
-        driver: Some(ConfigDialect::Mysql),
-        host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-        port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-        database: MYSQL_DB.to_string(),
-        user: Some(env("TEST_MYSQL_USER", "testuser")),
-        password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-        ..DBConfig::default()
-    };
+    let writer = pg_db("phase_c_routing_rust");
     DBModel::set_config(
-        my.clone(),
+        writer.clone(),
         DBConfigOptions {
-            writer_config: Some(DBConfig { driver: None, ..my }),
+            writer_config: Some(DBConfig {
+                driver: None,
+                ..writer
+            }),
             ..DBConfigOptions::default()
         },
     )
     .expect("a writer without a driver");
     assert_eq!(
-        DBModel::with_writer(|| value_of("SHOW VARIABLES LIKE 'character_set_client'"))
-            .expect("with_writer"),
-        "utf8mb4",
-        "the writer is a MySQL connection"
+        DBModel::with_writer(|| value_of("SHOW client_encoding")).expect("with_writer"),
+        "UTF8",
+        "the writer uses the PostgreSQL connection"
     );
     DBModel::set_config(pg_db("phase_c_routing_rust"), DBConfigOptions::default()).expect("back");
     println!("C6 settings and a second database: green");
@@ -1964,76 +1778,6 @@ fn c3_query_timeout_pg() {
     println!("C3 query_timeout PG (server statement_timeout): green + RED proof");
 }
 
-/// query_timeout FIRES a real server max_execution_time on a HEAVY query (MySQL — SLEEP is exempt from
-/// max_execution_time, so a CPU-heavy cross-join is used); an unconfigured pool completes (RED proof).
-// @implements TX-6
-fn c3_query_timeout_mysql() {
-    let handle = build_routing_config(vec![ConnectionSetup {
-        name: None,
-        config: ConnectionConfig {
-            driver: Some(ConfigDialect::Mysql),
-            host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-            port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-            database: Some(MYSQL_DB.to_string()),
-            user: Some(env("TEST_MYSQL_USER", "testuser")),
-            password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-            query_timeout: Some(200),
-            ..Default::default()
-        },
-        pool_factory: &litedbmodel_runtime::mysql_pool_factory(),
-        separate_writer: false,
-    }])
-    .unwrap();
-    let ctx = for_routing(handle.routing()).unwrap();
-
-    // A CPU-heavy SELECT (NOT a SLEEP — max_execution_time is documented not to apply to SLEEP): a
-    // cartesian cross-join with a SHA2 per row → millions of hashes, well over 200ms.
-    let heavy = "SELECT COUNT(*) AS n FROM \
-        information_schema.COLLATIONS a, \
-        information_schema.COLLATIONS b, \
-        information_schema.COLLATIONS c \
-        WHERE SHA2(CONCAT(a.ID, b.ID, c.ID, RAND()), 256) > ''";
-    let e = seam_execute(&ctx, heavy, &[], &StatementIntent::read())
-        .expect_err("statement_timeout must cancel the query");
-    let m = e.message.to_lowercase();
-    assert!(
-        m.contains("max_execution_time")
-            || m.contains("execution was interrupted")
-            || m.contains("3024")
-            || m.contains("query execution"),
-        "expected a fired max_execution_time, got: {}",
-        e.message
-    );
-    handle.close();
-
-    // MUTATION (RED proof): the SAME class of heavy query on an UNCONFIGURED pool COMPLETES (a smaller
-    // cross-join that finishes in a few seconds uncapped) — so the abort above is the config's doing.
-    let plain = build_routing_config(vec![ConnectionSetup {
-        name: None,
-        config: ConnectionConfig {
-            driver: Some(ConfigDialect::Mysql),
-            host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-            port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-            database: Some(MYSQL_DB.to_string()),
-            user: Some(env("TEST_MYSQL_USER", "testuser")),
-            password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
-            ..Default::default()
-        },
-        pool_factory: &litedbmodel_runtime::mysql_pool_factory(),
-        separate_writer: false,
-    }])
-    .unwrap();
-    let pctx = for_routing(plain.routing()).unwrap();
-    let small = "SELECT COUNT(*) AS n FROM \
-        information_schema.COLLATIONS a, \
-        information_schema.COLLATIONS b \
-        WHERE SHA2(CONCAT(a.ID, b.ID), 256) > ''";
-    let ok = seam_execute(&pctx, small, &[], &StatementIntent::read()).unwrap();
-    assert!(n_of(&ok[0], "n") > 0, "uncapped ⇒ completes");
-    plain.close();
-    println!("C3 query_timeout MySQL (max_execution_time, heavy not sleep): green + RED proof");
-}
-
 /// maxPool is the SOLE cap (applied at construction): 5 concurrent slow queries against a maxPool=2 PG
 /// pool keep total_connections ≤ 2 mid-flight; DELETE maxPool (defaults to 10) and it exceeds 2 (RED).
 // @implements CONF-8
@@ -2223,7 +1967,7 @@ fn c3_session_reset_on_release() {
 
 /// With the pool at `max_pool` and nothing released, getting a connection fails after
 /// `connect_timeout_millis` — not sooner, and not never. Once the connection is released the same
-/// statement succeeds. On PG and on MySQL, through the shipped constructors.
+/// statement succeeds. On PostgreSQL, through the shipped constructors.
 // @implements CONF-8
 fn c3_connect_timeout_bounds_the_wait_for_a_free_connection(l: Live) {
     let (handle, driver, _) = built(ConnectionConfig {
@@ -2251,11 +1995,11 @@ fn c3_connect_timeout_bounds_the_wait_for_a_free_connection(l: Live) {
     let rows = seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read()).unwrap();
     assert_eq!(n_of(&rows[0], "one"), 1, "{}", l.name);
     handle.close();
-    println!("C3 connect_timeout_millis bounds the wait for a free connection (PG + MySQL): green");
+    println!("C3 connect_timeout_millis bounds the wait for a free connection (PostgreSQL): green");
 }
 
 /// `connect_timeout_millis = 0` is no limit: with the pool exhausted, a statement keeps waiting — well
-/// past any short bound — and completes once the connection is released. On PG and on MySQL, through
+/// past any short bound — and completes once the connection is released. On PostgreSQL, through
 /// the shipped constructors.
 // @implements CONF-8
 fn c3_connect_timeout_zero_waits_without_limit(l: Live) {
@@ -2282,12 +2026,12 @@ fn c3_connect_timeout_zero_waits_without_limit(l: Live) {
     .unwrap();
     assert_eq!(n_of(&rows[0], "one"), 1, "{}", l.name);
     handle.close();
-    println!("C3 connect_timeout_millis = 0 waits without limit (PG + MySQL): green");
+    println!("C3 connect_timeout_millis = 0 waits without limit (PostgreSQL): green");
 }
 
 /// A pooled connection unused for `idle_timeout_millis` is closed — its server session is gone
 /// (checked from a separate connection) with no further statement on the pool — and the next statement
-/// opens a new session. On PG and on MySQL, through the shipped constructors.
+/// opens a new session. On PostgreSQL, through the shipped constructors.
 // @implements CONF-11
 fn c3_idle_connection_is_closed_on_the_server(l: Live) {
     let (handle, _, total) = built(ConnectionConfig {
@@ -2335,48 +2079,8 @@ fn c3_idle_connection_is_closed_on_the_server(l: Live) {
         l.name
     );
     handle.close();
-    println!("C3 idle_timeout_millis closes an idle connection on the server (PG + MySQL): green");
+    println!("C3 idle_timeout_millis closes an idle connection on the server (PostgreSQL): green");
 }
-
-/// A user name and password holding the characters a URL gives a meaning to (`/ # ? % @ :`) reach the
-/// MySQL server as configured: the shipped constructor connects, as that user.
-// @implements CONF-1
-fn c3_connection_values_reach_the_server_unchanged() {
-    let root = MysqlDriver::connect(&common::mysql_probe_url()).expect("mysql root connect");
-    let (user, password) = ("lm/u#s?r", "p/a#s?s%41@:w");
-    root.exec_ddl(&[
-        format!("DROP USER IF EXISTS '{user}'@'%'"),
-        format!("CREATE USER '{user}'@'%' IDENTIFIED BY '{password}'"),
-    ])
-    .expect("create the user");
-    let built = MysqlDriver::connect_with_config(
-        &ConnectionConfig {
-            database: None,
-            user: Some(user.to_string()),
-            password: Some(password.to_string()),
-            ..mysql_config(1)
-        }
-        .resolve(),
-    );
-    let current = built.map(|d| {
-        let rows = d
-            .prepare("SELECT CURRENT_USER() AS u")
-            .all(&[])
-            .expect("current user");
-        str_of(&rows[0], "u").unwrap_or_default()
-    });
-    root.exec_ddl(&[format!("DROP USER IF EXISTS '{user}'@'%'")])
-        .expect("drop the user");
-    assert_eq!(
-        current.expect("connect as a user whose name and password hold / # ? % @ :"),
-        format!("{user}@%")
-    );
-    println!(
-        "C3 a user name and password holding / # ? % @ : reach the server unchanged (MySQL): green"
-    );
-}
-
-// ── The two #[test] entries, one for each server (serial; each phase prints its own PASS line) ──────
 
 /// The phases share their tables, the middlewares and the configuration of the process: the tests take turns.
 static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -2388,7 +2092,9 @@ fn phase_c_connection_routing_and_config_postgres() {
     common::require_live_db(GATE);
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     reset_pg();
-    reset_mysql(); // the second database of C6
+    c2_multi_db_routing();
+    c2_tx_pin_precedence();
+    c5_connection_values();
 
     // C1
     c1_reader_writer_split();
@@ -2416,32 +2122,4 @@ fn phase_c_connection_routing_and_config_postgres() {
     c6_the_first_read_of_the_scope_after_one_that_wrote_goes_to_the_reader();
     c6_a_ddl_statement_outside_a_transaction_goes_to_the_writer();
     c6_a_nested_scope_uses_the_outer_connection_until_the_outer_end();
-}
-
-/// The phases that run on MySQL; the default database of the C2 ones is PostgreSQL, and their named one MySQL.
-// @verifies GEN-6, REQ-2, REQ-3, TX-6, CONF-8, CONF-10-01, CONF-11, MDB-1-01, TX-6-01, FR-005-01, FR-018-01, FR-037-01, FR-040-03, FR-041-05, FR-041-06, FR-041-07
-#[test]
-fn phase_c_connection_routing_and_config_mysql() {
-    common::require_live_db(GATE);
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    reset_pg();
-    reset_mysql();
-
-    // C1
-    c1_writer_of_a_scope_is_per_scope(live("mysql"));
-    c1_concurrent_transactions_each_own_a_connection(live("mysql"));
-    c1_pool_contention_waits_then_succeeds(live("mysql"));
-    // C2
-    c2_multi_db_routing();
-    c2_tx_pin_precedence();
-    // C4
-    c4_a_leaf_with_the_outer_ctx_is_part_of_the_transaction("mysql", TBL.to_string());
-    // C5
-    c5_connection_values();
-    // C3
-    c3_query_timeout_mysql();
-    c3_connect_timeout_bounds_the_wait_for_a_free_connection(live("mysql"));
-    c3_connect_timeout_zero_waits_without_limit(live("mysql"));
-    c3_idle_connection_is_closed_on_the_server(live("mysql"));
-    c3_connection_values_reach_the_server_unchanged();
 }

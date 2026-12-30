@@ -27,6 +27,5 @@ empty knob sends nothing).
 | <a id="idletimeoutmillis"></a> `IdleTimeoutMillis` | `int` |  | [connection_routing.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/connection_routing.go) |
 | <a id="searchpath"></a> `SearchPath` | `string` |  | [connection_routing.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/connection_routing.go) |
 | <a id="charset"></a> `Charset` | `string` |  | [connection_routing.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/connection_routing.go) |
-| <a id="mysql"></a> `Mysql` | `*`[`MysqlOptions`](../classes/MysqlOptions.md) |  | [connection_routing.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/connection_routing.go) |
 | <a id="postgres"></a> `Postgres` | `*`[`PostgresOptions`](../classes/PostgresOptions.md) |  | [connection_routing.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/connection_routing.go) |
 

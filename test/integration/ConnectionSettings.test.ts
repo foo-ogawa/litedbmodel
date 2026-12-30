@@ -1,8 +1,8 @@
 /**
  * The settings of the connections, given to `DBModel.setConfig` and seen from the database: the number of connections, the time
- * to wait for one, those a writer has, and the logger. Go, Python, PHP and Rust have the same scenarios.
+ * to wait for one, those a writer has, and the logger. Go, Rust have the same scenarios.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, Middleware, type DBConfig } from '../../src';
 import { request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const TABLE = 'connection_settings_ts';
 
@@ -23,12 +23,12 @@ const under = async (middleware: boolean, body: () => Promise<void>): Promise<vo
 };
 
 // @verifies CONF-3-01, FR-041-04
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('the logger on %s', (kind) => {
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('the logger on %s', (kind) => {
   let dir: string;
   let config: DBConfig;
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'lm-settings-'));
-    config = { sqlite: { driver: 'sqlite' as const, database: join(dir, 'db.sqlite') }, postgres: pgConfig, mysql: mysqlConfig }[kind];
+    config = { sqlite: { driver: 'sqlite' as const, database: join(dir, 'db.sqlite') }, postgres: pgConfig }[kind];
     DBModel.setConfig(config);
     await Middleware.run(async () => {
       await DBModel.execute(`DROP TABLE IF EXISTS ${TABLE}`);
@@ -111,11 +111,11 @@ describe('the connections on sqlite', () => {
 });
 
 // @verifies CONF-8, FR-041-01, FR-041-03, FR-041-05, FR-041-06
-describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the connections on %s', (kind) => {
-  const config: DBConfig = kind === 'postgres' ? pgConfig : mysqlConfig;
+describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connections on %s', (kind) => {
+  const config: DBConfig = pgConfig;
   /** A request of its own that keeps its connection for `seconds`; gives the number the server has for the connection. */
   const hold = (seconds: number) => request(async () => {
-    const { rows } = await DBModel.execute(kind === 'postgres' ? `SELECT pg_backend_pid() AS id, pg_sleep(${seconds})` : `SELECT CONNECTION_ID() AS id, SLEEP(${seconds})`);
+    const { rows } = await DBModel.execute(`SELECT pg_backend_pid() AS id, pg_sleep(${seconds})`);
     return Number(rows[0].id);
   });
   afterEach(() => closeAllPools());
@@ -125,7 +125,7 @@ describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the 
     // The writer is on a database every server has; a session of it says what its settings are.
     const [database, settings, queryTime] = {
       postgres: ['postgres', "SELECT current_database()::text AS db, current_user::text AS usr, current_setting('statement_timeout') AS time", '7s'],
-      mysql: ['information_schema', "SELECT DATABASE() AS db, SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS usr, CAST(@@SESSION.max_execution_time AS CHAR) AS time", '7000'],
+
     }[kind];
     DBModel.setConfig({ ...config, max: 1, timeout: 1, queryTimeout: 7 }, { writerConfig: { database } });
     const onWriter = (then?: () => Promise<void>) => request(() => DBModel.transaction(async () => {
@@ -147,16 +147,14 @@ describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the 
 
   // @verifies CONF-8
   it('of the writer under a middleware take the queryTimeout of writerConfig, and that of the main configuration for 0', async () => {
-    const statement = kind === 'postgres'
-      ? "SELECT current_setting('statement_timeout') AS time"
-      : 'SELECT CAST(@@SESSION.max_execution_time AS CHAR) AS time';
+    const statement = "SELECT current_setting('statement_timeout') AS time";
     const seen = async (queryTimeout: number) => {
       DBModel.setConfig({ ...config, queryTimeout: 7 }, { writerConfig: { database: config.database, queryTimeout } });
       return request(() => DBModel.transaction(async () => (await DBModel.execute(statement)).rows[0].time));
     };
     const remove = DBModel.use(class extends Middleware {});
     try {
-      expect([await seen(3), await seen(0)]).toEqual(kind === 'postgres' ? ['3s', '7s'] : ['3000', '7000']);
+      expect([await seen(3), await seen(0)]).toEqual(['3s', '7s']);
     } finally {
       remove();
     }
@@ -171,9 +169,9 @@ describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the 
   }, 20000);
 
   // @verifies CONF-8
-  it.each(HOW)(`are ${kind === 'postgres' ? 'ten' : 'as many as are needed'} for a max of 0%s`, (_how, middleware) => under(middleware, async () => {
+  it.each(HOW)(`are ten for a max of 0%s`, (_how, middleware) => under(middleware, async () => {
     DBModel.setConfig({ ...config, max: 0 });
-    expect(new Set(await Promise.all(Array.from({ length: 12 }, () => hold(0.3)))).size).toBe(kind === 'postgres' ? 10 : 12);
+    expect(new Set(await Promise.all(Array.from({ length: 12 }, () => hold(0.3)))).size).toBe(10);
   }), 20000);
 
   // @verifies FR-041-06
@@ -185,7 +183,7 @@ describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the 
       await closeAllPools();
       DBModel.setConfig({ ...config, max: 1, timeout: 1 });
       const start = Date.now();
-      const run = () => DBModel.transaction(() => DBModel.execute(kind === 'postgres' ? 'SELECT pg_sleep(1.6)' : 'SELECT SLEEP(1.6)'))
+      const run = () => DBModel.transaction(() => DBModel.execute('SELECT pg_sleep(1.6)'))
         .catch(() => { waited.push(Date.now() - start); });
       await Promise.all([1, 2, 3, 4].map(run));
     });
@@ -213,12 +211,12 @@ describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the 
   it('are all closed by closeAllPools', async () => {
     DBModel.setConfig({ ...config, max: 3 });
     const Other = DBModel.createDBBase({ ...config, max: 2 });
-    const id = kind === 'postgres' ? 'SELECT pg_backend_pid() AS id' : 'SELECT CONNECTION_ID() AS id';
+    const id = 'SELECT pg_backend_pid() AS id';
     const ids = [...await Promise.all([1, 2, 3].map(() => hold(0.1))), Number((await request(() => Other.execute(id))).rows[0].id)];
     expect(new Set(ids).size).toBe(4);
     await closeAllPools();
     DBModel.setConfig({ ...config, max: 1 });
-    const open = kind === 'postgres' ? 'SELECT pid FROM pg_stat_activity WHERE pid' : 'SELECT id FROM information_schema.processlist WHERE id';
+    const open = 'SELECT pid FROM pg_stat_activity WHERE pid';
     // The server ends a session a moment after its connection is closed.
     await expect.poll(async () => (await request(() => DBModel.execute(`${open} IN (${ids.join(', ')})`))).rows, { timeout: 3000 }).toEqual([]);
   }, 20000);

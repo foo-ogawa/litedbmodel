@@ -80,7 +80,7 @@ impl ServerCertVerifier for Unnamed {
 /// The rustls config of `ssl`; `None` when its PEM material cannot be loaded.
 // @implements CONF-5
 fn client_config(ssl: &PostgresSsl) -> Option<ClientConfig> {
-    // ring, as the rest of the TLS stack here is built (sqlx): rustls deprecates it for lacking post-quantum algorithms.
+    // ring, as the rest of the TLS stack here is built: rustls deprecates it for lacking post-quantum algorithms.
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let algorithms = provider.signature_verification_algorithms;

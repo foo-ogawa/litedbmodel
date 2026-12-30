@@ -53,7 +53,7 @@ fn wire_has(rows: &[WireValue], needle: &str) -> bool {
     rows.iter().any(|v| walk(v, needle))
 }
 
-// The rust-namespaced live table PREFIX is `scp_mw_rust_*` (must not collide with the go/py/php ports
+// The rust-namespaced live table PREFIX is `scp_mw_rust_*` (must not collide with the go ports
 // on the shared PG). Each test appends a unique suffix so the 4 tests in THIS suite never race on one
 // table.
 

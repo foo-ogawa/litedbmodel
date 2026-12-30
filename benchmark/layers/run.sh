@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The layered bench: the generated functions beside hand-written ones that do the same work, in five languages, with no
+# The layered bench: the generated functions beside hand-written ones that do the same work, in three languages, with no
 # database. Layer 1 replaces the leaves that run a statement with functions that answer from memory; layer 2 replaces the
 # connection of the database driver. The operations with relations are of layer 2: their rows are made by the runtime. Times are of the clock; in Rust, of the CPU of the calling thread.
 #
@@ -7,7 +7,6 @@
 #                                         # prints a table per layer; the runs show how far the numbers vary. The numbers
 #                                         # are kept in a file, with measured.json beside it, or compared with those in one (report.mjs)
 #
-# Needs `npm run build` and the autoloader of php/ (`composer install`). BENCH_PYTHON names another python.
 # @implements BENCH-2
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -22,11 +21,9 @@ sed '1d; s#^\t"\(.*\)/litedbmodel_runtime"$#\tlitedbmodel_runtime "\1/lm_bench/l
 
 # @implements BENCH-2
 cells() {
-  for db in '' mysql; do npx tsx --tsconfig benchmark/tsconfig.json --expose-gc --max-semi-space-size=1024 benchmark/layers/ts/main.ts $db; done
+  npx tsx --tsconfig benchmark/tsconfig.json --expose-gc --max-semi-space-size=1024 benchmark/layers/ts/main.ts
   (cd go && go run -tags bench_layers ./lm_bench/layers)
   (cd rust/orm_bench && cargo bench --quiet --features livedb --bench layer1 --bench layer2)
-  (cd python && "${BENCH_PYTHON:-python3}" -m orm_bench_layers.main)
-  (cd php && php orm_bench_layers/main.php 1 && php orm_bench_layers/main.php 2)
 }
 # @implements BENCH-2
 runs="${1:-1}"

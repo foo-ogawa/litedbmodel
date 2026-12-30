@@ -1,9 +1,9 @@
 /**
  * SQL (`dbRaw()` and the like) given as a value of a write, a JSON column included, or as a key of `findById()`, is
- * written as SQL. A key of `updateMany()` on PostgreSQL and SQLite, and a key `createMany()` gives back on MySQL, is data:
+ * written as SQL. A key of `updateMany()` on PostgreSQL and SQLite, and a key `createMany()` gives back, is data:
  * SQL there fails and changes no row. An object of the shape of an SQL value is data everywhere.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';
@@ -36,7 +36,7 @@ describe.each(DIALECTS)('SQL given as a value on %s', (dialect) => {
     await DBModel.execute('CREATE TABLE sql_value_pairs (a INT, b INT, PRIMARY KEY (a, b))');
     await DBModel.execute('INSERT INTO sql_value_pairs VALUES (1, 1), (2, 2)');
     await DBModel.execute('DROP TABLE IF EXISTS sql_value_rows');
-    await DBModel.execute(`CREATE TABLE sql_value_rows (id INT PRIMARY KEY, n VARCHAR(20), doc ${{ sqlite: 'TEXT', postgres: 'JSONB', mysql: 'JSON' }[dialect]})`);
+    await DBModel.execute(`CREATE TABLE sql_value_rows (id INT PRIMARY KEY, n VARCHAR(20), doc ${{ sqlite: 'TEXT', postgres: 'JSONB' }[dialect]})`);
   });
   beforeEach(async () => {
     await DBModel.execute('DELETE FROM sql_value_rows');
@@ -86,16 +86,6 @@ describe.each(DIALECTS)('SQL given as a value on %s', (dialect) => {
     expect((await run(() => Row.find([sql`${Row.id} = ${sql`2`}`]))).map((r) => r.n)).toEqual(['b']);
   });
 
-  // MySQL gives the keys of the rows of a list from what the call gave, so SQL there fails before the statement.
-  if (dialect === 'mysql') {
-    it('fails as a key of createMany that gives the keys back', async () => {
-      const rows = [[[Row.id, 3n], [Row.n, 'x']], [[Row.id, dbRaw('4') as never], [Row.n, 'y']]] as never;
-      for (const options of [{ returning: true }, { returning: true, onConflict: Row.id, onConflictUpdate: [Row.n] }, { returning: true, onConflict: Row.id, onConflictIgnore: true }]) {
-        await expect(run(() => Row.createMany(rows, options as never))).rejects.toThrow("MySQL returns the primary key a create gives: 'id' needs a value, which is not SQL");
-      }
-      expect(await stored()).toEqual(['a', 'b']);
-    });
-  }
 
   // Each write of a JSON column, without a middleware and with one (which takes another way to the statements).
   it.each(['without', 'with'])('is written as SQL into a JSON column by every write, %s a middleware', async (middleware) => {
@@ -123,12 +113,7 @@ describe.each(DIALECTS)('SQL given as a value on %s', (dialect) => {
   });
 
   const keyed = () => run(() => Row.updateMany([[[Row.id, one()], [Row.n, 'k']], [[Row.id, 2n], [Row.n, 'l']]], { keyColumns: Row.id }));
-  if (dialect === 'mysql') {
-    it('names the row of updateMany by what it gives', async () => {
-      await keyed();
-      expect(await stored()).toEqual(['k', 'l']);
-    });
-  } else {
+  {
     it('fails as a key of updateMany', async () => {
       await expect(keyed()).rejects.toThrow("updateMany: the key 'id' of a row is a value, not SQL");
       expect(await stored()).toEqual(['a', 'b']);

@@ -12,8 +12,6 @@ const small = (value: unknown) => Number(integer(value));
 const ids = (value: unknown) => rows(value).map((r) => small(r.id));
 const state = (v: ExecVector) => rows(v.expectedDbState![0]!.rows);
 const sql = (v: ExecVector) => v.expectedStatements.map((s) => s.sql);
-/** The statements without how long their lists are: MySQL takes a parameter for each value, the others one for the list. */
-const ofAnyLength = (v: ExecVector) => sql(v).map((text) => (v.dialect === 'mysql' ? text.replace(/IN \(\?(?:, \?)*\)/g, 'IN (?)') : text));
 
 // Derive each expectation from the seed, independently of the captured results.
 const posts = [[[12, 'b1']], [[11, 'a2'], [12, 'b1']], [[10, 'a1'], [11, 'a2'], [12, 'b1']]];
@@ -34,7 +32,7 @@ const changed = [9007199254740993n, null, 'changed'];
 const filled = [9007199254740994n, -9223372036854775808n, null];
 const bigRows = (value: unknown) => rows(value).map((r) => [integer(r.id), r.n === null ? null : integer(r.n), r.body]);
 
-it.each(['sqlite', 'postgres', 'mysql'])('list operations [%s]', (dialect) => {
+it.each(['sqlite', 'postgres'])('list operations [%s]', (dialect) => {
   const cases = new Map<string, ExecVector>();
   for (const v of vectors) if (v.dialect === dialect) cases.set(v.case, v);
   function get(name: string): ExecVector {
@@ -44,9 +42,9 @@ it.each(['sqlite', 'postgres', 'mysql'])('list operations [%s]', (dialect) => {
   }
   function lengths(entry: string, label = 'list length') {
     const series = [1, 2, 3].map((size) => get(`${entry}: ${label} ${size}`));
-    const one = ofAnyLength(series[0]!);
+    const one = sql(series[0]!);
     expect(one.length, entry).toBeGreaterThan(0);
-    for (const v of series.slice(1)) expect(ofAnyLength(v), v.case).toEqual(one);
+    for (const v of series.slice(1)) expect(sql(v), v.case).toEqual(one);
     return series;
   }
   for (const entry of ['postsByIds', 'postsOfIds']) {
@@ -81,7 +79,7 @@ it.each(['sqlite', 'postgres', 'mysql'])('list operations [%s]', (dialect) => {
   for (const [entry, one, two] of [['postsInSql', [10], [10, 12]], ['postsNotInSql', [11, 12], [11]]] as const) {
     const [first, second] = [1, 2].map((n) => get(`${entry}: a list of ${n} in SQL`));
     expect([ids(first!.expectedResult), ids(second!.expectedResult)], entry).toEqual([one, two]);
-    expect(ofAnyLength(second!), entry).toEqual(ofAnyLength(first!));
+    expect(sql(second!), entry).toEqual(sql(first!));
   }
   expect(ids(state(get('removeTagsInSql: a list in SQL')))).toEqual([101]);
   expect(ids(state(get('removeTagsNotInSql: a list in SQL')))).toEqual([100, 102]);

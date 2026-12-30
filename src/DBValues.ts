@@ -38,7 +38,7 @@ export interface SqlCastFormatter {
   readonly exactly?: (text: string, values: readonly unknown[]) => { text: string; values: unknown[] };
   /** The declared type of the column `ref` names, where a list is written by it. @internal */
   readonly declared?: (ref: string) => string | undefined;
-  /** A list is written as its values, and is never one value (mysql2). @internal */
+  /** A list is written as its values, and is never one value. @internal */
   readonly spreadsIn?: boolean;
   /** This for the conditions on another table, whose columns have the declared types `columnTypes`. @internal */
   readonly on?: (table: string, columnTypes: Readonly<Record<string, string>>, uncast?: ReadonlySet<string>) => SqlCastFormatter;
@@ -169,8 +169,7 @@ export class DBNowValue extends DBImmediateValue {
 
 /**
  * The content of a standard SQL string literal (`'…'`): every `'` doubled. Complete for SQLite and for
- * PostgreSQL (standard_conforming_strings, the default since 9.1). NOT for MySQL, whose default sql_mode
- * also reads `\` as an escape. @internal
+ * PostgreSQL (standard_conforming_strings, the default since 9.1). @internal
  */
 // @implements SEC-1
 export function escapeSqlQuotes(text: string): string {
@@ -276,7 +275,7 @@ function atPlaceholder(key: string, sql: string): string | undefined {
 /**
  * `text` with every placeholder replaced: the one reading of which `?` is a placeholder, for the conditions
  * that bind values, the PostgreSQL `$N` render and the assembly of nested statements alike. The other
- * runtimes port it; `conformance/vectors/placeholders.tsv` holds what all five agree on. @internal
+ * runtimes port it; `conformance/vectors/placeholders.tsv` holds what all three agree on. @internal
  */
 // @implements SQL-1, COND-2, SQL-1-1
 export function replacePlaceholders(text: string, replace: () => string): string {
@@ -393,7 +392,7 @@ export function valuesTaken(text: string, numbered: boolean): number {
   return numbered ? [...text.matchAll(TEXT_OR_NUMBER)].reduce((most, m) => Math.max(most, Number(m[2] ?? 0)), marks) : marks;
 }
 
-/** What binds no tighter than AND in some dialect (`||` is OR on MySQL). */
+/** What binds no tighter than AND in some dialect. */
 // @implements COND-3, COND-7
 const LOOSER_THAN_AND = /\b(?:OR|XOR)\b|\|\|/i;
 
@@ -533,7 +532,7 @@ export function listOf(text: string): { ref: string; not: boolean } | undefined 
 // @implements SQL-2, COND-10-1
 export function memberOf(key: string | undefined, values: readonly unknown[], params: unknown[], formatter?: SqlCastFormatter, cast?: string): string {
   if (holdsSkip(values)) throw skipAsValue(`an item of the list${key === undefined ? '' : ` of ${key}`}`);
-  // A list where one value is taken is refused, unless the column holds lists: mysql2 would write it as its values.
+  // A list where one value is taken is refused, unless the column holds lists.
   for (const v of values) refuseList(v, key, formatter);
   const text = key !== undefined && splitAtPlaceholders(key).length > 1;
   if (values.length === 0) return text ? replacePlaceholders(key, () => 'NULL') : '1 = 0';

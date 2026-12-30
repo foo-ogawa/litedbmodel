@@ -11,22 +11,21 @@
 //! executeSQL(WHERE fk IN …) → group` runs 1 batched child query per level (nestedFindAll=2,
 //! nestedRelations=3).
 //!
-//! Usage: `orm_bench [reps] [warmup]`, or `orm_bench safety`. The TARGET DB is a BUILD-time choice
-//! (`--features target_postgres` / `target_mysql`, default sqlite), never an argument — see gen/mod.rs.
+//! Usage: `orm_bench [reps] [warmup]`, or `orm_bench safety`.
 
 #[path = "gen/mod.rs"]
 mod gen;
 
 use litedbmodel_runtime::internal::{register_middleware, MiddlewareDescriptor, WireValue};
+#[cfg(feature = "livedb")]
+use litedbmodel_runtime::PostgresDriver;
 use litedbmodel_runtime::{
     clear_middlewares, for_driver, with_ambient_context, with_ambient_transaction, Driver,
     ExecutionContext, SeamResult, SqlHookFn, SqliteDriver,
 };
 #[cfg(feature = "livedb")]
-use litedbmodel_runtime::{MysqlDriver, PostgresDriver};
+use orm_bench_common::postgres_conn;
 use orm_bench_common::{digest, load_setup as load_setup_at, rows, written_digest, Rows, Setup};
-#[cfg(feature = "livedb")]
-use orm_bench_common::{mysql_url, postgres_conn};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -34,7 +33,7 @@ use std::time::Instant;
 use gen::active as bg;
 
 // ── the ONE observation seam: statements AND rows ────────────────────────────────────────────────
-// Both counters ride the runtime's SQL middleware seam — the SAME lens the go / python / php / ts cells
+// Both counters ride the runtime's SQL middleware seam — the SAME lens the go / ts cells
 // use. Every statement the runtime issues funnels through `exec_context::execute`/`run` → the hook,
 // including the tx runtime's OWN BEGIN/COMMIT/ROLLBACK, so a tx op is fully observed (BEGIN + body +
 // COMMIT). A read's `SeamResult::Rows` hands the row list back (a write's `Run` summary carries none),
@@ -44,8 +43,7 @@ use gen::active as bg;
 // Observing at the seam and NOT by decorating the Driver is load-bearing (#238): a Driver decorator can
 // only re-enter the runtime's own `prepare`, which on a POOLED live driver checks out a fresh connection
 // per statement — BEGIN would land on a connection that is then returned to the pool still holding an
-// open transaction. Connection ownership belongs to the driver (`MysqlDriver`/`PostgresDriver`
-// `acquire_tx` pin one connection for the whole tx); the bench only observes.
+// open transaction.
 // @implements BENCH-1
 static STMT_COUNT: AtomicUsize = AtomicUsize::new(0);
 // @implements BENCH-1
@@ -116,11 +114,14 @@ fn open_driver(dialect: &str, setup: &Setup) -> Box<dyn Driver> {
     match dialect {
         "sqlite" => {}
         #[cfg(feature = "livedb")]
-        "postgres" => return open_live(PostgresDriver::connect(&postgres_conn()).expect("connect postgres"), setup),
-        #[cfg(feature = "livedb")]
-        "mysql" => return open_live(MysqlDriver::connect(&mysql_url()).expect("connect mysql"), setup),
+        "postgres" => {
+            return open_live(
+                PostgresDriver::connect(&postgres_conn()).expect("connect postgres"),
+                setup,
+            )
+        }
         other => panic!(
-            "orm_bench: unknown or unbuilt target {other:?} (sqlite|postgres|mysql; the live targets \
+            "orm_bench: unknown or unbuilt target {other:?} (sqlite|postgres; the live targets \
              need --features livedb)"
         ),
     }
@@ -337,7 +338,7 @@ fn input_of(setup: &Setup, op: &str, it: u64) -> Input {
 
 /// `new_users` / `user_names` map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the
 /// axis SSoT) onto the record types the generated signatures take — the only thing this harness
-/// contributes. bc boxes them to the json_each/JSON_TABLE/UNNEST batch param at the leaf boundary.
+/// contributes. bc boxes them to the json_each/UNNEST batch param at the leaf boundary.
 // @implements BENCH-1
 fn new_users(inp: &serde_json::Value) -> Vec<bg::NewUser> {
     records(inp)

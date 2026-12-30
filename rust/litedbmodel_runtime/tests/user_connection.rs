@@ -1,5 +1,5 @@
 //! The generated functions and the transactions on a connection the application opened with a client of its own, on each kind of
-//! database: rusqlite, tokio-postgres and sqlx, each behind a [`UserConnection`]. The databases are this file's own. Gated
+//! database: rusqlite and tokio-postgres, each behind a [`UserConnection`]. The databases are this file's own. Gated
 //! like the other live suites:
 //!   LITEDBMODEL_LIVEDB=1 cargo test -p litedbmodel_runtime --features livedb --test user_connection
 
@@ -9,7 +9,6 @@ mod common;
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use common::env;
@@ -18,13 +17,8 @@ use litedbmodel_runtime::{
     ConfigDialect, DBConfig, DBConfigOptions, DBModel, IsolationLevel, LogReceiver, Row, RunInfo,
     SqlFailure, SqlHookFn, SqlNext, TransactionOptions, UserConnection, Value,
 };
-use sqlx::{Column, Connection as _, Row as _, TypeInfo, ValueRef};
 use tokio_postgres::types::{private::BytesMut, Format, IsNull, ToSql, Type};
 
-#[path = "../../livedb_runner/src/gen/mysql.rs"]
-#[allow(non_camel_case_types, dead_code, clippy::all)] // generated; linted as in livedb_runner (src/main.rs)
-#[rustfmt::skip]
-mod mysql;
 #[path = "../../livedb_runner/src/gen/postgres.rs"]
 #[allow(non_camel_case_types, dead_code, clippy::all)]
 #[rustfmt::skip]
@@ -213,86 +207,6 @@ impl UserConnection for Postgres {
     }
 }
 
-struct Mysql {
-    runtime: tokio::runtime::Runtime,
-    connection: RefCell<sqlx::MySqlConnection>,
-    begun: Cell<bool>,
-}
-
-impl Mysql {
-    fn failed(e: sqlx::Error) -> SqlFailure {
-        let number = e
-            .as_database_error()
-            .and_then(|e| e.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())
-            .map(|e| e.number().to_string());
-        SqlFailure::of_code(number.as_deref(), e.to_string())
-    }
-
-    fn bound<'q>(
-        sql: &'q str,
-        params: &[Value],
-    ) -> sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments> {
-        let query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        params.iter().fold(query, |query, param| match param {
-            Value::Null => query.bind(None::<String>),
-            Value::Bool(b) => query.bind(*b),
-            Value::Int(n) => query.bind(*n),
-            Value::Float(f) => query.bind(*f),
-            Value::Str(s) => query.bind(s.clone()),
-            other => panic!("{other:?}"),
-        })
-    }
-
-    fn on<T>(&self, run: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, SqlFailure> {
-        self.runtime.block_on(run).map_err(Self::failed)
-    }
-}
-
-impl UserConnection for Mysql {
-    fn dialect(&self) -> ConfigDialect {
-        ConfigDialect::Mysql
-    }
-
-    fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, SqlFailure> {
-        let mut connection = self.connection.borrow_mut();
-        let rows = self.on(Self::bound(sql, params).fetch_all(&mut *connection))?;
-        let cell = |row: &sqlx::mysql::MySqlRow, at: usize| {
-            if row.try_get_raw(at).unwrap().is_null() {
-                return Value::Null;
-            }
-            match row.columns()[at].type_info().name() {
-                kind if kind.contains("INT") || kind == "BOOLEAN" => {
-                    Value::Int(row.get_unchecked::<i64, _>(at))
-                }
-                _ => Value::Str(row.get_unchecked::<String, _>(at)),
-            }
-        };
-        let row = |row: &sqlx::mysql::MySqlRow| {
-            let columns = row.columns().iter().enumerate();
-            Row::new(columns.map(|(at, c)| (c.name(), cell(row, at))))
-        };
-        Ok(rows.iter().map(row).collect())
-    }
-
-    fn execute(&self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let mut connection = self.connection.borrow_mut();
-        let ran = if params.is_empty() {
-            // MySQL prepares no BEGIN.
-            self.on(sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *connection))
-        } else {
-            self.on(Self::bound(sql, params).execute(&mut *connection))
-        }?;
-        Ok(RunInfo {
-            changes: ran.rows_affected() as i64,
-            last_insert_rowid: ran.last_insert_id() as i64,
-        })
-    }
-
-    fn in_transaction(&self) -> bool {
-        self.begun.get()
-    }
-}
-
 // ── the application ─────────────────────────────────────────────────────────────────────────────
 
 type Made<T> = Result<T, BehaviorError>;
@@ -350,19 +264,6 @@ fn connect(kind: ConfigDialect, database: &str) -> Box<dyn UserConnection> {
                 begun: Cell::new(false),
             })
         }
-        ConfigDialect::Mysql => {
-            let runtime = runtime();
-            let url = common::mysql_probe_url();
-            let url = format!("{}/{database}", url.rsplit_once('/').unwrap().0);
-            let connection = runtime
-                .block_on(sqlx::MySqlConnection::connect(&url))
-                .unwrap();
-            Box::new(Mysql {
-                runtime,
-                connection: RefCell::new(connection),
-                begun: Cell::new(false),
-            })
-        }
     }
 }
 
@@ -386,7 +287,7 @@ impl Application {
             common::require_live_db("LITEDBMODEL_LIVEDB");
             let postgres = kind == ConfigDialect::Postgres;
             let testdb = env("TEST_DB_NAME", "testdb");
-            let admin = connect(kind, if postgres { &testdb } else { "mysql" });
+            let admin = connect(kind, &testdb);
             let force = if postgres { " WITH (FORCE)" } else { "" };
             for sql in [
                 format!("DROP DATABASE IF EXISTS {name}{force}"),
@@ -402,10 +303,6 @@ impl Application {
                 "SET application_name = 'mine'",
                 "SET statement_timeout = 54321",
             ],
-            ConfigDialect::Mysql => &[
-                "SET SESSION time_zone = '+03:00'",
-                "SET SESSION lock_wait_timeout = 54321",
-            ],
         };
         for sql in SCHEMA.iter().chain(settings) {
             mine.execute(sql, &[]).unwrap();
@@ -415,7 +312,6 @@ impl Application {
             m: match kind {
                 ConfigDialect::Sqlite => module!(sqlite),
                 ConfigDialect::Postgres => module!(postgres),
-                ConfigDialect::Mysql => module!(mysql),
             },
             other: connect(kind, &database),
             mine,
@@ -425,9 +321,15 @@ impl Application {
     /// The number of the connection and every setting of it.
     fn settings(&self) -> Vec<Vec<Row>> {
         let queries: &[&str] = match self.kind {
-            ConfigDialect::Sqlite => &["PRAGMA foreign_keys", "PRAGMA cache_size", "PRAGMA journal_mode"],
-            ConfigDialect::Postgres => &["SELECT pg_backend_pid()", "SELECT name::text, setting FROM pg_settings ORDER BY name"],
-            ConfigDialect::Mysql => &["SELECT CONNECTION_ID()", "SHOW SESSION VARIABLES WHERE Variable_name NOT IN ('timestamp', 'gtid_executed', 'statement_id')"],
+            ConfigDialect::Sqlite => &[
+                "PRAGMA foreign_keys",
+                "PRAGMA cache_size",
+                "PRAGMA journal_mode",
+            ],
+            ConfigDialect::Postgres => &[
+                "SELECT pg_backend_pid()",
+                "SELECT name::text, setting FROM pg_settings ORDER BY name",
+            ],
         };
         let read = queries.iter().map(|sql| self.mine.query(sql, &[]).unwrap());
         read.collect()
@@ -549,14 +451,6 @@ fn the_calls_run_on_the_connection_the_application_opened_and_leave_it_as_it_was
     );
 }
 
-// @verifies FR-042-01, FR-042-02
-#[test]
-fn the_calls_run_on_the_connection_the_application_opened_and_leave_it_as_it_was_mysql() {
-    the_calls_run_on_the_connection_the_application_opened_and_leave_it_as_it_was(
-        ConfigDialect::Mysql,
-    );
-}
-
 fn a_transaction_the_application_began_stays_its_own(app: &Application, begun: &dyn Fn(bool)) {
     let (kind, m) = (app.kind, &app.m);
     app.control("BEGIN", begun);
@@ -608,12 +502,6 @@ fn a_transaction_the_application_began_stays_its_own_sqlite() {
 #[test]
 fn a_transaction_the_application_began_stays_its_own_postgres() {
     a_transaction_the_application_keeps_stays_its_own(ConfigDialect::Postgres);
-}
-
-// @verifies FR-042-02
-#[test]
-fn a_transaction_the_application_began_stays_its_own_mysql() {
-    a_transaction_the_application_keeps_stays_its_own(ConfigDialect::Mysql);
 }
 
 /// A connection whose application keeps whether it has a transaction open.
@@ -673,15 +561,6 @@ fn a_transaction_on_the_connection_runs_again_after_a_deadlock_and_has_its_isola
     );
 }
 
-// @verifies FR-042-02
-#[test]
-fn a_transaction_on_the_connection_runs_again_after_a_deadlock_and_has_its_isolation_level_mysql() {
-    a_transaction_on_the_connection_runs_again_after_a_deadlock_and_has_its_isolation_level(
-        ConfigDialect::Mysql,
-        "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'again'",
-    );
-}
-
 /// The configuration is of the same database: a statement that did not stay on the connection would run.
 fn a_transaction_whose_given_connection_breaks_fails_and_runs_on_no_other(
     config: DBConfig,
@@ -729,25 +608,6 @@ fn a_transaction_whose_given_connection_breaks_fails_and_runs_on_no_other_postgr
     );
 }
 
-// @verifies FR-042-02
-#[test]
-fn a_transaction_whose_given_connection_breaks_fails_and_runs_on_no_other_mysql() {
-    let config = DBConfig {
-        driver: Some(ConfigDialect::Mysql),
-        host: Some(env("TEST_MYSQL_HOST", "127.0.0.1")),
-        port: Some(env("TEST_MYSQL_PORT", "3307").parse().unwrap()),
-        database: format!("{NAME}_breaks"),
-        user: Some(env("TEST_MYSQL_ROOT_USER", "root")),
-        password: Some(env("TEST_MYSQL_ROOT_PASSWORD", "rootpass")),
-        ..DBConfig::default()
-    };
-    a_transaction_whose_given_connection_breaks_fails_and_runs_on_no_other(
-        config,
-        "SELECT CONNECTION_ID() AS id",
-        "KILL {}",
-    );
-}
-
 /// The statements the connection of the application is given.
 struct Given {
     connection: Box<dyn UserConnection>,
@@ -788,7 +648,7 @@ impl LogReceiver for Log {
 }
 
 /// A hook and the logger are given each statement and its params as the client of the application gets them: a list is an
-/// array of PostgreSQL, and its JSON text on SQLite. On MySQL the rows of a write are one text too, and a key is a param of its own.
+/// array of PostgreSQL, and its JSON text on SQLite.
 fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets(kind: ConfigDialect) {
     let _turn = CONFIGURED.lock().unwrap_or_else(|e| e.into_inner());
     let app = Application::open(kind, "scp_statements_rust");
@@ -837,7 +697,7 @@ fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets(kind
             .count();
     }
     // The keys of the relations, and the rows of the write.
-    let least = if kind == ConfigDialect::Mysql { 1 } else { 2 };
+    let least = 2;
     assert!(lists >= least, "{got:?}");
 }
 
@@ -853,10 +713,4 @@ fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets_post
     the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets(
         ConfigDialect::Postgres,
     );
-}
-
-// @verifies FR-022-03
-#[test]
-fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets_mysql() {
-    the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets(ConfigDialect::Mysql);
 }

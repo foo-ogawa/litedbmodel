@@ -1,7 +1,6 @@
 //! The leaves that take the body as a function (`run_in_transaction` / `run_with_writer`), called as a
 //! generated module calls them: the body maps the failure of a leaf it calls with `BehaviorError::op_failed`,
-//! so the leaf's failure is the cause. The PostgreSQL and MySQL legs run on the live PG (:5433) and MySQL
-//! (:3307).
+//! so the leaf's failure is the cause.
 #![cfg(feature = "livedb")]
 
 use std::cell::Cell;
@@ -17,13 +16,13 @@ use litedbmodel_runtime::internal::{
 };
 use litedbmodel_runtime::internal::{write_sql, WireValue};
 use litedbmodel_runtime::{
-    for_driver, with_ambient_context, Driver, ExecutionContext, MysqlDriver, PostgresDriver,
-    SqlFailure, TransactionOptions,
+    for_driver, with_ambient_context, Driver, ExecutionContext, PostgresDriver, SqlFailure,
+    TransactionOptions,
 };
 
 mod common;
 
-use common::{first_i64, mysql_url, no_retry, pg_conn_string};
+use common::{first_i64, no_retry, pg_conn_string};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements GEN-3
@@ -185,15 +184,6 @@ fn transaction_leaf_retries_a_deadlock_pg() {
     });
 }
 
-// @verifies GEN-3, TX-10, FR-032-02
-#[test]
-fn transaction_leaf_retries_a_deadlock_mysql() {
-    common::require_live_db(GATE);
-    deadlock_retried(TxDialect::Mysql, || {
-        Box::new(MysqlDriver::connect(&mysql_url()).expect("mysql connect"))
-    });
-}
-
 /// A test on PostgreSQL, with the table reset.
 // @implements GEN-3
 fn on_pg<R>(f: impl FnOnce(&PostgresDriver, &ExecutionContext) -> R) -> R {
@@ -255,34 +245,6 @@ fn sql_failure_code_is_reached_through_source_pg() {
             .expect("the driver's error is the SQL failure's source");
         assert_eq!(driver.as_db_error().map(|d| d.code().code()), Some("23505"));
     });
-}
-
-/// The same on MySQL: the error number.
-// @verifies API-1
-#[test]
-fn sql_failure_code_is_reached_through_source_mysql() {
-    common::require_live_db(GATE);
-    let admin = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let _table = reset(&admin);
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let ctx = for_driver(&driver);
-    let result = with_ambient_context(&ctx, || {
-        run_in_transaction(
-            || write(&format!("INSERT INTO {TBL} (id, v) VALUES (1, 0)"), vec![]),
-            None,
-            None,
-        )
-    });
-    drop_table(&admin);
-    let failure = result
-        .expect("no failure of the transaction")
-        .expect_err("the duplicate key");
-    assert_eq!(
-        sql_failure(&failure)
-            .and_then(SqlFailure::db_code)
-            .as_deref(),
-        Some("1062")
-    );
 }
 
 /// The failure returned is the one of the attempt that ran last: the first attempt fails (not a SQL failure)
@@ -404,45 +366,4 @@ fn a_duplicate_key_is_a_constraint_violation_and_not_retried_pg() {
         );
         assert_eq!(attempts.get(), 1, "{failure}");
     });
-}
-
-/// The same on MySQL: a duplicate key whose value reads like a deadlock.
-// @verifies TX-14, FR-032-05
-#[test]
-fn a_duplicate_key_is_a_constraint_violation_and_not_retried_mysql() {
-    common::require_live_db(GATE);
-    let admin = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let _table = reset(&admin);
-    admin_run(
-        &admin,
-        &format!("ALTER TABLE {TBL} ADD COLUMN t VARCHAR(32) NULL UNIQUE"),
-    );
-    admin_run(
-        &admin,
-        &format!("UPDATE {TBL} SET t = 'Deadlock found 1213' WHERE id = 1"),
-    );
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let ctx = for_driver(&driver);
-    let attempts = Cell::new(0);
-    let options = TransactionOptions {
-        retry_duration_ms: 1,
-        ..TransactionOptions::default()
-    };
-    let result = transaction(&ctx, TxDialect::Mysql, &options, |tx| {
-        attempts.set(attempts.get() + 1);
-        seam_run(
-            tx,
-            &format!("UPDATE {TBL} SET t = 'Deadlock found 1213' WHERE id = 2"),
-            &[],
-            &StatementIntent::write(),
-        )
-    });
-    drop_table(&admin);
-    let failure = result.expect_err("the duplicate key");
-    assert_eq!(
-        (failure.kind.as_str(), failure.policy.as_str()),
-        ("constraint_violation", "fail"),
-        "{failure}"
-    );
-    assert_eq!(attempts.get(), 1, "{failure}");
 }

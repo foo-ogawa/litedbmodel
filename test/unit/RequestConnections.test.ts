@@ -14,7 +14,7 @@ import { defaultRegistry } from '../helpers/registry';
 import { executeAsync } from '../../src/scp/exec-context';
 import { scopedQuery, scopedConnection, type ScopedPools } from '../../src/drivers/scoped';
 import { currentConnectionTable, requestConnectionTable } from '../../src/RequestScope';
-import { MysqlDriver } from '../../src/drivers/mysql';
+
 import { outsideAnyScope, request } from '../helpers/requests';
 import type { DBConnection } from '../../src/drivers/types';
 
@@ -303,7 +303,7 @@ describe('a request holds one connection per pool (SCP route)', () => {
 
   it('closing the pools inside the request gives the request\'s connection back first and does not wait for the request', async () => {
     const fake = countingPool('reader');
-    // like pg / mysql2 `end()`: settles once every connection lent out of the pool is back
+    // like pg `end()`: settles once every connection lent out of the pool is back
     const end = async () => {
       while (fake.acquired() > fake.released.length) await sleep(1);
     };
@@ -322,7 +322,7 @@ describe('a request holds one connection per pool (SCP route)', () => {
   }, 1000);
 });
 
-/** A v1 driver's reader / writer pools of fake `DBConnection`s, as the pg / mysql drivers pass them. */
+/** A v1 driver's reader / writer pools of fake `DBConnection`s, as the pg drivers pass them. */
 function v1Pools(split: boolean) {
   const served: string[] = [];
   const failures: Error[] = [];
@@ -417,14 +417,6 @@ describe('a read whose connection cannot be taken is re-sent once, on a checked 
 });
 
 // @verifies CONF-8
-describe('the request\'s connection of a mysql2 pool (v1 driver route)', () => {
-  it('a statement whose connection never arrives fails after config.timeout', async () => {
-    // config.timeout is in seconds: 0.05 ⇒ 50 ms
-    const driver = new MysqlDriver({ config: { host: 'scope-timeout-mysql-host', port: 3306, database: 'scope_timeout_db', user: 'test', password: 'test', timeout: 0.05 }, logger: silentLogger });
-    (driver as unknown as { pool: unknown }).pool = { getConnection: () => new Promise<never>(() => {}), end: async () => {} };
-    await expect(driver.execute('SELECT 1')).rejects.toThrow(new Error('timeout exceeded when trying to get a connection (50 ms)'));
-  });
-});
 
 /** A model on the v1 driver route whose handler takes the request's connections through `scopedConnection` / `scopedQuery`. */
 function v1Db() {

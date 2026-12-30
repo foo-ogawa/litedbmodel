@@ -1,12 +1,11 @@
 //! The hand-written side: the same statements, results and checks, over the `postgres` crate, whose `try_get` checks the
-//! type of every column, and over `sqlx` on MySQL.
+//! type of every column.
 
 use crate::layers::types::*;
 use crate::layers::{text, texts, user, Operation, Value};
 use crate::server::dollar;
 use postgres::types::ToSql;
 use postgres::{Client, Config, Error, NoTls, Row, Statement};
-use sqlx::{Connection, MySqlConnection};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -197,45 +196,4 @@ pub fn operations(answers: &Value, host: &str) -> [Operation; 6] {
                 .unwrap()
         }),
     ]
-}
-
-// @implements BENCH-2
-struct Written {
-    key: Vec<String>,
-    values: Vec<Vec<i64>>,
-}
-
-/// On MySQL.
-// @implements BENCH-2
-pub fn nested_create(answers: &Value, port: u16) -> Operation {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let options = sqlx::mysql::MySqlConnectOptions::new()
-        .host("127.0.0.1")
-        .port(port)
-        .username("bench");
-    let mut client = runtime
-        .block_on(MySqlConnection::connect_with(&options))
-        .unwrap();
-    let input = &answers["ops"]["nestedCreate"]["input"];
-    let ((email, name), title) = (user(input), text(&input["title"]));
-    let sql = texts(answers, "nestedCreate");
-    operation!(keys, {
-        let created = async {
-            // Dropped before the commit, it rolls back.
-            let mut tx = client.begin().await?;
-            let insert_user = sqlx::query(sql[0]).bind(&email).bind(&name);
-            let id = insert_user.execute(&mut *tx).await?.last_insert_id() as i64;
-            let insert_post = sqlx::query(sql[1]).bind(id).bind(&title);
-            insert_post.execute(&mut *tx).await?;
-            tx.commit().await?;
-            Ok::<_, sqlx::Error>(Written {
-                key: vec!["id".to_string()],
-                values: vec![vec![id]],
-            })
-        };
-        runtime.block_on(created).unwrap()
-    })
 }
