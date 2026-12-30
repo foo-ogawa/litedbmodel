@@ -6,9 +6,10 @@ import path from 'path';
  *
  * Mirrors `vitest.config.ts` (the exec/tx corpus generator): it imports the SCP reference from
  * source (ESM-only behavior-contracts resolved by vitest's node resolver) and is kept OUT of the
- * main `test/**` include, so regeneration of the pg+mysql live-DB bundles is an explicit opt-in
+ * main `test/**` include, so regeneration of the live-DB corpus and modules is an explicit opt-in
  * step (npm run conformance:gen:livedb) — a normal `vitest run` never rewrites it.
  */
+// @implements GEN-1, GEN-15
 export default defineConfig({
   root: path.resolve(__dirname, '..'),
   test: {

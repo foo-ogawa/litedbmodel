@@ -6,7 +6,7 @@
 function dbImmediate(value: string): DBImmediateValue;
 ```
 
-Defined in: [DBValues.ts:588](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L588)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create an immediate value (literal, no binding)
 
@@ -18,5 +18,9 @@ Create an immediate value (literal, no binding)
 
 ## Returns
 
-`DBImmediateValue`
+[`DBImmediateValue`](../classes/DBImmediateValue.md)
 
+
+<!--@embedoc:api_examples name="dbImmediate"-->
+<!-- no example -->
+<!--@embedoc:end-->

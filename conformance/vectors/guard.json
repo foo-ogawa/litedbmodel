@@ -1,7 +1,7 @@
 {
   "suite": "guard",
   "corpusVersion": 5,
-  "note": "The find hard-limit: the emitter bakes LIMIT cap + 1 (visible in the vector statements) and the read boundary throws LimitExceededError post-fetch (assertFindHardLimit). The null-disable and explicit-LIMIT SKIP paths are exec vectors that must NOT throw.",
+  "note": "The row caps of a read and of a relation: the statement reads LIMIT cap + 1, and the call throws LimitExceededError when it gets that many. The null-disable and explicit-LIMIT paths are exec vectors that must NOT throw. A vector without an expectedError reads a NULL in a column declared to hold none: the call fails.",
   "vectors": [
     {
       "name": "guard: the read overruns findHardLimit → throw [sqlite]",
@@ -15,12 +15,13 @@
         "findHardLimit": 1
       },
       "case": "guard: the read overruns findHardLimit → throw",
-      "expectedCap": 1,
       "expectedStatements": [
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id = ? ORDER BY id ASC LIMIT 2",
+          "sql": "SELECT * FROM conf_posts WHERE author_id = ? ORDER BY id ASC LIMIT 2",
           "params": [
-            1
+            {
+              "$bigint": "1"
+            }
           ]
         }
       ],
@@ -29,8 +30,11 @@
         "limit": 1,
         "count": 2,
         "context": "find",
-        "model": "posts"
-      }
+        "model": "ConfPostModel"
+      },
+      "verifies": [
+        "FR-031-01"
+      ]
     },
     {
       "name": "guard: the read overruns findHardLimit → throw [postgres]",
@@ -44,12 +48,13 @@
         "findHardLimit": 1
       },
       "case": "guard: the read overruns findHardLimit → throw",
-      "expectedCap": 1,
       "expectedStatements": [
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id = $1 ORDER BY id ASC LIMIT 2",
+          "sql": "SELECT * FROM conf_posts WHERE author_id = $1 ORDER BY id ASC LIMIT 2",
           "params": [
-            1
+            {
+              "$bigint": "1"
+            }
           ]
         }
       ],
@@ -58,8 +63,11 @@
         "limit": 1,
         "count": 2,
         "context": "find",
-        "model": "posts"
-      }
+        "model": "ConfPostModel"
+      },
+      "verifies": [
+        "FR-031-01"
+      ]
     },
     {
       "name": "guard: the read overruns findHardLimit → throw [mysql]",
@@ -73,12 +81,13 @@
         "findHardLimit": 1
       },
       "case": "guard: the read overruns findHardLimit → throw",
-      "expectedCap": 1,
       "expectedStatements": [
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id = ? ORDER BY id ASC LIMIT 2",
+          "sql": "SELECT * FROM conf_posts WHERE author_id = ? ORDER BY id ASC LIMIT 2",
           "params": [
-            1
+            {
+              "$bigint": "1"
+            }
           ]
         }
       ],
@@ -87,11 +96,95 @@
         "limit": 1,
         "count": 2,
         "context": "find",
-        "model": "posts"
-      }
+        "model": "ConfPostModel"
+      },
+      "verifies": [
+        "FR-031-01"
+      ]
     },
     {
-      "name": "guard: the hasMany batch overruns hasManyHardLimit → throw (exact count) [sqlite]",
+      "name": "guard: a page size left out, and the read overruns findHardLimit → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "pageGiven",
+      "input": {},
+      "config": {
+        "findHardLimit": 2
+      },
+      "case": "guard: a page size left out, and the read overruns findHardLimit → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, title FROM conf_posts ORDER BY id ASC LIMIT 3",
+          "params": []
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 2,
+        "count": 3,
+        "context": "find",
+        "model": "ConfPostModel"
+      },
+      "verifies": [
+        "FR-031-01"
+      ]
+    },
+    {
+      "name": "guard: a page size left out, and the read overruns findHardLimit → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "pageGiven",
+      "input": {},
+      "config": {
+        "findHardLimit": 2
+      },
+      "case": "guard: a page size left out, and the read overruns findHardLimit → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, title FROM conf_posts ORDER BY id ASC LIMIT 3",
+          "params": []
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 2,
+        "count": 3,
+        "context": "find",
+        "model": "ConfPostModel"
+      },
+      "verifies": [
+        "FR-031-01"
+      ]
+    },
+    {
+      "name": "guard: a page size left out, and the read overruns findHardLimit → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "pageGiven",
+      "input": {},
+      "config": {
+        "findHardLimit": 2
+      },
+      "case": "guard: a page size left out, and the read overruns findHardLimit → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, title FROM conf_posts ORDER BY id ASC LIMIT 3",
+          "params": []
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 2,
+        "count": 3,
+        "context": "find",
+        "model": "ConfPostModel"
+      },
+      "verifies": [
+        "FR-031-01"
+      ]
+    },
+    {
+      "name": "guard: the hasMany batch overruns hasManyHardLimit → throw [sqlite]",
       "kind": "expect-error",
       "dialect": "sqlite",
       "entry": "usersWithPosts",
@@ -99,15 +192,14 @@
       "config": {
         "hasManyHardLimit": 2
       },
-      "case": "guard: the hasMany batch overruns hasManyHardLimit → throw (exact count)",
-      "expectedCap": null,
+      "case": "guard: the hasMany batch overruns hasManyHardLimit → throw",
       "expectedStatements": [
         {
           "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
           "params": []
         },
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC",
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 3",
           "params": [
             "[1,2,3]"
           ]
@@ -118,12 +210,16 @@
         "limit": 2,
         "count": 3,
         "context": "relation",
-        "model": "conf_posts",
+        "model": "ConfUserModel",
         "relation": "posts"
-      }
+      },
+      "verifies": [
+        "FR-031-01",
+        "FR-031-03"
+      ]
     },
     {
-      "name": "guard: the hasMany batch overruns hasManyHardLimit → throw (exact count) [postgres]",
+      "name": "guard: the hasMany batch overruns hasManyHardLimit → throw [postgres]",
       "kind": "expect-error",
       "dialect": "postgres",
       "entry": "usersWithPosts",
@@ -131,15 +227,14 @@
       "config": {
         "hasManyHardLimit": 2
       },
-      "case": "guard: the hasMany batch overruns hasManyHardLimit → throw (exact count)",
-      "expectedCap": null,
+      "case": "guard: the hasMany batch overruns hasManyHardLimit → throw",
       "expectedStatements": [
         {
           "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
           "params": []
         },
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE conf_posts.author_id = ANY($1::bigint[]) ORDER BY id ASC",
+          "sql": "SELECT * FROM conf_posts WHERE conf_posts.author_id = ANY($1::bigint[]) ORDER BY id ASC LIMIT 3",
           "params": [
             [
               {
@@ -160,12 +255,16 @@
         "limit": 2,
         "count": 3,
         "context": "relation",
-        "model": "conf_posts",
+        "model": "ConfUserModel",
         "relation": "posts"
-      }
+      },
+      "verifies": [
+        "FR-031-01",
+        "FR-031-03"
+      ]
     },
     {
-      "name": "guard: the hasMany batch overruns hasManyHardLimit → throw (exact count) [mysql]",
+      "name": "guard: the hasMany batch overruns hasManyHardLimit → throw [mysql]",
       "kind": "expect-error",
       "dialect": "mysql",
       "entry": "usersWithPosts",
@@ -173,17 +272,24 @@
       "config": {
         "hasManyHardLimit": 2
       },
-      "case": "guard: the hasMany batch overruns hasManyHardLimit → throw (exact count)",
-      "expectedCap": null,
+      "case": "guard: the hasMany batch overruns hasManyHardLimit → throw",
       "expectedStatements": [
         {
           "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
           "params": []
         },
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC",
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (?, ?, ?) ORDER BY id ASC LIMIT 3",
           "params": [
-            "[1,2,3]"
+            {
+              "$bigint": "1"
+            },
+            {
+              "$bigint": "2"
+            },
+            {
+              "$bigint": "3"
+            }
           ]
         }
       ],
@@ -192,9 +298,136 @@
         "limit": 2,
         "count": 3,
         "context": "relation",
-        "model": "conf_posts",
+        "model": "ConfUserModel",
         "relation": "posts"
-      }
+      },
+      "verifies": [
+        "FR-031-01",
+        "FR-031-03"
+      ]
+    },
+    {
+      "name": "guard: the hasMany batch is read one row past hasManyHardLimit → throw (cap + 1) [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "usersWithPosts",
+      "input": {},
+      "config": {
+        "hasManyHardLimit": 1
+      },
+      "case": "guard: the hasMany batch is read one row past hasManyHardLimit → throw (cap + 1)",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
+          "params": []
+        },
+        {
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 2",
+          "params": [
+            "[1,2,3]"
+          ]
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 1,
+        "count": 2,
+        "context": "relation",
+        "model": "ConfUserModel",
+        "relation": "posts"
+      },
+      "verifies": [
+        "FR-031-01",
+        "FR-031-04"
+      ]
+    },
+    {
+      "name": "guard: the hasMany batch is read one row past hasManyHardLimit → throw (cap + 1) [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "usersWithPosts",
+      "input": {},
+      "config": {
+        "hasManyHardLimit": 1
+      },
+      "case": "guard: the hasMany batch is read one row past hasManyHardLimit → throw (cap + 1)",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
+          "params": []
+        },
+        {
+          "sql": "SELECT * FROM conf_posts WHERE conf_posts.author_id = ANY($1::bigint[]) ORDER BY id ASC LIMIT 2",
+          "params": [
+            [
+              {
+                "$bigint": "1"
+              },
+              {
+                "$bigint": "2"
+              },
+              {
+                "$bigint": "3"
+              }
+            ]
+          ]
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 1,
+        "count": 2,
+        "context": "relation",
+        "model": "ConfUserModel",
+        "relation": "posts"
+      },
+      "verifies": [
+        "FR-031-01",
+        "FR-031-04"
+      ]
+    },
+    {
+      "name": "guard: the hasMany batch is read one row past hasManyHardLimit → throw (cap + 1) [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "usersWithPosts",
+      "input": {},
+      "config": {
+        "hasManyHardLimit": 1
+      },
+      "case": "guard: the hasMany batch is read one row past hasManyHardLimit → throw (cap + 1)",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
+          "params": []
+        },
+        {
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (?, ?, ?) ORDER BY id ASC LIMIT 2",
+          "params": [
+            {
+              "$bigint": "1"
+            },
+            {
+              "$bigint": "2"
+            },
+            {
+              "$bigint": "3"
+            }
+          ]
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 1,
+        "count": 2,
+        "context": "relation",
+        "model": "ConfUserModel",
+        "relation": "posts"
+      },
+      "verifies": [
+        "FR-031-01",
+        "FR-031-04"
+      ]
     },
     {
       "name": "guard: a per-relation hardLimit override → throw [sqlite]",
@@ -204,14 +437,13 @@
       "input": {},
       "config": {},
       "case": "guard: a per-relation hardLimit override → throw",
-      "expectedCap": null,
       "expectedStatements": [
         {
           "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
           "params": []
         },
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC",
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 3",
           "params": [
             "[1,2,3]"
           ]
@@ -222,9 +454,22 @@
         "limit": 2,
         "count": 3,
         "context": "relation",
-        "model": "conf_posts",
+        "model": "ConfUserModel",
         "relation": "cappedPosts"
-      }
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-03",
+        "FR-031-04",
+        "FR-031-05",
+        "FR-031-07"
+      ]
     },
     {
       "name": "guard: a per-relation hardLimit override → throw [postgres]",
@@ -234,14 +479,13 @@
       "input": {},
       "config": {},
       "case": "guard: a per-relation hardLimit override → throw",
-      "expectedCap": null,
       "expectedStatements": [
         {
           "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
           "params": []
         },
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE conf_posts.author_id = ANY($1::bigint[]) ORDER BY id ASC",
+          "sql": "SELECT * FROM conf_posts WHERE conf_posts.author_id = ANY($1::bigint[]) ORDER BY id ASC LIMIT 3",
           "params": [
             [
               {
@@ -262,9 +506,22 @@
         "limit": 2,
         "count": 3,
         "context": "relation",
-        "model": "conf_posts",
+        "model": "ConfUserModel",
         "relation": "cappedPosts"
-      }
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-03",
+        "FR-031-04",
+        "FR-031-05",
+        "FR-031-07"
+      ]
     },
     {
       "name": "guard: a per-relation hardLimit override → throw [mysql]",
@@ -274,16 +531,23 @@
       "input": {},
       "config": {},
       "case": "guard: a per-relation hardLimit override → throw",
-      "expectedCap": null,
       "expectedStatements": [
         {
           "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
           "params": []
         },
         {
-          "sql": "SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC",
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (?, ?, ?) ORDER BY id ASC LIMIT 3",
           "params": [
-            "[1,2,3]"
+            {
+              "$bigint": "1"
+            },
+            {
+              "$bigint": "2"
+            },
+            {
+              "$bigint": "3"
+            }
           ]
         }
       ],
@@ -292,9 +556,1146 @@
         "limit": 2,
         "count": 3,
         "context": "relation",
-        "model": "conf_posts",
+        "model": "ConfUserModel",
         "relation": "cappedPosts"
-      }
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-03",
+        "FR-031-04",
+        "FR-031-05",
+        "FR-031-07"
+      ]
+    },
+    {
+      "name": "guard: a NULL in a column that holds no null → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "namesOf",
+      "input": {
+        "id": 2
+      },
+      "config": {},
+      "case": "guard: a NULL in a column that holds no null → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT * FROM conf_names WHERE id = ?",
+          "params": [
+            {
+              "$bigint": "2"
+            }
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-019-01",
+        "GEN-16-01"
+      ]
+    },
+    {
+      "name": "guard: a NULL in a column that holds no null → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "namesOf",
+      "input": {
+        "id": 2
+      },
+      "config": {},
+      "case": "guard: a NULL in a column that holds no null → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT * FROM conf_names WHERE id = $1",
+          "params": [
+            {
+              "$bigint": "2"
+            }
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-019-01",
+        "GEN-16-01"
+      ]
+    },
+    {
+      "name": "guard: a NULL in a column that holds no null → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "namesOf",
+      "input": {
+        "id": 2
+      },
+      "config": {},
+      "case": "guard: a NULL in a column that holds no null → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT * FROM conf_names WHERE id = ?",
+          "params": [
+            {
+              "$bigint": "2"
+            }
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-019-01",
+        "GEN-16-01"
+      ]
+    },
+    {
+      "name": "guard: a read over the find cap of the model → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "cappedPage",
+      "input": {},
+      "config": {},
+      "case": "guard: a read over the find cap of the model → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT * FROM conf_posts ORDER BY id ASC LIMIT 3",
+          "params": []
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 2,
+        "count": 3,
+        "context": "find",
+        "model": "ConfCappedPostModel"
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-04",
+        "FR-031-05"
+      ]
+    },
+    {
+      "name": "guard: a read over the find cap of the model → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "cappedPage",
+      "input": {},
+      "config": {},
+      "case": "guard: a read over the find cap of the model → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT * FROM conf_posts ORDER BY id ASC LIMIT 3",
+          "params": []
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 2,
+        "count": 3,
+        "context": "find",
+        "model": "ConfCappedPostModel"
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-04",
+        "FR-031-05"
+      ]
+    },
+    {
+      "name": "guard: a read over the find cap of the model → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "cappedPage",
+      "input": {},
+      "config": {},
+      "case": "guard: a read over the find cap of the model → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT * FROM conf_posts ORDER BY id ASC LIMIT 3",
+          "params": []
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 2,
+        "count": 3,
+        "context": "find",
+        "model": "ConfCappedPostModel"
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-04",
+        "FR-031-05"
+      ]
+    },
+    {
+      "name": "guard: the rows of all parents over the relation cap of the model → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "usersWithLimitedPosts",
+      "input": {},
+      "config": {},
+      "case": "guard: the rows of all parents over the relation cap of the model → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
+          "params": []
+        },
+        {
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC LIMIT 2",
+          "params": [
+            "[1,2,3]"
+          ]
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 1,
+        "count": 2,
+        "context": "relation",
+        "model": "ConfUserModel",
+        "relation": "limitedPosts"
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-04",
+        "FR-031-05"
+      ]
+    },
+    {
+      "name": "guard: the rows of all parents over the relation cap of the model → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "usersWithLimitedPosts",
+      "input": {},
+      "config": {},
+      "case": "guard: the rows of all parents over the relation cap of the model → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
+          "params": []
+        },
+        {
+          "sql": "SELECT * FROM conf_posts WHERE conf_posts.author_id = ANY($1::bigint[]) ORDER BY id ASC LIMIT 2",
+          "params": [
+            [
+              {
+                "$bigint": "1"
+              },
+              {
+                "$bigint": "2"
+              },
+              {
+                "$bigint": "3"
+              }
+            ]
+          ]
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 1,
+        "count": 2,
+        "context": "relation",
+        "model": "ConfUserModel",
+        "relation": "limitedPosts"
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-04",
+        "FR-031-05"
+      ]
+    },
+    {
+      "name": "guard: the rows of all parents over the relation cap of the model → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "usersWithLimitedPosts",
+      "input": {},
+      "config": {},
+      "case": "guard: the rows of all parents over the relation cap of the model → throw",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id, name FROM conf_users ORDER BY id ASC",
+          "params": []
+        },
+        {
+          "sql": "SELECT * FROM conf_posts WHERE author_id IN (?, ?, ?) ORDER BY id ASC LIMIT 2",
+          "params": [
+            {
+              "$bigint": "1"
+            },
+            {
+              "$bigint": "2"
+            },
+            {
+              "$bigint": "3"
+            }
+          ]
+        }
+      ],
+      "expectedError": {
+        "name": "LimitExceededError",
+        "limit": 1,
+        "count": 2,
+        "context": "relation",
+        "model": "ConfUserModel",
+        "relation": "limitedPosts"
+      },
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-031-01",
+        "FR-031-04",
+        "FR-031-05"
+      ]
+    },
+    {
+      "name": "guard: a NULL title in a create that ignores a duplicate → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "createNewDoc",
+      "input": {
+        "docId": "33333333-3333-3333-3333-333333333333",
+        "title": null
+      },
+      "config": {},
+      "case": "guard: a NULL title in a create that ignores a duplicate → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-028-02",
+        "CRUD-5-1"
+      ]
+    },
+    {
+      "name": "guard: a NULL title in a create that ignores a duplicate → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "createNewDoc",
+      "input": {
+        "docId": "33333333-3333-3333-3333-333333333333",
+        "title": null
+      },
+      "config": {},
+      "case": "guard: a NULL title in a create that ignores a duplicate → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-028-02",
+        "CRUD-5-1"
+      ]
+    },
+    {
+      "name": "guard: a NULL title in a create that ignores a duplicate → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "createNewDoc",
+      "input": {
+        "docId": "33333333-3333-3333-3333-333333333333",
+        "title": null
+      },
+      "config": {},
+      "case": "guard: a NULL title in a create that ignores a duplicate → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-028-02",
+        "CRUD-5-1"
+      ]
+    },
+    {
+      "name": "guard: a NULL post id in a list that ignores duplicates → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "createNewTagDrafts",
+      "input": {
+        "rows": [
+          {
+            "id": 100,
+            "post_id": 11,
+            "label": "there"
+          },
+          {
+            "id": 103,
+            "post_id": null,
+            "label": "x"
+          }
+        ]
+      },
+      "config": {},
+      "case": "guard: a NULL post id in a list that ignores duplicates → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-028-02",
+        "CRUD-5-1"
+      ]
+    },
+    {
+      "name": "guard: a NULL post id in a list that ignores duplicates → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "createNewTagDrafts",
+      "input": {
+        "rows": [
+          {
+            "id": 100,
+            "post_id": 11,
+            "label": "there"
+          },
+          {
+            "id": 103,
+            "post_id": null,
+            "label": "x"
+          }
+        ]
+      },
+      "config": {},
+      "case": "guard: a NULL post id in a list that ignores duplicates → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-028-02",
+        "CRUD-5-1"
+      ]
+    },
+    {
+      "name": "guard: a NULL post id in a list that ignores duplicates → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "createNewTagDrafts",
+      "input": {
+        "rows": [
+          {
+            "id": 100,
+            "post_id": 11,
+            "label": "there"
+          },
+          {
+            "id": 103,
+            "post_id": null,
+            "label": "x"
+          }
+        ]
+      },
+      "config": {},
+      "case": "guard: a NULL post id in a list that ignores duplicates → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "FR-028-02",
+        "CRUD-5-1"
+      ]
+    },
+    {
+      "name": "guard: a negative LIMIT → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "pageGiven",
+      "input": {
+        "limit": -1
+      },
+      "config": {},
+      "case": "guard: a negative LIMIT → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "COND-3"
+      ]
+    },
+    {
+      "name": "guard: a negative LIMIT → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "pageGiven",
+      "input": {
+        "limit": -1
+      },
+      "config": {},
+      "case": "guard: a negative LIMIT → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "COND-3"
+      ]
+    },
+    {
+      "name": "guard: a negative LIMIT → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "pageGiven",
+      "input": {
+        "limit": -1
+      },
+      "config": {},
+      "case": "guard: a negative LIMIT → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "COND-3"
+      ]
+    },
+    {
+      "name": "guard: a negative OFFSET → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "pageGiven",
+      "input": {
+        "limit": 2,
+        "offset": -1
+      },
+      "config": {},
+      "case": "guard: a negative OFFSET → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "COND-3"
+      ]
+    },
+    {
+      "name": "guard: a negative OFFSET → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "pageGiven",
+      "input": {
+        "limit": 2,
+        "offset": -1
+      },
+      "config": {},
+      "case": "guard: a negative OFFSET → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "COND-3"
+      ]
+    },
+    {
+      "name": "guard: a negative OFFSET → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "pageGiven",
+      "input": {
+        "limit": 2,
+        "offset": -1
+      },
+      "config": {},
+      "case": "guard: a negative OFFSET → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "COND-3"
+      ]
+    },
+    {
+      "name": "guard: a batch INSERT of no row, outside a transaction → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "createTags",
+      "input": {
+        "rows": []
+      },
+      "config": {},
+      "case": "guard: a batch INSERT of no row, outside a transaction → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-4-01"
+      ]
+    },
+    {
+      "name": "guard: a batch INSERT of no row, outside a transaction → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "createTags",
+      "input": {
+        "rows": []
+      },
+      "config": {},
+      "case": "guard: a batch INSERT of no row, outside a transaction → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-4-01"
+      ]
+    },
+    {
+      "name": "guard: a batch INSERT of no row, outside a transaction → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "createTags",
+      "input": {
+        "rows": []
+      },
+      "config": {},
+      "case": "guard: a batch INSERT of no row, outside a transaction → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-4-01"
+      ]
+    },
+    {
+      "name": "guard: a batch UPDATE of no row, outside a transaction → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "relabelTagsReturning",
+      "input": {
+        "rows": []
+      },
+      "config": {},
+      "case": "guard: a batch UPDATE of no row, outside a transaction → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-4-01"
+      ]
+    },
+    {
+      "name": "guard: a batch UPDATE of no row, outside a transaction → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "relabelTagsReturning",
+      "input": {
+        "rows": []
+      },
+      "config": {},
+      "case": "guard: a batch UPDATE of no row, outside a transaction → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-4-01"
+      ]
+    },
+    {
+      "name": "guard: a batch UPDATE of no row, outside a transaction → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "relabelTagsReturning",
+      "input": {
+        "rows": []
+      },
+      "config": {},
+      "case": "guard: a batch UPDATE of no row, outside a transaction → throw",
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-4-01"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a row → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "createFile",
+      "input": {
+        "id": 1,
+        "body": "AP8"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a row → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a row → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "createFile",
+      "input": {
+        "id": 1,
+        "body": "AP8"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a row → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_files (body, id) VALUES (decode($1, 'base64'), $2)",
+          "params": [
+            "AP8",
+            {
+              "$bigint": "1"
+            }
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a row → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "createFile",
+      "input": {
+        "id": 1,
+        "body": "AP8"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a row → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a batch INSERT → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "createFiles",
+      "input": {
+        "rows": [
+          {
+            "id": 1,
+            "body": "AP8B"
+          },
+          {
+            "id": 2,
+            "body": "x!"
+          }
+        ],
+        "sought": "AP8B"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a batch INSERT → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a batch INSERT → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "createFiles",
+      "input": {
+        "rows": [
+          {
+            "id": 1,
+            "body": "AP8B"
+          },
+          {
+            "id": 2,
+            "body": "x!"
+          }
+        ],
+        "sought": "AP8B"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a batch INSERT → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_files (body, id) SELECT decode(v.body, 'base64'), v.id FROM UNNEST($1::text[], $2::bigint[]) AS v(body, id)",
+          "params": [
+            [
+              "AP8B",
+              "x!"
+            ],
+            [
+              {
+                "$bigint": "1"
+              },
+              {
+                "$bigint": "2"
+              }
+            ]
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a batch INSERT → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "createFiles",
+      "input": {
+        "rows": [
+          {
+            "id": 1,
+            "body": "AP8B"
+          },
+          {
+            "id": 2,
+            "body": "x!"
+          }
+        ],
+        "sought": "AP8B"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a batch INSERT → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a batch UPDATE → throw [sqlite]",
+      "kind": "expect-error",
+      "dialect": "sqlite",
+      "entry": "replaceFiles",
+      "input": {
+        "id": 1,
+        "body": "AP8B",
+        "rows": [
+          {
+            "id": 1,
+            "body": "_w=="
+          }
+        ],
+        "sought": "AP8B"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a batch UPDATE → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_files (body, id) VALUES (unhex(?), ?)",
+          "params": [
+            "00ff01",
+            {
+              "$bigint": "1"
+            }
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a batch UPDATE → throw [postgres]",
+      "kind": "expect-error",
+      "dialect": "postgres",
+      "entry": "replaceFiles",
+      "input": {
+        "id": 1,
+        "body": "AP8B",
+        "rows": [
+          {
+            "id": 1,
+            "body": "_w=="
+          }
+        ],
+        "sought": "AP8B"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a batch UPDATE → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_files (body, id) VALUES (decode($1, 'base64'), $2)",
+          "params": [
+            "AP8B",
+            {
+              "$bigint": "1"
+            }
+          ]
+        },
+        {
+          "sql": "UPDATE conf_files AS t SET body = decode(v.body, 'base64') FROM UNNEST($1::bigint[], $2::text[]) AS v(id, body) WHERE t.id = v.id",
+          "params": [
+            [
+              {
+                "$bigint": "1"
+              }
+            ],
+            [
+              "_w=="
+            ]
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
+    },
+    {
+      "name": "guard: bytes that are no base64, in a batch UPDATE → throw [mysql]",
+      "kind": "expect-error",
+      "dialect": "mysql",
+      "entry": "replaceFiles",
+      "input": {
+        "id": 1,
+        "body": "AP8B",
+        "rows": [
+          {
+            "id": 1,
+            "body": "_w=="
+          }
+        ],
+        "sought": "AP8B"
+      },
+      "config": {},
+      "case": "guard: bytes that are no base64, in a batch UPDATE → throw",
+      "expectedDbState": [
+        {
+          "query": "SELECT id, LENGTH(body) AS bytes FROM conf_files ORDER BY id",
+          "rows": []
+        }
+      ],
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_files (body, id) VALUES (unhex(?), ?)",
+          "params": [
+            "00ff01",
+            {
+              "$bigint": "1"
+            }
+          ]
+        }
+      ],
+      "verifies": [
+        "GEN-1-01",
+        "GEN-2-01",
+        "GEN-15-01",
+        "CONF-1-01",
+        "FR-011-01",
+        "CR-018-01",
+        "GEN-12-5"
+      ]
     }
   ]
 }

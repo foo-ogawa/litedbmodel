@@ -1,6 +1,6 @@
 {
   "extends": "../tsconfig.json",
-  "compilerOptions": { "noEmit": true, "rootDir": "..", "module": "ES2022" },
+  "compilerOptions": { "noEmit": true, "rootDir": "..", "module": "ES2022", "baseUrl": "..", "paths": { "litedbmodel": ["src/index.ts"], "behavior-contracts/runtime": ["node_modules/behavior-contracts/dist/runtime.d.ts"], "behavior-contracts/names": ["node_modules/behavior-contracts/dist/names.d.ts"] } },
   "include": ["../src/**/*", "./**/*"],
   "exclude": ["../node_modules", "../dist"]
 }

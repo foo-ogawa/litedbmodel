@@ -1,6 +1,6 @@
 // litedbmodel v2 SCP — live PostgreSQL / MySQL driver wiring (Go, WS7g #36).
 //
-// The Go runtime already executes through the standard database/sql surface (SQLDB / TxDB), so a
+// The Go runtime already executes through the standard database/sql surface (SQLDB / txDatabase), so a
 // real Postgres (pgx stdlib) and MySQL (go-sql-driver) connection plug into the SAME seam the
 // SQLite conformance uses — the runtime is UNCHANGED. This file only supplies the connection
 // openers plus the ONE dialect divergence a raw MySQL driver can't absorb:
@@ -8,91 +8,82 @@
 //   - Postgres: pgx's database/sql driver natively binds `$N` (exactly what a `postgres`-tagged
 //     bundle renders) and supports RETURNING — nothing to adapt.
 //   - MySQL: go-sql-driver binds `?` natively (what a `mysql`-tagged bundle renders), but MySQL
-//     8.0 has NO `RETURNING`. We register a THIN wrapping database/sql driver (`mysql-scp`) whose
-//     connection intercepts `INSERT … RETURNING <cols>`: it strips RETURNING, runs the INSERT,
-//     reads LAST_INSERT_ID(), and re-selects the requested columns by the AUTO_INCREMENT PK — the
-//     dialect-behavior-by-convention the WS6 TS ScpDialect uses. Because it wraps at the driver
-//     layer, the emulation is transparent to BOTH the read seam (*sql.DB) and the write-tx seam
-//     (*sql.Tx) with no runtime.ts / write-runtime.ts change.
+//     8.0 has NO `RETURNING`. A write that yields the primary keys of its rows runs as the keys the statement's
+//     producer made for it say ([mysqlKeys], src/scp/makesql/mysql-returning.ts): the reads beside the write and the
+//     insert id, on the connection of its transaction, whichever driver opened it ([mysqlReturning]). The THIN
+//     wrapping database/sql driver this file registers (`mysql-scp`) also reads the keys of the application's own
+//     `DELETE … RETURNING` ([deleteReturning]) from its text.
 
 package litedbmodel_runtime
 
+// @implements CONF-1
 import (
 	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	gomysql "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/internal/wire"
 )
 
-// DefaultPoolSize aligns the *sql.DB pool ceiling with the read plan's default concurrency (spec).
+// defaultPoolSize aligns the *sql.DB pool ceiling with the read plan's default concurrency (spec).
 // The bc Go RunPlan fans out the independent sibling relations of a stage onto goroutines bounded by
 // plan.Concurrency (default 16), each running through the SQLDB seam; sizing the pool to match lets
 // all those concurrent siblings hold a real connection at once without queueing (#40). The write-tx
 // runs on ONE connection (a single *sql.Tx), so the pool ceiling never affects write serialization.
-const DefaultPoolSize = 16
+// @implements CONF-8
+const defaultPoolSize = 16
 
 // OpenPostgres opens a live Postgres via the pgx stdlib database/sql driver ($N native, RETURNING
 // native). dsn e.g. "postgres://user:pass@host:port/db?sslmode=disable". The pool is sized to the
 // default plan concurrency so parallel read-relation dispatch (bc#23) has connections to spend.
+// @implements CONF-1
 func OpenPostgres(dsn string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(DefaultPoolSize)
+	db.SetMaxOpenConns(defaultPoolSize)
 	if err := db.Ping(); err != nil {
 		return nil, err
 	}
 	return db, nil
 }
 
-// OpenMysql opens a live MySQL via the RETURNING-emulating "mysql-scp" driver. dsn e.g.
+// OpenMysql opens a live MySQL via the "mysql-scp" driver. dsn e.g.
 // "user:pass@tcp(host:port)/db?multiStatements=false". Pool sized to the default plan concurrency.
+// @implements CONF-1, CRUD-4
 func OpenMysql(dsn string) (*sql.DB, error) {
 	registerMysqlScp()
 	db, err := sql.Open("mysql-scp", dsn)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(DefaultPoolSize)
+	db.SetMaxOpenConns(defaultPoolSize)
 	if err := db.Ping(); err != nil {
 		return nil, err
 	}
 	return db, nil
 }
 
-// ── The RETURNING-emulating MySQL driver wrapper ───────────────────────────────
+// ── The MySQL driver wrapper ───────────────────────────────
 
-var (
-	mysqlScpOnce sync.Once
-	// The write's target table — the identifier after INSERT INTO / UPDATE / DELETE FROM.
-	writeTableRe = regexp.MustCompile(`(?is)\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	// The INSERT column list `INSERT [IGNORE] INTO <t> (c1, c2, …)` — for client-PK / conflict-key re-select.
-	insertColsRe = regexp.MustCompile(`(?is)^\s*INSERT\s+(?:IGNORE\s+)?INTO\s+[A-Za-z_][A-Za-z0-9_]*\s*\(([^)]*)\)`)
-	// An updateMany's batch JOIN predicate: `ON u.k1 = <v.k1> AND u.k2 = <v.k2> SET …`.
-	batchJoinOnRe = regexp.MustCompile(`(?is)\sON\s+(.*?)\s+SET\s`)
-	// One `AND`-joined conjunct of that predicate; group 1 is its target-side key column.
-	batchJoinConjRe = regexp.MustCompile(`^[A-Za-z0-9_]*\.?([A-Za-z0-9_]+)\s*=`)
-	andSplitRe      = regexp.MustCompile(`(?i)\s+AND\s+`)
-	// The strip-before-execute PK hint (mysql-returning.ts mysqlPkHint):
-	// ` /*scp:pk=cols;ai=<col|>[;conflict=cols[;action=ignore]]*/`.
-	pkHintRe = regexp.MustCompile(`(?is)\s*/\*scp:pk=([^;*]*);ai=([^;*]*)[^*]*\*/`)
-	// The hint's `;conflict=<cols>` field (the upsert conflict target).
-	conflictHintRe = regexp.MustCompile(`(?is);conflict=([^;*]*)`)
-	// The hint's `;action=ignore` field (an insert-or-ignore).
-	ignoreHintRe = regexp.MustCompile(`(?is);action=ignore[;*]`)
-)
+// @implements CONF-1
+var mysqlScpOnce sync.Once
 
+// @implements CRUD-4
 func registerMysqlScp() {
 	mysqlScpOnce.Do(func() {
 		sql.Register("mysql-scp", scpMysqlDriver{})
@@ -103,9 +94,11 @@ func registerMysqlScp() {
 // [scpMysqlConn]. It is a driver.DriverContext, so database/sql connects through [scpMysqlConnector]
 // with the caller's context — a checkout deadline then bounds the MySQL handshake, which the
 // driver's `timeout` (the dial only) does not.
+// @implements CRUD-4, CONF-8
 type scpMysqlDriver struct{}
 
 // Open is the driver.Driver entry: it connects through the same connector, without a deadline.
+// @implements CRUD-4, CONF-8
 func (d scpMysqlDriver) Open(name string) (driver.Conn, error) {
 	c, err := d.OpenConnector(name)
 	if err != nil {
@@ -115,16 +108,22 @@ func (d scpMysqlDriver) Open(name string) (driver.Conn, error) {
 }
 
 // OpenConnector parses the DSN once and returns the connector database/sql connects through.
+// @implements CRUD-4, CONF-8
 func (d scpMysqlDriver) OpenConnector(name string) (driver.Connector, error) {
 	cfg, err := gomysql.ParseDSN(name)
 	if err != nil {
 		return nil, err
 	}
+	// A clientFoundRows the DSN names is the user's; every other connection value is the shared default.
+	lower := strings.ToLower(name)
+	applyMysqlConnectionValues(cfg, 0, strings.Contains(lower, "clientfoundrows="))
 	return newScpMysqlConnector(cfg)
 }
 
 // newScpMysqlConnector is the one constructor of a "mysql-scp" connector: from a DSN
-// ([scpMysqlDriver.OpenConnector]) or from a config the pool factory builds ([mysqlConfig]).
+// ([scpMysqlDriver.OpenConnector]) or from a config the pool factory builds ([mysqlConfig]). Both give
+// cfg its connection values through [applyMysqlConnectionValues] first.
+// @implements CRUD-4, CONF-8
 func newScpMysqlConnector(cfg *gomysql.Config) (driver.Connector, error) {
 	base, err := gomysql.NewConnector(cfg)
 	if err != nil {
@@ -135,10 +134,12 @@ func newScpMysqlConnector(cfg *gomysql.Config) (driver.Connector, error) {
 
 // scpMysqlConnector connects with go-sql-driver's connector under the caller's context and wraps the
 // connection in [scpMysqlConn].
+// @implements CRUD-4, CONF-8
 type scpMysqlConnector struct {
 	base driver.Connector
 }
 
+// @implements CRUD-4, CONF-8
 func (c scpMysqlConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	conn, err := c.base.Connect(ctx)
 	if err != nil {
@@ -147,25 +148,56 @@ func (c scpMysqlConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	return &scpMysqlConn{base: conn}, nil
 }
 
+// @implements CRUD-4, CONF-8
 func (c scpMysqlConnector) Driver() driver.Driver { return scpMysqlDriver{} }
 
-// scpMysqlConn wraps a go-sql-driver connection, intercepting RETURNING queries. It forwards every
+// scpMysqlConn wraps a go-sql-driver connection, running the application's own DELETE … RETURNING. It forwards every
 // other driver capability to the base connection.
+// @implements CRUD-4, PERF-1
 type scpMysqlConn struct {
 	base driver.Conn
 	// inTx: a transaction is open on this connection. go-sql-driver keeps the server's status flags to
 	// itself, so it is tracked where every transaction boundary of this connection passes: [BeginTx] /
 	// the wrapped [scpMysqlTx], and the BEGIN / COMMIT / ROLLBACK the runtime's tx boundary issues
-	// through [scpMysqlConn.ExecContext] (exec_context.go WithTransactionDecidedIsolated).
+	// through [scpMysqlConn.ExecContext] (exec_context.go withTransactionDecidedIsolated). Only the
+	// application's own DELETE … RETURNING reads it ([scpMysqlConn.atomically]).
 	inTx bool
+	// unended: the COMMIT / ROLLBACK of the transaction of [scpMysqlConn.atomically] failed, and it may still be open.
+	unended bool
+	// go-sql-driver prepares, runs and closes a statement with parameters each time: three commands, where one runs a
+	// prepared statement.
+	kept keptStmts
 }
 
+// @implements CRUD-4
 func (c *scpMysqlConn) Prepare(query string) (driver.Stmt, error) { return c.base.Prepare(query) }
-func (c *scpMysqlConn) Close() error                              { return c.base.Close() }
+
+// @implements CRUD-4
+func (c *scpMysqlConn) Close() error { return c.base.Close() }
+
+// ResetSession is what database/sql calls before it hands out a pooled connection: go-sql-driver answers ErrBadConn for
+// one the server has closed, and the pool opens another.
+// @implements CRUD-4, TX-5
+func (c *scpMysqlConn) ResetSession(ctx context.Context) error {
+	if r, ok := c.base.(driver.SessionResetter); ok {
+		return r.ResetSession(ctx)
+	}
+	return nil
+}
+
+// IsValid is what database/sql asks before it takes a connection back into the pool.
+// @implements CRUD-4, TX-4
+func (c *scpMysqlConn) IsValid() bool {
+	v, ok := c.base.(driver.Validator)
+	return !c.unended && (!ok || v.IsValid())
+}
+
+// @implements CRUD-4
 func (c *scpMysqlConn) Begin() (driver.Tx, error) {
 	return c.BeginTx(context.Background(), driver.TxOptions{})
 }
 
+// @implements CRUD-4
 func (c *scpMysqlConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	var tx driver.Tx
 	var err error
@@ -182,41 +214,56 @@ func (c *scpMysqlConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driv
 }
 
 // scpMysqlTx clears the connection's [scpMysqlConn.inTx] when the transaction ends.
+// @implements CRUD-4
 type scpMysqlTx struct {
 	base driver.Tx
 	conn *scpMysqlConn
 }
 
+// @implements CRUD-4
 func (t *scpMysqlTx) Commit() error {
 	t.conn.inTx = false
 	return t.base.Commit()
 }
 
+// @implements CRUD-4
 func (t *scpMysqlTx) Rollback() error {
 	t.conn.inTx = false
 	return t.base.Rollback()
 }
 
-// txControlEffect says how a tx-control statement changes the connection's transaction state:
-// +1 opens one (BEGIN / START TRANSACTION), -1 ends it (COMMIT / ROLLBACK, not ROLLBACK TO a savepoint),
-// 0 for anything else.
+// txControlEffect says what a tx-control statement leaves on its connection: +1 a transaction open (BEGIN, START
+// TRANSACTION, a COMMIT / ROLLBACK AND CHAIN), -1 none (COMMIT [WORK] [AND NO CHAIN], the same of ROLLBACK), 0 as it
+// was (a ROLLBACK to a savepoint, a SET, a SAVEPOINT). A form of COMMIT / ROLLBACK not named here leaves it as it was,
+// so a transaction open before it is seen open after it.
+// @implements CRUD-4
 func txControlEffect(query string) int {
-	head := strings.ToUpper(strings.TrimSpace(query))
-	switch {
-	case head == "BEGIN" || strings.HasPrefix(head, "BEGIN ") || strings.HasPrefix(head, "START TRANSACTION"):
+	words := strings.Fields(strings.ToUpper(strings.TrimSuffix(strings.TrimSpace(query), ";")))
+	if len(words) == 0 {
+		return 0
+	}
+	switch first, rest := words[0], words[1:]; {
+	case first == "BEGIN" || first == "START" && len(rest) > 0 && rest[0] == "TRANSACTION":
 		return 1
-	case head == "COMMIT" || strings.HasPrefix(head, "COMMIT "):
-		return -1
-	case head == "ROLLBACK" || (strings.HasPrefix(head, "ROLLBACK ") && !strings.Contains(head, " TO ")):
-		return -1
+	case first == "COMMIT" || first == "ROLLBACK":
+		if len(rest) > 0 && rest[0] == "WORK" {
+			rest = rest[1:]
+		}
+		switch strings.Join(rest, " ") {
+		case "", "AND NO CHAIN":
+			return -1
+		case "AND CHAIN":
+			return 1
+		}
 	}
 	return 0
 }
 
-// atomically runs the RETURNING emulation's steps as ONE unit: inside the connection's open
-// transaction, or in their own BEGIN … COMMIT (ROLLBACK when a step — the fail-closed recovery
-// included — fails, so its write does not survive). The steps return MATERIALIZED rows: a live cursor
-// would block the COMMIT on this connection.
+// atomically runs the read and the write of the application's own DELETE … RETURNING as ONE unit: inside the
+// connection's open transaction, or in their own BEGIN … COMMIT (ROLLBACK when a step fails, so its write does not
+// survive). The steps return MATERIALIZED rows: a live cursor would block the COMMIT on this connection. A caller that
+// cancels does not stop the end of the transaction: the ROLLBACK runs, and the pool drops a connection it failed on.
+// @implements CRUD-4, TX-4
 func (c *scpMysqlConn) atomically(ctx context.Context, steps func() (*memRows, error)) (*memRows, error) {
 	if c.inTx {
 		return steps()
@@ -224,28 +271,38 @@ func (c *scpMysqlConn) atomically(ctx context.Context, steps func() (*memRows, e
 	if _, err := c.ExecContext(ctx, "BEGIN", nil); err != nil {
 		return nil, err
 	}
+	end := func(sql string) error {
+		_, err := c.ExecContext(context.WithoutCancel(ctx), sql, nil)
+		c.unended = err != nil
+		return err
+	}
 	rows, err := steps()
+	if err == nil {
+		err = ctx.Err() // cancelled before the COMMIT: nothing is written, and the caller is told so
+	}
 	if err != nil {
-		_, _ = c.ExecContext(ctx, "ROLLBACK", nil)
+		_ = end("ROLLBACK")
 		return nil, err
 	}
-	if _, err := c.ExecContext(ctx, "COMMIT", nil); err != nil {
+	if err := end("COMMIT"); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
-// QueryContext intercepts ANY write that declares a RETURNING — create/createMany, upsert, update,
-// updateMany, delete — running it stripped and recovering its written rows with the SELECT
-// [buildMysqlReselect] derives (id range / conflict key / batch JSON key / the write's own WHERE),
-// atomically with the write. A non-RETURNING query forwards to the base driver.
+// QueryContext runs the application's own DELETE … RETURNING ([deleteReturning]) as its keys say ([keysBefore]), in one
+// transaction, and forwards every other query to the base driver as it is written.
+// @implements CRUD-4, CRUD-4-1, PERF-1
 func (c *scpMysqlConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	rs, err := buildMysqlReselect(query)
-	if err != nil {
-		return nil, err
-	}
-	if rs != nil {
-		return c.atomically(ctx, func() (*memRows, error) { return c.returning(ctx, rs, args) })
+	if write, keys := deleteReturning(query, args); keys != nil {
+		return c.atomically(ctx, func() (*memRows, error) {
+			s := &driverKeyStatements{c: c, ctx: ctx}
+			rows, err := keysBefore[[]driver.Value](s, write, keys.before.args, keys) // the read binds the write's params
+			if err != nil {
+				return nil, err
+			}
+			return &memRows{cols: s.cols, rows: rows}, nil
+		})
 	}
 	if q, ok := c.base.(driver.QueryerContext); ok {
 		rows, err := q.QueryContext(ctx, query, args)
@@ -257,141 +314,302 @@ func (c *scpMysqlConn) QueryContext(ctx context.Context, query string, args []dr
 	return c.queryViaStmt(ctx, query, args)
 }
 
-// returning runs one RETURNING emulation's steps (the caller makes them atomic).
-func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []driver.NamedValue) (*memRows, error) {
-	// A DELETE's rows are gone once it runs, so its recovering SELECT goes FIRST (still on this
-	// connection, inside the same transaction as the delete it describes). Every other write
-	// re-selects AFTER, keyed on what the write itself produced (id range / conflict key).
-	if rs.before {
-		rows, err := c.queryViaStmt(ctx, rs.selectSQL, bindReselect(rs.binds, args, 0, 0))
-		if err != nil {
-			return nil, err
-		}
-		pre, err := drainRows(rows)
-		if err != nil {
-			return nil, err
-		}
-		_, affected, err := c.execViaStmtWithAffected(ctx, rs.writeSQL, args)
-		if err != nil {
-			return nil, err
-		}
-		// The DELETE must have removed exactly the locked pre-image.
-		if err := checkRecovered(len(pre.rows), writtenRowCount(rs.written, affected), rs.writeSQL); err != nil {
-			return nil, err
-		}
-		return pre, nil
-	}
-	if rs.lockSQL != "" {
-		// UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by the
-		// WHERE re-evaluated after it).
-		lockRows, err := c.queryViaStmt(ctx, rs.lockSQL, bindReselect(rs.lockBinds, args, 0, 0))
-		if err != nil {
-			return nil, err
-		}
-		keys, err := drainRows(lockRows)
-		if err != nil {
-			return nil, err
-		}
-		if _, _, err := c.execViaStmtWithAffected(ctx, rs.writeSQL, args); err != nil {
-			return nil, err
-		}
-		if len(keys.rows) == 0 {
-			return &memRows{cols: []string{}}, nil
-		}
-		keyArgs := []driver.NamedValue{}
-		for _, row := range keys.rows {
-			for _, v := range row {
-				keyArgs = append(keyArgs, driver.NamedValue{Ordinal: len(keyArgs) + 1, Value: v})
-			}
-		}
-		rows, err := c.queryViaStmt(ctx, keyedSelectSQL(rs, len(keys.rows)), keyArgs)
-		if err != nil {
-			return nil, err
-		}
-		recovered, err := drainRows(rows)
-		if err != nil {
-			return nil, err
-		}
-		if err := checkRecovered(len(recovered.rows), int64(len(keys.rows)), rs.writeSQL); err != nil {
-			return nil, err
-		}
-		return recovered, nil
-	}
-	if rs.anchorSQL != "" {
-		anchor, err := c.queryViaStmt(ctx, rs.anchorSQL, nil)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := drainRows(anchor); err != nil {
-			return nil, err
-		}
-	}
-	// go-sql-driver's ExecerContext returns driver.ErrSkip for a parameterized statement (it
-	// wants the prepared-statement path), so run the stripped write via a prepared statement.
-	lastID, affected, err := c.execViaStmtWithAffected(ctx, rs.writeSQL, args)
-	var dup *gomysql.MySQLError
-	if err != nil && rs.duplicateIsSkip && errors.As(err, &dup) && dup.Number == mysqlErDupEntry {
-		// An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
-		// statement rolled back).
-		return &memRows{cols: []string{}}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	// A write that wrote no row (an INSERT IGNORE that hit a conflict) returns nothing.
-	written := writtenRowCount(rs.written, affected)
-	if written == 0 {
-		return &memRows{cols: []string{}}, nil
-	}
-	selectSQL, selectArgs := narrowedSelect(rs, bindReselect(rs.binds, args, lastID, affected))
-	rows, err := c.queryViaStmt(ctx, selectSQL, selectArgs)
-	if err != nil {
-		return nil, err
-	}
-	recovered, err := drainRows(rows)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkRecovered(len(recovered.rows), written, rs.writeSQL); err != nil {
-		return nil, err
-	}
-	return recovered, nil
+// keyStatements is the one statement surface a write with the keys of its rows runs on (pool-executor.ts MysqlQueryLike):
+// the connection a generated write is given ([sqlKeyStatements]), and this runtime's MySQL connection for the
+// application's own DELETE … RETURNING ([driverKeyStatements]). R is a row a read gives.
+// @implements CRUD-4-1
+type keyStatements[R any] interface {
+	// read runs a read of keys and gives its rows.
+	read(sql string, args []any) ([]R, error)
+	// write runs the write and gives its insert id and the number of rows it wrote.
+	write(sql string, args []any) (insertID, affected int64, err error)
 }
 
-// ExecContext forwards to the base driver (writes never carry RETURNING on the exec/tx path), and
-// tracks the transaction state a tx-control statement changes ([scpMysqlConn.inTx]).
+// keysBefore runs the write `sql` whose keys are read, and their rows locked, before it (keys.before): the rows read are
+// the answer; when there is none, the write is not run.
+// @implements CRUD-4-1
+func keysBefore[R any](s keyStatements[R], sql string, args []any, keys *mysqlKeys) ([]R, error) {
+	rows, err := s.read(keys.before.sql, keys.before.args)
+	if err != nil || len(rows) == 0 {
+		return rows, err
+	}
+	_, affected, err := s.write(sql, args)
+	if err != nil {
+		return nil, err
+	}
+	return checkedKeys(keys, rows, affected, sql)
+}
+
+// checkedKeys is rows, unless the write must write as many rows as were read (keys.counted) and wrote `affected`.
+// @implements CRUD-4-1
+func checkedKeys[R any](keys *mysqlKeys, rows []R, affected int64, sql string) ([]R, error) {
+	if keys.counted && int64(len(rows)) != affected {
+		return nil, mapSqliteError(fmt.Errorf("MySQL: the write wrote %d row(s), and %d key(s) were read: '%s…'", affected, len(rows), sql[:min(len(sql), 60)]))
+	}
+	return rows, nil
+}
+
+// mysqlReturning runs the write `sql` on db and returns the primary keys of the rows it wrote as the plan of spec says
+// (pool-executor.ts mysqlReturning). db is the connection of the write's transaction — a *sql.Tx the application gives,
+// or the *sql.Conn a transaction holds — so its reads run beside it; it begins no transaction of its own: a generated
+// write runs only inside one ([checkWrite]). Nothing to read and no insert id column: one row of no column, that a row
+// was written.
+// @implements CRUD-4-1, CRUD-3
+func mysqlReturning(db SQLDB, sql string, args []any, spec *readSpec) ([]wire.WireValue, error) {
+	keys := spec.returning
+	s := sqlKeyStatements{db: db, scan: spec.scan()}
+	if keys.before != nil {
+		return keysBefore[wire.WireValue](s, sql, args, keys)
+	}
+	if keys.anchorSQL != "" {
+		if _, err := s.read(keys.anchorSQL, nil); err != nil {
+			return nil, err
+		}
+	}
+	// insert writes the records `of` says ([mysqlKeys.duplicates]); nil: a duplicate key, and nothing is written.
+	insert := func(of ...any) ([]wire.WireValue, error) {
+		id, affected, err := s.write(sql, withArgs(args, of))
+		if err != nil {
+			var dup *gomysql.MySQLError
+			if keys.skipsDuplicate && errors.As(err, &dup) && dup.Number == mysqlErDupEntry {
+				return nil, nil // Only the statement is rolled back.
+			}
+			return nil, err
+		}
+		if keys.duplicates != nil && affected == 0 {
+			return []wire.WireValue{}, nil // It left out every record.
+		}
+		if keys.after != nil {
+			bound := []any{id}
+			if keys.anchorSQL == "" {
+				bound = withArgs(keys.after.args, of)
+			}
+			rows, err := s.read(keys.after.sql, bound)
+			if err != nil {
+				return nil, err
+			}
+			return checkedKeys(keys, rows, affected, sql)
+		}
+		if keys.idColumn == "" {
+			return []wire.WireValue{wire.WireRowOf(nil)}, nil
+		}
+		return []wire.WireValue{wire.WireRowOf([]wire.WireField{{Key: keys.idColumn, Val: wire.WireInt(id)}})}, nil
+	}
+	out := []wire.WireValue{}
+	if keys.duplicates == nil {
+		rows, err := insert()
+		if err != nil || rows != nil {
+			return rows, err
+		}
+		return out, nil
+	}
+	rows, err := insert(int64(1), int64(math.MaxUint32), "[]")
+	if err != nil || rows != nil {
+		return rows, err
+	}
+	found, leftOut, err := duplicatesOf(s, args[0], keys.duplicates.sql)
+	if err != nil {
+		return nil, err
+	}
+	if len(leftOut) > 0 {
+		if rows, err = insert(int64(1), int64(math.MaxUint32), numberList(leftOut)); err != nil || rows != nil {
+			return rows, err
+		}
+	}
+	// One is a duplicate by an index that was left out, or of a row written meanwhile.
+	without := numberList(found)
+	length, err := s.read("SELECT JSON_LENGTH(?)", args[:1])
+	if err != nil {
+		return nil, err
+	}
+	n, ok := length[0].Entries[0].Val.ReadInt()
+	if !ok {
+		return nil, fmt.Errorf("MySQL: JSON_LENGTH gave %v", length[0].Entries[0].Val)
+	}
+	var left [][2]int64
+	halve := func(first, last int64) {
+		if middle := (first + last) / 2; first < last {
+			left = append(left, [2]int64{middle + 1, last}, [2]int64{first, middle})
+		}
+	}
+	halve(1, n)
+	for len(left) > 0 {
+		first, last := left[len(left)-1][0], left[len(left)-1][1]
+		left = left[:len(left)-1]
+		rows, err := insert(first, last, without)
+		if err != nil {
+			return nil, err
+		}
+		if rows != nil {
+			out = append(out, rows...)
+		} else {
+			halve(first, last)
+		}
+	}
+	return out, nil
+}
+
+// duplicatesOf is the numbers of the records of list, the JSON the write takes, that have the key of a row (found), and of
+// those with a record before them that is not left out (leftOut). ask is [mysqlKeys.duplicates].
+// @implements CRUD-5-1
+func duplicatesOf(s sqlKeyStatements, list any, ask string) (found, leftOut []int64, err error) {
+	asked, err := s.read(ask, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	statement, ok := asked[0].Entries[0].Val.ReadString()
+	if !ok {
+		return nil, nil, nil
+	}
+	rows, err := s.read(writeScales(statement, []any{list}), []any{list})
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := map[string]bool{}
+	for i := range rows {
+		n, _ := rows[i].Get("n").ReadInt()
+		is, _ := rows[i].Get("found").ReadInt()
+		text, _ := rows[i].Get("keys").ReadString()
+		keys := strings.Split(text, ",")
+		if is == 1 {
+			found = append(found, n)
+		}
+		if is == 1 || slices.ContainsFunc(keys, func(k string) bool { return taken[k] }) {
+			leftOut = append(leftOut, n)
+			continue
+		}
+		for _, k := range keys {
+			taken[k] = true
+		}
+	}
+	return found, leftOut, nil
+}
+
+// numberList is numbers as a JSON list.
+// @implements CRUD-5-1
+func numberList(numbers []int64) string {
+	out := []byte{'['}
+	for i, n := range numbers {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = strconv.AppendInt(out, n, 10)
+	}
+	return string(append(out, ']'))
+}
+
+// withArgs is args with `more` after them.
+// @implements CRUD-4-1
+func withArgs(args, more []any) []any {
+	return append(args[:len(args):len(args)], more...)
+}
+
+// sqlKeyStatements is [keyStatements] on the connection a generated write is given ([queryWith], [execWrite]); its
+// reads are read by scan, which reads the passthrough columns of the write ([readSpec.scan]).
+// @implements CRUD-4-1
+type sqlKeyStatements struct {
+	db   SQLDB
+	scan func(*sql.Rows, bool) ([]wire.WireValue, error)
+}
+
+// @implements CRUD-4-1
+func (s sqlKeyStatements) read(sql string, args []any) ([]wire.WireValue, error) {
+	return queryWith(s.db, sql, args, s.scan)
+}
+
+// @implements CRUD-4-1
+func (s sqlKeyStatements) write(sql string, args []any) (int64, int64, error) {
+	affected, id, err := execWrite(s.db, sql, args)
+	return id, affected, err
+}
+
+// driverKeyStatements is [keyStatements] on this runtime's MySQL connection, for the application's own DELETE …
+// RETURNING; cols are the columns of the rows it read last.
+// @implements CRUD-4-1
+type driverKeyStatements struct {
+	c    *scpMysqlConn
+	ctx  context.Context //nolint:containedctx // the context of the one driver call it runs in
+	cols []string
+}
+
+// @implements CRUD-4-1
+func (s *driverKeyStatements) read(sql string, args []any) ([][]driver.Value, error) {
+	rows, err := s.c.queryViaStmt(s.ctx, sql, namedValues(args))
+	if err != nil {
+		return nil, err
+	}
+	read, err := drainRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	s.cols = read.cols
+	return read.rows, nil
+}
+
+// @implements CRUD-4-1
+func (s *driverKeyStatements) write(sql string, args []any) (int64, int64, error) {
+	return s.c.execViaStmtWithAffected(s.ctx, sql, namedValues(args))
+}
+
+// ExecContext forwards to the base driver, and tracks the transaction state a tx-control statement changes
+// ([scpMysqlConn.inTx]).
+// @implements CRUD-4, PERF-1, RAW-2-2
 func (c *scpMysqlConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	e, ok := c.base.(driver.ExecerContext)
 	if !ok {
 		return nil, driver.ErrSkip
 	}
 	res, err := e.ExecContext(ctx, query, args)
-	switch effect := txControlEffect(query); {
+	if err == driver.ErrSkip {
+		return c.execViaStmt(ctx, query, args)
+	}
+	c.track(query, err)
+	return res, err
+}
+
+// track keeps [scpMysqlConn.inTx] after query ran, or failed with err. MySQL commits before some statements by itself, also
+// before one that fails, and a deadlock undoes the whole transaction.
+// @implements CRUD-4, TX-10-3
+func (c *scpMysqlConn) track(query string, err error) {
+	if err != nil && c.inTx && undoneByServer(nil, err) {
+		c.inTx = false
+		return
+	}
+	first := strings.TrimSpace(query)
+	for _, word := range []string{"INSERT", "UPDATE", "DELETE", "SELECT", "WITH"} {
+		if len(first) > len(word) && strings.EqualFold(first[:len(word)], word) {
+			return
+		}
+	}
+	sql := commentRe.ReplaceAllString(query, " ")
+	switch effect := txControlEffect(sql); {
 	case effect > 0 && err == nil:
 		c.inTx = true
-	case effect < 0:
+	case effect < 0, commitsFirstRe.MatchString(sql) && !temporaryRe.MatchString(sql):
 		// A COMMIT / ROLLBACK that errored leaves the connection in an unknown state; the runtime
 		// destroys such a connection rather than reuse it.
 		c.inTx = false
 	}
-	return res, err
 }
 
-// execViaStmtWithAffected prepares + executes a parameterized statement via the base driver's
-// statement path (used for the RETURNING-emulation INSERT, which the base ExecerContext skips),
-// returning the LAST_INSERT_ID and the affected-row count (for the AUTO_INCREMENT range re-select).
-func (c *scpMysqlConn) execViaStmtWithAffected(ctx context.Context, query string, args []driver.NamedValue) (int64, int64, error) {
-	stmt, err := c.prepareStmt(ctx, query)
+// execViaStmt executes a statement with parameters through its prepared statement ([scpMysqlConn.stmt]).
+// @implements PERF-1
+func (c *scpMysqlConn) execViaStmt(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	stmt, err := c.stmt(ctx, query)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
-	defer stmt.Close()
-	var res driver.Result
 	if se, ok := stmt.(driver.StmtExecContext); ok {
-		res, err = se.ExecContext(ctx, args)
-	} else {
-		res, err = stmt.Exec(namedToValues(args)) //nolint:staticcheck
+		return se.ExecContext(ctx, args)
 	}
+	return stmt.Exec(namedToValues(args)) //nolint:staticcheck
+}
+
+// execViaStmtWithAffected is [scpMysqlConn.execViaStmt] with the insert id and the number of rows the write wrote, which
+// the application's own DELETE … RETURNING answers by ([driverKeyStatements]).
+// @implements CRUD-4, PERF-1
+func (c *scpMysqlConn) execViaStmtWithAffected(ctx context.Context, query string, args []driver.NamedValue) (int64, int64, error) {
+	res, err := c.execViaStmt(ctx, query, args)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -406,675 +624,73 @@ func (c *scpMysqlConn) execViaStmtWithAffected(ctx context.Context, query string
 	return lastID, affected, nil
 }
 
-// ── The MySQL RETURNING re-select derivation (the go member of the 5-language SSoT) ───────────
+// ── What a write on MySQL yields the primary keys of its rows by ───────────
+
+// mysqlKeys is the TS `_WrittenKeys` (src/scp/leaf-transport.ts) as the write runs it ([mysqlReturning], [keysBefore]),
+// made by the producer of the statement (src/scp/makesql/mysql-returning.ts) and read by the leaf ([writtenKeysOf]):
 //
-// MySQL parses no RETURNING. A write that declares one is run STRIPPED and its written rows recovered
-// by a SELECT on the SAME connection — keyed on whatever identifies them. The derivation mirrors
-// src/scp/makesql/mysql-returning.ts, rust livedb.rs build_mysql_reselect, python driver.py and php
-// LiveDb.php exactly, so every runtime returns the same rows for the same write.
-
-// reselectBind says how ONE `?` of the recovering SELECT is bound.
-type reselectBind struct {
-	kind  string // "lastId" | "highId" | "json" | "param"
-	index int    // for "param": the write's own param index
-}
-
-// mysqlReselect is a write→re-select plan: the stripped write, the recovering SELECT, and its binds.
-type mysqlReselect struct {
-	writeSQL  string
-	selectSQL string
-	binds     []reselectBind
-	// written says how many rows the write wrote ([writtenRowCount]): "affected", or "" when not
-	// countable (an upsert / UPDATE / DELETE).
-	written string
-	// anchorSQL is a consistent read run BEFORE the write in the same transaction ("" ⇒ none): a bulk
-	// INSERT's AUTO_INCREMENT ids are not consecutive, and anchoring the read view first hides the rows
-	// other sessions insert meanwhile from the recovering SELECT (mysql-returning.ts anchorSql).
+//   - before: read, and the rows locked, first. The rows are the answer; when there is none, the write is not run.
+//   - after: read after the write. The rows are the answer.
+//   - neither: the answer is one row, `{ <idColumn>: <insert id> }`, or one of no column when idColumn is "".
+//
+// @implements CRUD-4-1
+type mysqlKeys struct {
+	// idColumn is the column the insert id is the value of, "" when none is.
+	idColumn string
+	before   *keyRead
+	after    *keyRead
+	// anchorSQL is run before the write, "" when there is none. With it, after binds the insert id alone.
 	anchorSQL string
-	// lockSQL is an UPDATE's lock-and-key step, run BEFORE the write ("" ⇒ none): `SELECT <pk> … WHERE
-	// <where> … FOR UPDATE` names — and locks — exactly the rows the UPDATE is about to write (bound by
-	// lockBinds). Its rows are recovered by THOSE keys: selectSQL is then the head
-	// `SELECT <cols> FROM <table> WHERE (<pk>) IN ` that [keyedSelectSQL] completes.
-	lockSQL   string
-	lockBinds []reselectBind
-	// keyCols are the key columns lockSQL reads, in order (the declared PK).
-	keyCols []string
-	// duplicateIsSkip marks a single-row insert-or-ignore (mysql-returning.ts duplicateIsSkip): writeSQL
-	// is the PLAIN INSERT — its no-op `ON DUPLICATE KEY UPDATE c = c` tail removed — so a conflict on ANY
-	// unique key raises the duplicate-key error ([mysqlErDupEntry]) instead of silently doing nothing.
-	// That error IS the skipped conflict: MySQL rolls back only the statement, and the write returns no
-	// rows. No affected count is read and no lock is taken, so it holds under every isolation level.
-	duplicateIsSkip bool
-	// textKeys are the key columns of a batch re-select that reads them as text (nil ⇒ none):
-	// [narrowedSelect] adds a condition that compares their numbers exactly.
-	textKeys []string
-	// before runs the SELECT BEFORE the write. Only a DELETE needs it: its rows are gone once it has
-	// run, so the pre-image IS the written row set.
-	before bool
+	// counted: fail unless the write wrote as many rows as were read.
+	counted bool
+	// skipsDuplicate: a duplicate key (error 1062) is a row that was left out — the answer is empty.
+	skipsDuplicate bool
+	// duplicates, of a list, read once a duplicate failed the write: the text of a statement over the list, the first param
+	// of the write, or NULL. The rows of that one are its records, in order, that have the key of a row (`found`) or of
+	// another record, by any unique index; `keys` names the keys a record has in common with others. The write and after have
+	// three more params: the first and the last record they are of, and a JSON list of the numbers they leave out.
+	duplicates *keyRead
 }
 
-// parsePkHint extracts the PK columns + AUTO_INCREMENT column from the ` /*scp:pk=…;ai=…*/` hint
-// (mysql-returning.ts mysqlPkHint). Absent hint → (nil, ""), the legacy `id`-keyed path.
-func parsePkHint(returningCols string) ([]string, string) {
-	hm := pkHintRe.FindStringSubmatch(returningCols)
-	if hm == nil {
-		return nil, ""
-	}
-	var cols []string
-	for _, c := range strings.Split(hm[1], ",") {
-		if t := strings.TrimSpace(c); t != "" {
-			cols = append(cols, t)
-		}
-	}
-	return cols, strings.TrimSpace(hm[2])
+// keyRead is a read of primary keys: its statement, complete, and its params.
+// @implements CRUD-4-1
+type keyRead struct {
+	sql  string
+	args []any
 }
 
-// parseConflictHint extracts the `;conflict=<cols>` field (the upsert conflict target). Empty ⇒ not
-// an upsert.
-func parseConflictHint(hintRegion string) []string {
-	m := conflictHintRe.FindStringSubmatch(hintRegion)
+// deleteReturningRe is `DELETE FROM <table> … WHERE … RETURNING <columns>`: the write without its RETURNING, the table,
+// the text from the table to the RETURNING, and the columns.
+// @implements RAW-2-1
+var deleteReturningRe = regexp.MustCompile(`(?is)^\s*(delete\s+from\s+(\S+)(.*?\swhere\s.*))\sreturning\s(.+)$`)
+
+// deleteReturning is the write and its keys for `DELETE FROM t WHERE … RETURNING …` of the application's own SQL
+// (mysql-returning.ts deleteReturning): its rows are read, and locked, before the write, with the write's params. The
+// other writes need the primary key of the table, which a text does not say: MySQL is sent their RETURNING, and refuses
+// it. A statement that does not begin with DELETE (its first six characters after the leading white space, in any case)
+// is not read further, and has no keys.
+// and has no keys.
+// @implements RAW-2-1
+func deleteReturning(sql string, args []driver.NamedValue) (string, *mysqlKeys) {
+	const word = "delete"
+	head := strings.TrimLeft(sql, " \t\r\n\f\v")
+	if len(head) < len(word) || !strings.EqualFold(head[:len(word)], word) {
+		return sql, nil
+	}
+	m := deleteReturningRe.FindStringSubmatch(sql)
 	if m == nil {
-		return nil
+		return sql, nil
 	}
-	var cols []string
-	for _, c := range strings.Split(m[1], ",") {
-		if t := strings.TrimSpace(c); t != "" {
-			cols = append(cols, t)
-		}
-	}
-	return cols
+	return m[1], &mysqlKeys{before: &keyRead{sql: "SELECT " + m[4] + " FROM " + m[2] + m[3] + " FOR UPDATE", args: anyValues(args)}, counted: true}
 }
 
-// splitTrim splits a comma list into trimmed, non-empty entries.
-func splitTrim(s string) []string {
-	out := []string{}
-	for _, c := range strings.Split(s, ",") {
-		if t := strings.TrimSpace(c); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-// updateBatchKeys is EVERY JOIN key column of an updateMany — the target-side column of each
-// `AND`-joined conjunct of `ON u.k1 = <v.k1> AND u.k2 = <v.k2> SET …` (json-batch.ts
-// mysqlUpdateManyJson). A composite key keyed on its first column alone names rows the write never
-// touched. nil ⇒ the predicate (or one of its conjuncts) does not parse.
-func updateBatchKeys(writeSQL string) []string {
-	m := batchJoinOnRe.FindStringSubmatch(writeSQL)
-	if m == nil {
-		return nil
-	}
-	keys := []string{}
-	for _, conj := range andSplitRe.Split(m[1], -1) {
-		km := batchJoinConjRe.FindStringSubmatch(strings.TrimSpace(conj))
-		if km == nil {
-			return nil
-		}
-		keys = append(keys, km[1])
-	}
-	return keys
-}
-
-// batchReadConjRe is one `u.<k> = <expr>` conjunct of an updateMany's ON, the read expression kept.
-var batchReadConjRe = regexp.MustCompile(`(?s)^[A-Za-z0-9_]*\.?([A-Za-z0-9_]+)\s*=\s*(.+)$`)
-var batchSourceAliasRe = regexp.MustCompile(`(?i)^\s+(?:AS\s+)?([A-Za-z0-9_]+)`)
-var insertSelectRe = regexp.MustCompile(`(?i)\)\s*SELECT\s+`)
-
-// batchReads is how a BATCH write reads its rows out of its ONE JSON payload (mysql-returning.ts
-// batchReads): its `JSON_TABLE(?, '$[*]' COLUMNS(…))` source with the alias it gives it, verbatim, and
-// the expression it reads each key-able column with — an updateMany's `ON u.<k> = <expr>`, an INSERT's
-// SELECT list by INSERT column position. The recovering SELECT reuses both as they are, so it compares
-// every key EXACTLY as the write did: a COLUMNS declaration alone does not say how (a JSON column is
-// read both as unquoted text and as a JSON value). ok=false when the write reads no JSON_TABLE. A
-// conjunct / select item that does not parse leaves its column out — the caller fails it closed.
-func batchReads(writeSQL string, insertCols []string) (source string, reads map[string]string, ok bool) {
-	lower := strings.ToLower(writeSQL)
-	jt := strings.Index(lower, "json_table(")
-	if jt < 0 {
-		return "", nil, false
-	}
-	// The JSON_TABLE(…) call: its own parentheses at depth 0, skipping quoted paths.
-	end, depth, quoted := -1, 0, false
-	for i := jt + len("json_table"); i < len(writeSQL) && end < 0; i++ {
-		switch ch := writeSQL[i]; {
-		case quoted:
-			quoted = ch != '\''
-		case ch == '\'':
-			quoted = true
-		case ch == '(':
-			depth++
-		case ch == ')':
-			depth--
-			if depth == 0 {
-				end = i
-			}
-		}
-	}
-	if end < 0 {
-		return "", nil, false
-	}
-	alias := batchSourceAliasRe.FindStringSubmatch(writeSQL[end+1:])
-	if alias == nil {
-		return "", nil, false
-	}
-	source = writeSQL[jt:end+1] + " AS " + alias[1]
-	reads = map[string]string{}
-	if strings.HasPrefix(lower, "update") {
-		if on := batchJoinOnRe.FindStringSubmatch(writeSQL); on != nil {
-			for _, conj := range andSplitRe.Split(on[1], -1) {
-				if m := batchReadConjRe.FindStringSubmatch(strings.TrimSpace(conj)); m != nil {
-					reads[m[1]] = strings.TrimSpace(m[2])
-				}
-			}
-		}
-		return source, reads, true
-	}
-	sel := insertSelectRe.FindStringIndex(writeSQL)
-	from := strings.Index(lower, " from json_table(")
-	if sel != nil && from > sel[0] {
-		items := splitTopLevel(writeSQL[sel[1]:from])
-		if len(items) == len(insertCols) {
-			for i, c := range insertCols {
-				reads[c] = items[i]
-			}
-		}
-	}
-	return source, reads, true
-}
-
-// splitTopLevel splits a comma list on the commas at its own depth (outside parentheses and quotes);
-// entries trimmed (mysql-returning.ts splitTopLevel).
-func splitTopLevel(list string) []string {
-	out := []string{}
-	depth, quoted, start := 0, false, 0
-	for i := 0; i < len(list); i++ {
-		switch ch := list[i]; {
-		case quoted:
-			quoted = ch != '\''
-		case ch == '\'':
-			quoted = true
-		case ch == '(':
-			depth++
-		case ch == ')':
-			depth--
-		case ch == ',' && depth == 0:
-			out = append(out, strings.TrimSpace(list[start:i]))
-			start = i + 1
-		}
-	}
-	return append(out, strings.TrimSpace(list[start:]))
-}
-
-// valuesRowsRe is a `VALUES (?, …), (?, …)` list whose every value is a bare `?` (then the end of the
-// write, or its ON DUPLICATE KEY UPDATE) — mysql-returning.ts valuesRows.
-var valuesRowsRe = regexp.MustCompile(`(?i)\)\s*VALUES\s*(\(\s*\?(?:\s*,\s*\?)*\s*\)(?:\s*,\s*\(\s*\?(?:\s*,\s*\?)*\s*\))*)\s*(?:ON\s+DUPLICATE\s+KEY\s+UPDATE\b|$)`)
-var valuesTupleRe = regexp.MustCompile(`\([^)]*\)`)
-
-// valuesRows is how many rows a VALUES INSERT writes when EVERY value is a bare `?` (each tuple then
-// binds its ncols params in column order, so row r's column c is param r*ncols + c), else -1: a value
-// that is an SQL expression (NOW(), a cast) moves every `?` after it, so no column's param position is
-// known (mysql-returning.ts valuesRows).
-func valuesRows(writeSQL string, ncols int) int {
-	m := valuesRowsRe.FindStringSubmatch(writeSQL)
-	if m == nil {
-		return -1
-	}
-	tuples := valuesTupleRe.FindAllString(m[1], -1)
-	for _, t := range tuples {
-		if strings.Count(t, "?") != ncols {
-			return -1
-		}
-	}
-	return len(tuples)
-}
-
-func columnIndex(xs []string, want string) int {
-	for i, x := range xs {
-		if x == want {
-			return i
-		}
-	}
-	return -1
-}
-
-// buildMysqlReselect derives the RETURNING recovery for `sql`, or nil when the statement declares no
-// RETURNING (the caller runs it unchanged). Fail-closed: a RETURNING write whose key cannot be
-// identified is an ERROR, never a silent empty row set.
-func buildMysqlReselect(sql string) (*mysqlReselect, error) {
-	lower := strings.ToLower(sql)
-	retPos := strings.LastIndex(lower, " returning ")
-	if retPos < 0 {
-		return nil, nil
-	}
-	hintRegion := sql[retPos:]
-	cols := strings.TrimSpace(pkHintRe.ReplaceAllString(sql[retPos+len(" returning "):], ""))
-	pkCols, autoInc := parsePkHint(hintRegion)
-	conflict := parseConflictHint(hintRegion)
-	writeSQL := strings.TrimSpace(pkHintRe.ReplaceAllString(sql[:retPos], ""))
-	// An insert-or-ignore is spelled `ON DUPLICATE KEY UPDATE c = c` — it reads like an upsert, but it
-	// writes NOTHING on a conflict. It runs as the plain INSERT instead, so the conflict it skips is a
-	// duplicate-key error rather than a no-op that reports like an insert (duplicateIsSkip).
-	odku := strings.Index(strings.ToLower(writeSQL), " on duplicate key update ")
-	duplicateIsSkip := ignoreHintRe.MatchString(hintRegion) && odku >= 0
-	if duplicateIsSkip {
-		writeSQL = strings.TrimSpace(writeSQL[:odku])
-	}
-	wl := strings.ToLower(writeSQL)
-	// skip carries duplicateIsSkip onto an INSERT's recovery.
-	skip := func(rs *mysqlReselect, err error) (*mysqlReselect, error) {
-		if rs != nil {
-			rs.duplicateIsSkip = duplicateIsSkip
-		}
-		return rs, err
-	}
-
-	tm := writeTableRe.FindStringSubmatch(writeSQL)
-	if tm == nil {
-		return nil, fmt.Errorf("scp write(mysql): cannot parse the target table of %q", writeSQL)
-	}
-	table := tm[1]
-	orderBy := ""
-	if len(pkCols) > 0 {
-		orderBy = " ORDER BY " + strings.Join(pkCols, ", ")
-	}
-	isBatch := strings.Contains(wl, "json_table(")
-	insertCols := []string{}
-	if cm := insertColsRe.FindStringSubmatch(writeSQL); cm != nil {
-		insertCols = splitTrim(cm[1])
-	}
-	// Recover a BATCH write's rows by reading its key TUPLES back out of the SAME JSON payload it bound —
-	// every key column, never the first alone (a composite key's first column names other rows too) —
-	// through the write's OWN JSON_TABLE source and the write's OWN read expression of each key
-	// ([batchReads]), so each key compares EXACTLY as the write compared or wrote it. Any other read can
-	// compare differently: a key the write reads as a JSON value (v.k) or as a BIGINT, re-read as the
-	// JSON_UNQUOTE string, is compared with a BIGINT column as DOUBLE, which past 2^53 matches the
-	// neighbouring keys too. A key with no read expression in the write fails closed.
-	jsonSelect := func(keys []string, what, written string) (*mysqlReselect, error) {
-		source, readOf, ok := batchReads(writeSQL, insertCols)
-		if !ok {
-			return nil, fmt.Errorf("scp write(mysql): cannot parse the JSON_TABLE source of %q", writeSQL)
-		}
-		reads := make([]string, len(keys))
-		for i, k := range keys {
-			read, found := readOf[k]
-			if !found {
-				return nil, fmt.Errorf("scp write(mysql): %s column %q has no read expression in %q, so its rows cannot be matched the way it wrote them", what, k, writeSQL)
-			}
-			reads[i] = read
-		}
-		var textKeys []string
-		for _, read := range reads {
-			if strings.HasPrefix(strings.ToUpper(read), "JSON_UNQUOTE(") {
-				textKeys = keys
-			}
-		}
-		return &mysqlReselect{writeSQL: writeSQL, textKeys: textKeys, selectSQL: fmt.Sprintf(
-			"SELECT %s FROM %s WHERE (%s) IN (SELECT %s FROM %s)%s",
-			cols, table, strings.Join(keys, ", "), strings.Join(reads, ", "), source, orderBy,
-		), binds: []reselectBind{{kind: "json"}}, written: written}, nil
-	}
-	// Recover a VALUES INSERT's rows by EVERY key column of EVERY row, each bound from its own param —
-	// row r's column c (its INSERT column position) is param r*ncols + c ([valuesRows]). Keying a
-	// multi-row INSERT by its first row alone would drop the rest.
-	keyedByInsertParams := func(keys []string, what, written string) (*mysqlReselect, error) {
-		positions := []int{}
-		for _, k := range keys {
-			idx := columnIndex(insertCols, k)
-			if idx < 0 {
-				return nil, fmt.Errorf("scp write(mysql): %s column %q is not among the INSERT columns of %q", what, k, writeSQL)
-			}
-			positions = append(positions, idx)
-		}
-		rows := valuesRows(writeSQL, len(insertCols))
-		if rows < 0 {
-			return nil, fmt.Errorf("scp write(mysql): the %s of %q cannot be bound from its params — a VALUES value that is not a bare `?` moves the param of every column after it", what, writeSQL)
-		}
-		binds := []reselectBind{}
-		for r := 0; r < rows; r++ {
-			for _, c := range positions {
-				binds = append(binds, reselectBind{kind: "param", index: r*len(insertCols) + c})
-			}
-		}
-		var where string
-		if rows == 1 {
-			conds := make([]string, len(keys))
-			for i, k := range keys {
-				conds[i] = k + " = ?"
-			}
-			where = strings.Join(conds, " AND ")
-		} else {
-			marks := make([]string, len(keys))
-			for i := range marks {
-				marks[i] = "?"
-			}
-			tuples := make([]string, rows)
-			for i := range tuples {
-				tuples[i] = "(" + strings.Join(marks, ", ") + ")"
-			}
-			where = "(" + strings.Join(keys, ", ") + ") IN (" + strings.Join(tuples, ", ") + ")"
-		}
-		return &mysqlReselect{writeSQL: writeSQL, selectSQL: fmt.Sprintf(
-			"SELECT %s FROM %s WHERE %s%s", cols, table, where, orderBy,
-		), binds: binds, written: written}, nil
-	}
-	upsert := strings.Contains(wl, "on duplicate key update")
-	if duplicateIsSkip && isBatch {
-		return nil, fmt.Errorf("scp write(mysql): a batch insert-or-ignore…RETURNING is an INSERT IGNORE, not an ON DUPLICATE KEY UPDATE (%q)", writeSQL)
-	}
-
-	// upsert / upsertMany — by EVERY column of the CONFLICT key. MySQL does not report which row an ON
-	// DUPLICATE KEY UPDATE touched, so the AUTO_INCREMENT range is wrong as soon as a row was updated.
-	if strings.HasPrefix(wl, "insert") && upsert {
-		if len(conflict) == 0 {
-			return nil, fmt.Errorf("scp write(mysql): an upsert…RETURNING needs its conflict key in the pk hint (%q)", writeSQL)
-		}
-		if isBatch {
-			return jsonSelect(conflict, "conflict key", "")
-		}
-		return keyedByInsertParams(conflict, "conflict key", "")
-	}
-
-	// create / createMany / insert-or-ignore — by the AUTO_INCREMENT range [LAST_INSERT_ID, +affected),
-	// or by the client-supplied PK values pulled from the INSERT params by column position (UUID /
-	// composite). Recovered only when it wrote a row, and only as many rows as it wrote ([writtenRowCount]).
-	if strings.HasPrefix(wl, "insert") {
-		if autoInc != "" && len(pkCols) == 1 && pkCols[0] == autoInc && isBatch {
-			// createMany (a bulk INSERT…SELECT): its ids start at LAST_INSERT_ID but need not be
-			// consecutive, so the bare range would name other sessions' rows and miss our own. Every id
-			// it allocated is ≥ LAST_INSERT_ID; the anchored read view hides other sessions' rows; the
-			// count check fails the rest closed.
-			return &mysqlReselect{writeSQL: writeSQL, selectSQL: fmt.Sprintf(
-				"SELECT %s FROM %s WHERE %s >= ?%s", cols, table, autoInc, orderBy,
-			), binds: []reselectBind{{kind: "lastId"}}, written: "affected", anchorSQL: "SELECT 1 FROM " + table + " LIMIT 1"}, nil
-		}
-		if autoInc != "" && len(pkCols) == 1 && pkCols[0] == autoInc {
-			// A single-row / multi-VALUES INSERT reserves its ids up front, so they ARE consecutive.
-			return skip(&mysqlReselect{writeSQL: writeSQL, selectSQL: fmt.Sprintf(
-				"SELECT %s FROM %s WHERE %s >= ? AND %s < ?%s", cols, table, autoInc, autoInc, orderBy,
-			), binds: []reselectBind{{kind: "lastId"}, {kind: "highId"}}, written: "affected"}, nil)
-		}
-		if len(pkCols) == 0 {
-			return nil, fmt.Errorf("scp write(mysql): an INSERT…RETURNING carries no pk hint, so its written rows cannot be identified (%q). The producer must pass the model's declared primary key", writeSQL)
-		}
-		// createMany with a CLIENT-supplied key: the statement binds ONE JSON payload, not one param per
-		// key, so the key tuples are read back out of that SAME payload (as upsertMany does). A batch
-		// `INSERT IGNORE` reads back pre-existing rows too, so its count check fails it closed.
-		if isBatch {
-			return jsonSelect(pkCols, "PK", "affected")
-		}
-		return skip(keyedByInsertParams(pkCols, "PK", "affected"))
-	}
-
-	// updateMany — by EVERY batch JOIN key column, re-selected from the SAME JSON payload the write bound.
-	if strings.HasPrefix(wl, "update") && isBatch {
-		keys := updateBatchKeys(writeSQL)
-		if keys == nil {
-			return nil, fmt.Errorf("scp write(mysql): cannot parse the batch JOIN key of %q", writeSQL)
-		}
-		return jsonSelect(keys, "JOIN key", "")
-	}
-
-	// update / delete — the rows the write's OWN WHERE predicate names, bound from the write's own
-	// params. The DELETE re-selects BEFORE it, since afterwards there is nothing left to describe.
-	wherePos := strings.LastIndex(wl, " where ")
-	if wherePos < 0 {
-		return nil, fmt.Errorf("scp write(mysql): a write…RETURNING needs a WHERE to recover its rows (%q)", writeSQL)
-	}
-	whereSQL := strings.TrimSpace(writeSQL[wherePos+len(" where "):])
-	binds := []reselectBind{}
-	for n, at := 0, nextPlaceholder(writeSQL, 0); at >= 0; n, at = n+1, nextPlaceholder(writeSQL, at+1) {
-		if at > wherePos {
-			binds = append(binds, reselectBind{kind: "param", index: n})
-		}
-	}
-	// The DELETE: its pre-image is a LOCKING read — it reads the latest committed rows (not an older
-	// snapshot) and holds them, so no other session can remove them first — and the DELETE must remove
-	// exactly those rows: its affected count is checked against the pre-image ("affected").
-	if strings.HasPrefix(wl, "delete") {
-		return &mysqlReselect{
-			writeSQL:  writeSQL,
-			selectSQL: fmt.Sprintf("SELECT %s FROM %s WHERE %s%s FOR UPDATE", cols, table, whereSQL, orderBy),
-			binds:     binds,
-			written:   "affected",
-			before:    true,
-		}, nil
-	}
-	// The UPDATE: lock the rows its WHERE names and read their keys BEFORE the write, then recover the
-	// written rows (carrying their new values) by those keys — never by the WHERE re-evaluated after it.
-	if len(pkCols) == 0 {
-		return nil, fmt.Errorf("scp write(mysql): an UPDATE…RETURNING carries no pk hint, so the rows it writes cannot be keyed (%q). The producer must pass the model's declared primary key", writeSQL)
-	}
-	return &mysqlReselect{
-		writeSQL:  writeSQL,
-		selectSQL: fmt.Sprintf("SELECT %s FROM %s WHERE (%s) IN ", cols, table, strings.Join(pkCols, ", ")),
-		lockSQL:   fmt.Sprintf("SELECT %s FROM %s WHERE %s%s FOR UPDATE", strings.Join(pkCols, ", "), table, whereSQL, orderBy),
-		lockBinds: binds,
-		keyCols:   pkCols,
-	}, nil
-}
-
-// keyedSelectSQL completes an UPDATE's selectSQL for `rows` locked keys (mysql-returning.ts
-// keyedSelectSql): one `(?, …)` tuple per row, ordered by the declared PK.
-func keyedSelectSQL(rs *mysqlReselect, rows int) string {
-	marks := make([]string, len(rs.keyCols))
-	for i := range marks {
-		marks[i] = "?"
-	}
-	tuple := "(" + strings.Join(marks, ", ") + ")"
-	tuples := make([]string, rows)
-	for i := range tuples {
-		tuples[i] = tuple
-	}
-	return rs.selectSQL + "(" + strings.Join(tuples, ", ") + ") ORDER BY " + strings.Join(rs.keyCols, ", ")
-}
-
-// writtenRowCount is how many rows the write wrote, from its own result (mysql-returning.ts
-// writtenRowCount): "affected" — the affected count (a plain INSERT / INSERT IGNORE never updates a row,
-// so CLIENT_FOUND_ROWS cannot change it). -1 ⇒ not countable.
-func writtenRowCount(written string, affected int64) int64 {
-	if written == "affected" {
-		return affected
-	}
-	return -1
-}
-
-// mysqlErDupEntry is MySQL's duplicate-key error (ER_DUP_ENTRY): the conflict a duplicateIsSkip write
-// skipped (mysql-returning.ts MYSQL_ER_DUP_ENTRY).
+// mysqlErDupEntry is MySQL's duplicate-key error (ER_DUP_ENTRY; mysql-returning.ts MYSQL_ER_DUP_ENTRY).
+// @implements CRUD-5-1
 const mysqlErDupEntry = 1062
 
-// checkRecovered fails closed when the recovered row count differs from the count the write wrote: the
-// SELECT then named rows the write did not write (or missed ones it did).
-func checkRecovered(recovered int, written int64, writeSQL string) error {
-	if written >= 0 && int64(recovered) != written {
-		return fmt.Errorf("scp write(mysql): the write wrote %d row(s) but its RETURNING recovery found %d — refusing to return rows it cannot attribute to this write (%q)", written, recovered, writeSQL)
-	}
-	return nil
-}
-
-// bindReselect binds the recovering SELECT's `?`s against the write's params + the write's result.
-func bindReselect(binds []reselectBind, args []driver.NamedValue, lastID, affected int64) []driver.NamedValue {
-	out := make([]driver.NamedValue, 0, len(binds))
-	at := func(i int) driver.Value {
-		if i >= 0 && i < len(args) {
-			return args[i].Value
-		}
-		return nil
-	}
-	for _, b := range binds {
-		var v driver.Value
-		switch b.kind {
-		case "lastId":
-			v = lastID
-		case "highId":
-			// A write that wrote no row is never re-selected ([writtenRowCount] 0 ⇒ no rows), so
-			// `affected` ≥ 1 here.
-			v = lastID + affected
-		case "json":
-			v = at(0)
-		default:
-			v = at(b.index)
-		}
-		out = append(out, driver.NamedValue{Ordinal: len(out) + 1, Value: v})
-	}
-	return out
-}
-
-// exactNumberRe is a plain number: one sign, ASCII digits, at most one point, no exponent and no blank.
-var exactNumberRe = regexp.MustCompile(`^[+-]?([0-9]*)(?:\.([0-9]*))?$`)
-
-// isExactNumber reports whether text is a plain number a MySQL DECIMAL holds: 65 digits at most, 30 of them
-// decimals. Only such a text is written into a SQL.
-func isExactNumber(text string) bool {
-	m := exactNumberRe.FindStringSubmatch(text)
-	if m == nil {
-		return false
-	}
-	digits, decimals := len(m[1])+len(m[2]), len(m[2])
-	return digits > 0 && digits <= 65 && decimals <= 30
-}
-
-// integerKeys reports whether every value the JSON payload gives a key column is an integer below 2^53 in magnitude. It reads
-// the text after each key (an unescaped quote cannot occur inside a JSON string), without decoding the payload, and
-// is false also where the text does not say.
-func integerKeys(payload []byte, keys []string) bool {
-	for _, key := range keys {
-		name, found := []byte(`"`+key+`":`), false
-		for from := 0; ; {
-			at := bytes.Index(payload[from:], name)
-			if at < 0 {
-				break
-			}
-			at += from
-			from = at + len(name)
-			if at > 0 && payload[at-1] == '\\' {
-				continue
-			}
-			end := from
-			if end < len(payload) && payload[end] == '-' {
-				end++
-			}
-			magnitude, digits := int64(0), 0
-			for ; end < len(payload) && payload[end] >= '0' && payload[end] <= '9' && digits <= 16; end++ {
-				magnitude, digits = magnitude*10+int64(payload[end]-'0'), digits+1
-			}
-			if digits == 0 || digits > 16 || magnitude >= 1<<53 || end == len(payload) || (payload[end] != ',' && payload[end] != '}') {
-				return false
-			}
-			found = true
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
-// narrowedSelect is the recovering SELECT of a batch write and the values it binds (mysql-returning.ts
-// narrowedSelect). MySQL compares a key read as text with a DECIMAL or BIGINT column as DOUBLE, which finds
-// other keys too. So a key written as the text of a number is also named either by its number (exact for a
-// numeric column) or by its text against the column's own text (CONCAT: an ENUM or SET, which a number would
-// compare by its index). Numbers are written into the SQL, so the statement binds no more values for them. Keys
-// that are all integers below 2^53 in magnitude need none of this.
-func narrowedSelect(rs *mysqlReselect, args []driver.NamedValue) (string, []driver.NamedValue) {
-	if len(rs.textKeys) == 0 {
-		return rs.selectSQL, args
-	}
-	var payload []byte
-	switch p := args[0].Value.(type) {
-	case string:
-		payload = []byte(p)
-	case []byte:
-		payload = p
-	default:
-		return rs.selectSQL, args
-	}
-	if integerKeys(payload, rs.textKeys) {
-		return rs.selectSQL, args
-	}
-	var records []map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	if decoder.Decode(&records) != nil {
-		return rs.selectSQL, args
-	}
-	var bound []driver.Value // the values of the `?`s of one list; both lists take them in the same order
-	byNumber, byText := make([]string, len(records)), make([]string, len(records))
-	numbers, texts := make([]string, len(rs.textKeys)), make([]string, len(rs.textKeys))
-	found := false
-	for r, record := range records {
-		for i, key := range rs.textKeys {
-			value, ok := record[key]
-			if !ok {
-				return rs.selectSQL, args
-			}
-			// An integer below 2^53 in magnitude is compared exactly by the write's own comparison.
-			exactInt := false
-			if n, isNumber := value.(json.Number); isNumber {
-				if !isExactNumber(n.String()) {
-					return rs.selectSQL, args
-				}
-				integer, err := n.Int64()
-				exactInt = err == nil && integer > -(1<<53) && integer < 1<<53
-				value = n.String()
-			}
-			if text, isText := value.(string); isText && isExactNumber(text) {
-				numbers[i], texts[i] = text, "'"+text+"'"
-				found = found || !exactInt
-				continue
-			}
-			switch value.(type) {
-			case nil, bool, string:
-				numbers[i], texts[i] = "?", "?"
-				bound = append(bound, value)
-			default:
-				return rs.selectSQL, args
-			}
-		}
-		byNumber[r] = "(" + strings.Join(numbers, ", ") + ")"
-		byText[r] = "(" + strings.Join(texts, ", ") + ")"
-	}
-	if !found {
-		return rs.selectSQL, args
-	}
-	head, tail, _ := strings.Cut(rs.selectSQL, " WHERE ")
-	named := func(lists ...[]driver.Value) []driver.NamedValue {
-		var values []driver.NamedValue
-		for _, list := range lists {
-			for _, v := range list {
-				values = append(values, driver.NamedValue{Ordinal: len(values) + 1, Value: v})
-			}
-		}
-		return values
-	}
-	// One column: the write's own predicate names a text or a date exactly, so only a number column is narrowed.
-	// A date must not be: MySQL reads a number of a list as a date only where every item of the list is one.
-	if len(rs.textKeys) == 1 {
-		key := rs.textKeys[0]
-		query := fmt.Sprintf("%s WHERE (COERCIBILITY(%s) < 5 OR COERCIBILITY(IFNULL(%s, %s)) < 5 OR %s IN (%s)) AND %s", head,
-			key, key, key, key, strings.Join(byNumber, ", "), tail)
-		return query, named(bound, namedToValues(args))
-	}
-	concat := make([]string, len(rs.textKeys))
-	for i, key := range rs.textKeys {
-		concat[i] = "CONCAT(" + key + ")"
-	}
-	// Nor does it in a one-row list of several columns, so one row is compared column by column.
-	numbered := "(" + strings.Join(rs.textKeys, ", ") + ") IN (" + strings.Join(byNumber, ", ") + ")"
-	if len(records) == 1 {
-		equal := make([]string, len(rs.textKeys))
-		for i, key := range rs.textKeys {
-			equal[i] = key + " = " + numbers[i]
-		}
-		numbered = strings.Join(equal, " AND ")
-	}
-	query := fmt.Sprintf("%s WHERE ((%s) OR (%s) IN (%s)) AND %s", head,
-		numbered, strings.Join(concat, ", "), strings.Join(byText, ", "), tail)
-	return query, named(bound, bound, namedToValues(args))
-}
-
-// drainRows materializes a driver.Rows into memory and closes it — the DELETE pre-image must be read
-// BEFORE the delete runs on the same connection (a live cursor would block the write).
+// drainRows materializes a driver.Rows into memory and closes it — a read beside a write runs on the same
+// connection before the next statement (a live cursor would block it).
+// @implements CRUD-4
 func drainRows(rows driver.Rows) (*memRows, error) {
 	defer rows.Close()
 	cols := append([]string{}, rows.Columns()...)
@@ -1087,7 +703,7 @@ func drainRows(rows driver.Rows) (*memRows, error) {
 			}
 			return nil, err
 		}
-		// The bytes of a cell are the driver's own buffer, which the next read on the connection overwrites.
+		// The driver writes the next row over the bytes of this one.
 		for i, v := range buf {
 			if b, ok := v.([]byte); ok {
 				buf[i] = bytes.Clone(b)
@@ -1098,15 +714,21 @@ func drainRows(rows driver.Rows) (*memRows, error) {
 	return &memRows{cols: cols, rows: out}, nil
 }
 
-// memRows is an in-memory driver.Rows (the drained DELETE pre-image).
+// memRows is an in-memory driver.Rows (a drained read).
+// @implements CRUD-4
 type memRows struct {
 	cols []string
 	rows [][]driver.Value
 	i    int
 }
 
+// @implements CRUD-4
 func (m *memRows) Columns() []string { return m.cols }
-func (m *memRows) Close() error      { return nil }
+
+// @implements CRUD-4
+func (m *memRows) Close() error { return nil }
+
+// @implements CRUD-4
 func (m *memRows) Next(dest []driver.Value) error {
 	if m.i >= len(m.rows) {
 		return io.EOF
@@ -1116,29 +738,31 @@ func (m *memRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-// queryViaStmt prepares + queries a parameterized statement via the base driver's statement path.
+// queryViaStmt queries a statement with parameters through its prepared statement ([scpMysqlConn.stmt]).
+// @implements PERF-1
 func (c *scpMysqlConn) queryViaStmt(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	stmt, err := c.prepareStmt(ctx, query)
+	stmt, err := c.stmt(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	// The statement must outlive the returned Rows; wrap so Close() releases both.
 	if sq, ok := stmt.(driver.StmtQueryContext); ok {
-		rows, err := sq.QueryContext(ctx, args)
-		if err != nil {
-			stmt.Close()
-			return nil, err
-		}
-		return &stmtRows{Rows: rows, stmt: stmt}, nil
+		return sq.QueryContext(ctx, args)
 	}
-	rows, err := stmt.Query(namedToValues(args)) //nolint:staticcheck
-	if err != nil {
-		stmt.Close()
-		return nil, err
-	}
-	return &stmtRows{Rows: rows, stmt: stmt}, nil
+	return stmt.Query(namedToValues(args)) //nolint:staticcheck
 }
 
+// stmt is the statement prepared for query on this connection, prepared on its first use.
+// @implements PERF-1
+func (c *scpMysqlConn) stmt(ctx context.Context, query string) (driver.Stmt, error) {
+	st, err := c.kept.of(query, func() (driver.Stmt, error) { return c.prepareStmt(ctx, query) })
+	if err != nil {
+		return nil, err
+	}
+	st.busy = false // a connection of MySQL has one open result at a time
+	return st.Stmt, nil
+}
+
+// @implements PERF-1
 func (c *scpMysqlConn) prepareStmt(ctx context.Context, query string) (driver.Stmt, error) {
 	if pc, ok := c.base.(driver.ConnPrepareContext); ok {
 		return pc.PrepareContext(ctx, query)
@@ -1146,6 +770,7 @@ func (c *scpMysqlConn) prepareStmt(ctx context.Context, query string) (driver.St
 	return c.base.Prepare(query)
 }
 
+// @implements PERF-1
 func namedToValues(args []driver.NamedValue) []driver.Value {
 	out := make([]driver.Value, len(args))
 	for i, a := range args {
@@ -1154,19 +779,26 @@ func namedToValues(args []driver.NamedValue) []driver.Value {
 	return out
 }
 
-// stmtRows keeps the owning prepared statement alive for the lifetime of the rows, closing both.
-type stmtRows struct {
-	driver.Rows
-	stmt driver.Stmt
+// anyValues is the values of a driver call's params, as [keyStatements] binds them.
+// @implements CRUD-4-1
+func anyValues(args []driver.NamedValue) []any {
+	out := make([]any, len(args))
+	for i, a := range args {
+		out[i] = a.Value
+	}
+	return out
 }
 
-func (r *stmtRows) Close() error {
-	err := r.Rows.Close()
-	if cerr := r.stmt.Close(); err == nil {
-		err = cerr
+// namedValues is params as a driver call binds them.
+// @implements CRUD-4-1
+func namedValues(args []any) []driver.NamedValue {
+	out := make([]driver.NamedValue, len(args))
+	for i, a := range args {
+		out[i] = driver.NamedValue{Ordinal: i + 1, Value: a}
 	}
-	return err
+	return out
 }
 
 // Ensure the base's resource cleanup is reachable (defensive; go-sql-driver implements io.Closer).
+// @implements CRUD-4
 var _ io.Closer = (*scpMysqlConn)(nil)

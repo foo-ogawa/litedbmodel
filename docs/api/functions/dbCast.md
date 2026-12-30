@@ -6,7 +6,7 @@
 function dbCast(value: unknown, sqlType: string, operator?: string): DBCast;
 ```
 
-Defined in: [DBValues.ts:698](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L698)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create a type-cast value
 
@@ -20,5 +20,9 @@ Create a type-cast value
 
 ## Returns
 
-`DBCast`
+[`DBCast`](../classes/DBCast.md)
 
+
+<!--@embedoc:api_examples name="dbCast"-->
+<!-- no example -->
+<!--@embedoc:end-->

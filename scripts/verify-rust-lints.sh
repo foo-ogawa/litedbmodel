@@ -10,10 +10,13 @@
 #
 # `npm run gates:check` separately asserts that CI's list covers every Cargo.toml under rust/, so this
 # file cannot silently fall behind a new crate.
+# @implements CI-4
 set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../rust" && pwd)" || exit 1
 
+# @implements CI-4
 fail=0
+# @implements CI-4
 run() {
   printf '   %-92s' "$*"
   if out="$("$@" 2>&1)"; then
@@ -25,6 +28,7 @@ run() {
   fi
 }
 
+# @implements CI-4
 run cargo fmt --all -- --check
 run cargo check --locked
 run cargo clippy -p litedbmodel_runtime --features livedb --all-targets -- -D warnings
@@ -36,5 +40,6 @@ run cargo clippy --manifest-path orm_bench/Cargo.toml --features livedb --all-ta
 run cargo fmt --manifest-path orm_bench_sdk/Cargo.toml --all -- --check
 run cargo clippy --manifest-path orm_bench_sdk/Cargo.toml --features livedb --all-targets -- -D warnings
 
+# @implements CI-4
 [ "$fail" -eq 0 ] || { echo "✗ $fail rust lint command(s) failed."; exit 1; }
 echo "✓ all 10 rust fmt/clippy commands clean (5 crates)"

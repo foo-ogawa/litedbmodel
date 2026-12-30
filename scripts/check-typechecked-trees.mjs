@@ -43,9 +43,11 @@ import { globSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// @implements CI-3
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'));
 
 /** The TS trees `tsconfig.json` leaves uncompiled, and the project file that covers each. */
+// @implements CI-3
 const PROJECTS = [
   { project: 'test/tsconfig.json', tree: 'test tree', globs: ['test/**/*.ts'] },
   {
@@ -56,6 +58,7 @@ const PROJECTS = [
 ];
 
 /** Run tsc for a project, returning {status, out}. A type error is an expected outcome, not a crash. */
+// @implements CI-3
 function tsc(project, ...args) {
   try {
     return { status: 0, out: execFileSync('npx', ['tsc', '-p', project, ...args], { cwd: ROOT, encoding: 'utf8' }) };
@@ -65,7 +68,9 @@ function tsc(project, ...args) {
   }
 }
 
+// @implements CI-3
 let checkedTotal = 0;
+// @implements CI-3
 for (const { project, tree, globs } of PROJECTS) {
   // ── 1. COVERAGE: is every source file actually in the program? ─────────────────
   const onDisk = globs
@@ -119,6 +124,7 @@ for (const { project, tree, globs } of PROJECTS) {
   checkedTotal += onDisk.length;
 }
 
+// @implements CI-3
 console.log(
   `✅ check-typechecked-trees: ${checkedTotal} file(s) across ${PROJECTS.length} project(s) that \`tsconfig.json\` does not compile.`,
 );

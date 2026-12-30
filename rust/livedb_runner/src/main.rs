@@ -1,8 +1,8 @@
 // litedbmodel SCP LIVE-DB conformance — the Rust leg (#36 WS7g; leaf/emitter cutover #141, #163).
 //
 // What runs here is the module bc GENERATED for this language from the SAME declaration the TS leg
-// runs (conformance/harness.ts → emitBehaviorModule → `bc generate --lang rust-typed-native`, one
-// module per live dialect in `src/gen/<dialect>.rs`, written by conformance/gen-livedb.ts). Nothing
+// runs (conformance/declarations.ts → lowerBehaviors → `bc generate --lang rust-typed-native`, one
+// module per dialect in `src/gen/<dialect>.rs`, written by conformance/gen-livedb.ts). Nothing
 // is replayed from a serialized bundle: a leaf-executed module needs a LIVE in-process handle, which
 // is why the recorder-era bundle-replay model is gone.
 //
@@ -11,29 +11,31 @@
 // each entry is invoked by its SIGNATURE inside that scope; the `callEntry` switch is the sanctioned
 // signature-direct call table on `vector.entry`, not a per-endpoint exec seam.
 //
-// Every vector is compared against what the TS leg observed on the SAME server for the SAME dialect
+// Every vector is compared against what the TS leg observed on the SAME database for the SAME dialect
 // (conformance/vectors-livedb/livedb.json): the ORDERED statements the leaf handed the driver (captured
-// at the driver contact point via a thin tap Driver — the SAME layer the python `_TapDriver` taps), the
+// by a SQL-level middleware), the
 // FULL nested typed result (relation children and their field VALUES included — a row count is not a
 // check, #150), and the resulting DB state for a write.
 //
 // REAL DBs, no mock, NO silent skip: if PG or MySQL is unreachable this ERRORS OUT LOUDLY (exit 3).
+// SQLite is a database file in the temporary directory, removed when the runner ends.
 // Emits the machine-readable JSON summary the orchestrator expects as its LAST stdout line:
 //
-//   {"lang":"rust-livedb","suites":{"livedb-pg":{..},"livedb-mysql":{..}},"total_pass",...}
+//   {"lang":"rust-livedb","suites":{"livedb-sqlite":{..},"livedb-pg":{..},"livedb-mysql":{..}},"total_pass",...}
 //
 // Exit: 0 all pass, 1 any fail, 2 corpus-version mismatch / usage, 3 DB unreachable.
 
 // The live-DB drivers (PostgresDriver / MysqlDriver) are behind the runtime's `livedb` feature, so the
 // runner is only meaningful with `--features livedb` (the LEGS invocation always passes it, and the
-// SQLite conformance bar keeps the runner out of the default build). Without it, fail LOUDLY.
+// runner is kept out of the default build). Without it, fail LOUDLY.
+// @implements GEN-2
 #[cfg(not(feature = "livedb"))]
 fn main() {
     eprintln!("FATAL: livedb_runner must be built with --features livedb");
     std::process::exit(2);
 }
 
-// The bc-generated covered modules, one per live dialect (emitter OUTPUT — never hand-edited). The
+// The bc-generated covered modules, one per dialect (emitter OUTPUT — never hand-edited). The
 // nested relation outTypes bc names `Row_child` are non-camel-case TYPES, and the covered de-box is not
 // this runner's code to lint, so the generated tree is held OUT of the runner's lint gate here.
 #[cfg(feature = "livedb")]
@@ -47,8 +49,10 @@ fn main() {
 mod gen {
     pub mod mysql;
     pub mod postgres;
+    pub mod sqlite;
 }
 
+// @implements GEN-2, GEN-15
 #[cfg(feature = "livedb")]
 fn main() {
     std::process::exit(imp::run());
@@ -56,18 +60,27 @@ fn main() {
 
 #[cfg(feature = "livedb")]
 mod imp {
-    use std::cell::RefCell;
+    #[cfg(test)]
+    mod hooks;
 
+    /// The tests of this crate seed the same tables: one runs at a time.
+    #[cfg(test)]
+    pub(crate) static TABLES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    use std::sync::{Arc, Mutex};
+
+    use litedbmodel_runtime::internal::ExecDdl;
+    use litedbmodel_runtime::internal::WireValue;
     use litedbmodel_runtime::{
-        for_driver, with_ambient_context, BehaviorError, Driver, MysqlDriver, PostgresDriver,
-        PreparedStatement, RunInfo, SessionConnection, SqlFailure, TxConnection, Value, WireValue,
+        create_middleware, for_driver, use_middleware, with_ambient_context,
+        with_ambient_transaction, BehaviorError, Driver, LimitExceededError, MysqlDriver,
+        PostgresDriver, SqlFailure, SqlHookFn, SqlNext, SqliteDriver, Value,
     };
     use serde_json::{Map, Number, Value as J};
 
-    use crate::gen::{mysql as my, postgres as pg};
-
     /// The corpus schema version this leg supports (harness CORPUS_VERSION — fail-closed on a mismatch,
     /// exactly as the python/php/go legs do).
+    // @implements GEN-2, GEN-15
     const SUPPORTED_CORPUS_VERSION: i64 = 5;
 
     // ── canonical comparison ────────────────────────────────────────────────────────────────────────
@@ -81,6 +94,7 @@ mod imp {
     // ordered; the corpus rows are DB-column-ordered — canon removes the difference), the SAME way the
     // go/py/php canon do.
 
+    // @implements GEN-2, GEN-15
     fn canon(v: &J) -> String {
         match v {
             J::Null => "null".to_string(),
@@ -117,6 +131,7 @@ mod imp {
 
     /// Fold a JSON number to canon text: an integer prints plain; an INTEGRAL float prints as the
     /// integer it denotes; a fractional float prints its shortest round-trip form.
+    // @implements GEN-2, GEN-15
     fn canon_number(n: &Number) -> String {
         if let Some(i) = n.as_i64() {
             return i.to_string();
@@ -133,6 +148,7 @@ mod imp {
         n.to_string()
     }
 
+    // @implements GEN-2, GEN-15
     fn num_f64(f: f64) -> J {
         Number::from_f64(f).map(J::Number).unwrap_or(J::Null)
     }
@@ -146,806 +162,842 @@ mod imp {
     // This is HARNESS glue (the rust twin of go's reflect lowering), not business logic — no SQL, no
     // dialect branch, no result reshaping.
 
+    // @implements GEN-2, GEN-15
     trait ToCompare {
+        // @implements GEN-2, GEN-15
         fn to_compare(&self) -> J;
+
+        /// It with the relations `want` has, each read as an application reads it: by the method of the row.
+        // @implements GEN-2, REL-8
+        fn with(&self, _want: &J) -> Result<J, BehaviorError> {
+            Ok(self.to_compare())
+        }
     }
 
+    // @implements GEN-2, GEN-15
+    impl ToCompare for bool {
+        // @implements GEN-2, GEN-15
+        fn to_compare(&self) -> J {
+            J::Bool(*self)
+        }
+    }
+    // @implements GEN-2, GEN-15
     impl ToCompare for f64 {
+        // @implements GEN-2, GEN-15
         fn to_compare(&self) -> J {
             num_f64(*self)
         }
     }
+    // @implements GEN-2, GEN-15
     impl ToCompare for i64 {
+        // @implements GEN-2, GEN-15
         fn to_compare(&self) -> J {
             J::Number(Number::from(*self))
         }
     }
+    // @implements GEN-2, GEN-15
     impl ToCompare for String {
+        // @implements GEN-2, GEN-15
         fn to_compare(&self) -> J {
             J::String(self.clone())
         }
     }
+    // @implements GEN-2, GEN-15
     impl<T: ToCompare> ToCompare for Option<T> {
+        // @implements GEN-2, GEN-15
         fn to_compare(&self) -> J {
             match self {
                 Some(v) => v.to_compare(),
                 None => J::Null,
             }
         }
+        // @implements GEN-2, REL-8
+        fn with(&self, want: &J) -> Result<J, BehaviorError> {
+            self.as_ref().map_or(Ok(J::Null), |v| v.with(want))
+        }
     }
-    impl<T: ToCompare> ToCompare for Vec<T> {
+    // @implements GEN-2, GEN-15
+    impl<T: ToCompare> ToCompare for &T {
+        // @implements GEN-2, GEN-15
+        fn to_compare(&self) -> J {
+            (*self).to_compare()
+        }
+        // @implements GEN-2, REL-8
+        fn with(&self, want: &J) -> Result<J, BehaviorError> {
+            (*self).with(want)
+        }
+    }
+    // @implements GEN-2, GEN-15
+    impl<T: ToCompare> ToCompare for &[T] {
+        // @implements GEN-2, GEN-15
         fn to_compare(&self) -> J {
             J::Array(self.iter().map(ToCompare::to_compare).collect())
         }
+        // @implements GEN-2, REL-8
+        fn with(&self, want: &J) -> Result<J, BehaviorError> {
+            let rows = self.iter().enumerate();
+            rows.map(|(i, row)| row.with(&want[i]))
+                .collect::<Result<_, _>>()
+                .map(J::Array)
+        }
+    }
+    // @implements GEN-2, GEN-15
+    impl<T: ToCompare> ToCompare for Vec<T> {
+        // @implements GEN-2, GEN-15
+        fn to_compare(&self) -> J {
+            self.as_slice().to_compare()
+        }
+        // @implements GEN-2, REL-8
+        fn with(&self, want: &J) -> Result<J, BehaviorError> {
+            self.as_slice().with(want)
+        }
     }
 
-    macro_rules! impl_to_compare {
-        ($($m:ident)::+ { $($f:ident),+ $(,)? }) => {
-            impl ToCompare for $($m)::+ {
-                fn to_compare(&self) -> J {
-                    let mut o = Map::new();
-                    $( o.insert(stringify!($f).to_string(), self.$f.to_compare()); )+
-                    J::Object(o)
-                }
+    // @implements GEN-2, GEN-15
+    impl ToCompare for () {
+        // @implements GEN-2, GEN-15
+        fn to_compare(&self) -> J {
+            J::Null
+        }
+    }
+
+    // @implements GEN-2, GEN-15
+    /// The name of the declaration that the generated code has as `name`: a word of the language is written `r#type` or `self_`.
+    // @implements GEN-2, GEN-15
+    macro_rules! declared {
+        ($name:ident) => {
+            match stringify!($name) {
+                "self_" => "self",
+                "super_" => "super",
+                name => name.trim_start_matches("r#"),
             }
         };
     }
 
-    // The outType of every entry `callEntry` dispatches — for BOTH dialect modules (same declaration,
-    // so the same fields). Only the endpoints the live-DB corpus actually carries are here (the
-    // config-gated capped/uncapped/top relation reads are excluded by gen-livedb.ts, so their structs
-    // are not lowered).
-    impl_to_compare!(pg::PostsRow {
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::PostsRow {
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::PostsTopRow {
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::PostsTopRow {
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::PageRow { id, title });
-    impl_to_compare!(my::PageRow { id, title });
-    impl_to_compare!(pg::PostsByIdsRow { id, title });
-    impl_to_compare!(my::PostsByIdsRow { id, title });
-    impl_to_compare!(pg::FeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::FeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::PagedFeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::PagedFeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::OptionalOnlyFeedRow {
-        author_id,
-        id,
-        status
-    });
-    impl_to_compare!(my::OptionalOnlyFeedRow {
-        author_id,
-        id,
-        status
-    });
-    impl_to_compare!(pg::QuotedOrderFeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::QuotedOrderFeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::QuotedWhereOrderFeedRow { id, status, title });
-    impl_to_compare!(my::QuotedWhereOrderFeedRow { id, status, title });
-    impl_to_compare!(pg::ViewFeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::ViewFeedRow {
-        author_id,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::UsersWithPostsRow { id, name, posts });
-    impl_to_compare!(my::UsersWithPostsRow { id, name, posts });
-    impl_to_compare!(pg::UsersWithPostsRow_posts {
-        author_id,
-        created_at,
-        id,
-        status,
-        tags,
-        title
-    });
-    impl_to_compare!(my::UsersWithPostsRow_posts {
-        author_id,
-        created_at,
-        id,
-        status,
-        tags,
-        title
-    });
-    impl_to_compare!(pg::UsersWithPostsRow_posts_tags { id, label, post_id });
-    impl_to_compare!(my::UsersWithPostsRow_posts_tags { id, label, post_id });
-    impl_to_compare!(pg::PostsWithAuthorRow {
-        author,
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::PostsWithAuthorRow {
-        author,
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::PostsWithAuthorRow_author {
-        id,
-        name,
-        post_count
-    });
-    impl_to_compare!(my::PostsWithAuthorRow_author {
-        id,
-        name,
-        post_count
-    });
-    impl_to_compare!(pg::NotesRow {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(pg::NotesByAuthorRow {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(pg::UsersWithFilteredRelationsRow {
-        id,
-        latestNote,
-        livePosts,
-        name,
-        notes
-    });
-    impl_to_compare!(pg::UsersWithFilteredRelationsRow_latestNote {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(pg::UsersWithFilteredRelationsRow_livePosts {
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(pg::UsersWithFilteredRelationsRow_notes {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(my::NotesRow {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(my::NotesByAuthorRow {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(my::UsersWithFilteredRelationsRow {
-        id,
-        latestNote,
-        livePosts,
-        name,
-        notes
-    });
-    impl_to_compare!(my::UsersWithFilteredRelationsRow_latestNote {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(my::UsersWithFilteredRelationsRow_livePosts {
-        author_id,
-        created_at,
-        id,
-        status,
-        title
-    });
-    impl_to_compare!(my::UsersWithFilteredRelationsRow_notes {
-        archived,
-        author_id,
-        body,
-        id
-    });
-    impl_to_compare!(pg::WriteSummary {
-        changes,
-        lastInsertRowid
-    });
-    impl_to_compare!(my::WriteSummary {
-        changes,
-        lastInsertRowid
-    });
-    impl_to_compare!(pg::CreatePostReturningRow { id, title });
-    impl_to_compare!(my::CreatePostReturningRow { id, title });
-    impl_to_compare!(pg::RenamePostReturningRow { id, title });
-    impl_to_compare!(my::RenamePostReturningRow { id, title });
-    impl_to_compare!(pg::RemovePostReturningRow { id, title });
-    impl_to_compare!(my::RemovePostReturningRow { id, title });
-    impl_to_compare!(pg::RestatusPostsReturningRow { id, status });
-    impl_to_compare!(my::RestatusPostsReturningRow { id, status });
-    impl_to_compare!(pg::RemovePostsByAuthorReturningRow { id, title });
-    impl_to_compare!(my::RemovePostsByAuthorReturningRow { id, title });
-    impl_to_compare!(pg::TypedRowsRow {
-        flag,
-        id,
-        label,
-        ts
-    });
-    impl_to_compare!(my::TypedRowsRow {
-        flag,
-        id,
-        label,
-        ts
-    });
-    impl_to_compare!(pg::CreateDocRow { doc_id, title });
-    impl_to_compare!(my::CreateDocRow { doc_id, title });
-    impl_to_compare!(pg::CreateLineRow {
-        line_no,
-        order_id,
-        sku
-    });
-    impl_to_compare!(my::CreateLineRow {
-        line_no,
-        order_id,
-        sku
-    });
-    impl_to_compare!(pg::CreateTagsReturningRow { id, label });
-    impl_to_compare!(my::CreateTagsReturningRow { id, label });
-    impl_to_compare!(pg::RelabelTagsReturningRow { id, label });
-    impl_to_compare!(my::RelabelTagsReturningRow { id, label });
-    impl_to_compare!(pg::RemoveTagsReturningRow { id, label });
-    impl_to_compare!(my::RemoveTagsReturningRow { id, label });
-    impl_to_compare!(pg::StampsAtRow { id });
-    impl_to_compare!(my::StampsAtRow { id });
-    impl_to_compare!(pg::StampsInRow { id });
-    impl_to_compare!(my::StampsInRow { id });
-
-    // ── input decode (corpus JSON → the entry's positional native args) ───────────────────────────────
-
-    fn in_i64(o: &J, k: &str) -> i64 {
-        o.get(k)
-            .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
-            .unwrap_or(0)
+    // @implements GEN-2, GEN-15
+    macro_rules! impl_to_compare {
+        ($($row:ident { $($f:ident),+ $(; $($relation:ident),+)? })+) => {
+            $(impl ToCompare for g::$row {
+                fn to_compare(&self) -> J {
+                    let mut o = Map::new();
+                    $( o.insert(declared!($f).to_string(), self.$f.to_compare()); )+
+                    J::Object(o)
+                }
+                fn with(&self, want: &J) -> Result<J, BehaviorError> {
+                    let mut o = Map::new();
+                    $( o.insert(declared!($f).to_string(), self.$f.with(&want[declared!($f)])?); )+
+                    $($( if let Some(of) = want.get(declared!($relation)) {
+                        o.insert(declared!($relation).to_string(), self.$relation()?.with(of)?);
+                    } )+)?
+                    Ok(J::Object(o))
+                }
+            })+
+        };
     }
-    /// An optional predicate input (Feed's `status` / `since`): absent or JSON null ⇒ None (the SKIP-drop
-    /// case) — the same nil the go `optStr` yields.
-    fn in_opt_str(o: &J, k: &str) -> Option<String> {
-        match o.get(k) {
-            None | Some(J::Null) => None,
-            Some(v) => v.as_str().map(str::to_string),
+
+    // ── the input of a vector, as the arguments of a generated function ─────────────────────────────────
+
+    // @implements GEN-2, GEN-15
+    trait FromInput {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self;
+    }
+    // @implements GEN-2, GEN-15
+    impl FromInput for i64 {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self {
+            // An integer past 2^53, which a JSON number of the corpus cannot hold, is tagged.
+            let tagged = || v["$bigint"].as_str()?.parse().ok();
+            v.as_i64().or_else(tagged).expect("an integer")
         }
     }
-    /// The INT twin of `in_opt_str` (PagedFeed's `minId` cursor) — the go `optI64`.
-    fn in_opt_i64(o: &J, k: &str) -> Option<i64> {
-        match o.get(k) {
-            None | Some(J::Null) => None,
-            Some(v) => v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)),
+    // @implements GEN-2, GEN-15
+    impl FromInput for f64 {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self {
+            v.as_f64().expect("a number")
         }
     }
-    fn in_i64s(o: &J, k: &str) -> Vec<i64> {
-        o.get(k)
-            .and_then(J::as_array)
-            .map(|a| {
-                a.iter()
-                    .map(|e| {
-                        e.as_i64()
-                            .or_else(|| e.as_f64().map(|f| f as i64))
-                            .unwrap_or(0)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+    // @implements GEN-2, GEN-15
+    impl FromInput for bool {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self {
+            v.as_bool().expect("a boolean")
+        }
     }
-    /// A NULL-able column array (PG's one-array-per-column UNNEST bind): `None` for a JSON null.
-    fn in_opt_i64s(o: &J, k: &str) -> Vec<Option<i64>> {
-        o.get(k)
-            .and_then(J::as_array)
-            .map(|a| {
-                a.iter()
-                    .map(|e| e.as_i64().or_else(|| e.as_f64().map(|f| f as i64)))
-                    .collect()
-            })
-            .unwrap_or_default()
+    // @implements GEN-2, GEN-15
+    impl FromInput for String {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self {
+            v.as_str().expect("a string").to_string()
+        }
     }
-    /// The TEXT twin of `in_opt_i64s`.
-    fn in_opt_strs(o: &J, k: &str) -> Vec<Option<String>> {
-        o.get(k)
-            .and_then(J::as_array)
-            .map(|a| a.iter().map(|e| e.as_str().map(str::to_string)).collect())
-            .unwrap_or_default()
+    // @implements GEN-2, GEN-15
+    impl<T: FromInput> FromInput for Option<T> {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self {
+            (!v.is_null()).then(|| T::from_input(v))
+        }
     }
-    fn in_records(o: &J) -> Vec<J> {
-        o.get("rows")
-            .and_then(J::as_array)
-            .cloned()
-            .unwrap_or_default()
+    // @implements GEN-2, GEN-15
+    impl<T: FromInput> FromInput for Vec<T> {
+        // @implements GEN-2, GEN-15
+        fn from_input(v: &J) -> Self {
+            v.as_array()
+                .expect("a list")
+                .iter()
+                .map(T::from_input)
+                .collect()
+        }
     }
 
-    // ── the sanctioned conformance switch (CLAUDE.md §3.1): one signature-direct call per endpoint ─────
-    //
-    // The batch endpoints bind a per-dialect INPUT shape (PG columnar arrays vs MySQL/SQLite one record
-    // array — the SAME split the generated signatures declare), so those arms branch on dialect. Every
-    // other arm is the same signature-direct call for both dialects.
+    // @implements GEN-2, GEN-15
+    macro_rules! impl_from_input {
+        ($($row:ident { $($f:ident),+ })+) => {
+            $(impl FromInput for g::$row {
+                fn from_input(v: &J) -> Self {
+                    g::$row { $( $f: FromInput::from_input(&v[declared!($f)]) ),+ }
+                }
+            })+
+        };
+    }
 
-    /// One endpoint of [`DISPATCH`]: the dialect flag and the vector's input, returning what the
-    /// generated method returned. Non-capturing, so each coerces to a plain `fn` pointer.
-    type EntryFn = fn(bool, &J) -> Result<J, BehaviorError>;
+    // ── the generated functions, by the entry of a vector ───────────────────────────────────────────────
 
-    /// The conformance runner's endpoint TABLE — the sanctioned harness form (CLAUDE.md §3, the shape
-    /// python/php already have with `ops[vector["entry"]]`). Every body is a signature-direct call on
-    /// the dialect's generated module (§3.1); the table only decides WHICH one runs.
-    ///
-    /// A table and not a `match` for one reason: the set of entries this runner can dispatch is then a
-    /// VALUE, so [`entry_coverage`] can assert the corpus is covered before a single query runs. A
-    /// `match` ends in a catch-all, so a missed endpoint COMPILED and surfaced only as a failing
-    /// vector on a live database — and the static scanner that used to look for it was fooled twice by
-    /// comment and string syntax it did not model (#201, #222).
-    ///
-    /// The batch endpoints bind a per-dialect input shape (PG columnar arrays vs MySQL one record
-    /// array), so those bodies branch on `pg`. An endpoint that takes no input, or that is spelled the
-    /// same for both dialects, names the parameter it does not read with a leading underscore.
-    const DISPATCH: &[(&str, EntryFn)] = &[
-        ("posts", |pg, input| {
-            let a = in_i64(input, "authorId");
-            if pg {
-                pg::posts(a).map(|r| r.to_compare())
-            } else {
-                my::posts(a).map(|r| r.to_compare())
-            }
-        }),
-        ("postsTop", |pg, _input| {
-            if pg {
-                pg::postsTop().map(|r| r.to_compare())
-            } else {
-                my::postsTop().map(|r| r.to_compare())
-            }
-        }),
-        ("page", |pg, input| {
-            let (l, o) = (in_i64(input, "limit"), in_i64(input, "offset"));
-            if pg {
-                pg::page(l, o).map(|r| r.to_compare())
-            } else {
-                my::page(l, o).map(|r| r.to_compare())
-            }
-        }),
-        ("postsByIds", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::postsByIds(ids).map(|r| r.to_compare())
-            } else {
-                my::postsByIds(ids).map(|r| r.to_compare())
-            }
-        }),
-        ("pagedFeed", |pg, input| {
-            let (a, m, s, l, o) = (
-                in_i64(input, "authorId"),
-                in_opt_i64(input, "minId"),
-                in_opt_str(input, "status"),
-                in_i64(input, "limit"),
-                in_i64(input, "offset"),
-            );
-            if pg {
-                pg::pagedFeed(a, m, s, l, o).map(|r| r.to_compare())
-            } else {
-                my::pagedFeed(a, m, s, l, o).map(|r| r.to_compare())
-            }
-        }),
-        ("feed", |pg, input| {
-            let (a, s, si) = (
-                in_i64(input, "authorId"),
-                in_opt_str(input, "status"),
-                in_opt_str(input, "since"),
-            );
-            if pg {
-                pg::feed(a, s, si).map(|r| r.to_compare())
-            } else {
-                my::feed(a, s, si).map(|r| r.to_compare())
-            }
-        }),
-        ("optionalOnlyFeed", |pg, input| {
-            let (a, s) = (in_opt_i64(input, "authorId"), in_opt_str(input, "status"));
-            if pg {
-                pg::optionalOnlyFeed(a, s).map(|r| r.to_compare())
-            } else {
-                my::optionalOnlyFeed(a, s).map(|r| r.to_compare())
-            }
-        }),
-        ("quotedOrderFeed", |pg, input| {
-            let (a, m, l) = (
-                in_i64(input, "authorId"),
-                in_opt_i64(input, "minId"),
-                in_i64(input, "limit"),
-            );
-            if pg {
-                pg::quotedOrderFeed(a, m, l).map(|r| r.to_compare())
-            } else {
-                my::quotedOrderFeed(a, m, l).map(|r| r.to_compare())
-            }
-        }),
-        ("quotedWhereOrderFeed", |pg, input| {
-            let s = in_opt_str(input, "status");
-            if pg {
-                pg::quotedWhereOrderFeed(s).map(|r| r.to_compare())
-            } else {
-                my::quotedWhereOrderFeed(s).map(|r| r.to_compare())
-            }
-        }),
-        ("viewFeed", |pg, input| {
-            let s = in_opt_str(input, "status");
-            if pg {
-                pg::viewFeed(s).map(|r| r.to_compare())
-            } else {
-                my::viewFeed(s).map(|r| r.to_compare())
-            }
-        }),
-        ("usersWithPosts", |pg, _input| {
-            if pg {
-                pg::usersWithPosts().map(|r| r.to_compare())
-            } else {
-                my::usersWithPosts().map(|r| r.to_compare())
-            }
-        }),
-        ("postsWithAuthor", |pg, _input| {
-            if pg {
-                pg::postsWithAuthor().map(|r| r.to_compare())
-            } else {
-                my::postsWithAuthor().map(|r| r.to_compare())
-            }
-        }),
-        ("notes", |pg, _input| {
-            if pg {
-                pg::notes().map(|r| r.to_compare())
-            } else {
-                my::notes().map(|r| r.to_compare())
-            }
-        }),
-        ("notesByAuthor", |pg, input| {
-            let a = in_i64(input, "authorId");
-            if pg {
-                pg::notesByAuthor(a).map(|r| r.to_compare())
-            } else {
-                my::notesByAuthor(a).map(|r| r.to_compare())
-            }
-        }),
-        ("usersWithFilteredRelations", |pg, _input| {
-            if pg {
-                pg::usersWithFilteredRelations().map(|r| r.to_compare())
-            } else {
-                my::usersWithFilteredRelations().map(|r| r.to_compare())
-            }
-        }),
-        ("createPost", |pg, input| {
-            let (id, a, t, s, c) = (
-                in_opt_i64(input, "id"),
-                in_opt_i64(input, "authorId"),
-                in_opt_str(input, "title"),
-                in_opt_str(input, "status"),
-                in_opt_str(input, "createdAt"),
-            );
-            if pg {
-                pg::createPost(id, a, t, s, c).map(|r| r.to_compare())
-            } else {
-                my::createPost(id, a, t, s, c).map(|r| r.to_compare())
-            }
-        }),
-        ("renamePost", |pg, input| {
-            let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
-            if pg {
-                pg::renamePost(t, id).map(|r| r.to_compare())
-            } else {
-                my::renamePost(t, id).map(|r| r.to_compare())
-            }
-        }),
-        ("removePost", |pg, input| {
-            let id = in_i64(input, "id");
-            if pg {
-                pg::removePost(id).map(|r| r.to_compare())
-            } else {
-                my::removePost(id).map(|r| r.to_compare())
-            }
-        }),
-        ("createPostReturning", |pg, input| {
-            let (id, a, t, s, c) = (
-                in_opt_i64(input, "id"),
-                in_opt_i64(input, "authorId"),
-                in_opt_str(input, "title"),
-                in_opt_str(input, "status"),
-                in_opt_str(input, "createdAt"),
-            );
-            if pg {
-                pg::createPostReturning(id, a, t, s, c).map(|r| r.to_compare())
-            } else {
-                my::createPostReturning(id, a, t, s, c).map(|r| r.to_compare())
-            }
-        }),
-        ("renamePostReturning", |pg, input| {
-            let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
-            if pg {
-                pg::renamePostReturning(t, id).map(|r| r.to_compare())
-            } else {
-                my::renamePostReturning(t, id).map(|r| r.to_compare())
-            }
-        }),
-        ("removePostReturning", |pg, input| {
-            let id = in_i64(input, "id");
-            if pg {
-                pg::removePostReturning(id).map(|r| r.to_compare())
-            } else {
-                my::removePostReturning(id).map(|r| r.to_compare())
-            }
-        }),
-        ("createDoc", |pg, input| {
-            let (d, t) = (in_opt_str(input, "docId"), in_opt_str(input, "title"));
-            if pg {
-                pg::createDoc(d, t).map(|r| r.to_compare())
-            } else {
-                my::createDoc(d, t).map(|r| r.to_compare())
-            }
-        }),
-        ("createLine", |pg, input| {
-            let (o, l, s) = (
-                in_opt_i64(input, "orderId"),
-                in_opt_i64(input, "lineNo"),
-                in_opt_str(input, "sku"),
-            );
-            if pg {
-                pg::createLine(o, l, s).map(|r| r.to_compare())
-            } else {
-                my::createLine(o, l, s).map(|r| r.to_compare())
-            }
-        }),
-        ("restatusPostsReturning", |pg, input| {
-            let (s, a) = (in_opt_str(input, "status"), in_i64(input, "authorId"));
-            if pg {
-                pg::restatusPostsReturning(s, a).map(|r| r.to_compare())
-            } else {
-                my::restatusPostsReturning(s, a).map(|r| r.to_compare())
-            }
-        }),
-        ("removePostsByAuthorReturning", |pg, input| {
-            let a = in_i64(input, "authorId");
-            if pg {
-                pg::removePostsByAuthorReturning(a).map(|r| r.to_compare())
-            } else {
-                my::removePostsByAuthorReturning(a).map(|r| r.to_compare())
-            }
-        }),
-        ("typedRows", |pg, _input| {
-            if pg {
-                pg::typedRows().map(|r| r.to_compare())
-            } else {
-                my::typedRows().map(|r| r.to_compare())
-            }
-        }),
-        ("removeTags", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::removeTags(ids).map(|r| r.to_compare())
-            } else {
-                my::removeTags(ids).map(|r| r.to_compare())
-            }
-        }),
-        ("removeTagsReturning", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::removeTagsReturning(ids).map(|r| r.to_compare())
-            } else {
-                my::removeTagsReturning(ids).map(|r| r.to_compare())
-            }
-        }),
-        ("createTags", |pg, input| {
-            if pg {
-                pg::createTags(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_i64s(input, "rows_post_id"),
-                    in_opt_strs(input, "rows_label"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::CreateTagsRecord {
-                        id: in_opt_i64(r, "id"),
-                        post_id: in_opt_i64(r, "post_id"),
-                        label: in_opt_str(r, "label"),
-                    })
-                    .collect();
-                my::createTags(rows).map(|r| r.to_compare())
-            }
-        }),
-        ("createTagsReturning", |pg, input| {
-            if pg {
-                pg::createTagsReturning(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_i64s(input, "rows_post_id"),
-                    in_opt_strs(input, "rows_label"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::CreateTagsReturningRecord {
-                        id: in_opt_i64(r, "id"),
-                        post_id: in_opt_i64(r, "post_id"),
-                        label: in_opt_str(r, "label"),
-                    })
-                    .collect();
-                my::createTagsReturning(rows).map(|r| r.to_compare())
-            }
-        }),
-        ("relabelTagsReturning", |pg, input| {
-            if pg {
-                pg::relabelTagsReturning(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_strs(input, "rows_label"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::RelabelTagsReturningRecord {
-                        id: in_opt_i64(r, "id"),
-                        label: in_opt_str(r, "label"),
-                    })
-                    .collect();
-                my::relabelTagsReturning(rows).map(|r| r.to_compare())
-            }
-        }),
-        ("renameNote", |pg, input| {
-            let (b, id) = (in_opt_str(input, "body"), in_i64(input, "id"));
-            if pg {
-                pg::renameNote(b, id).map(|r| r.to_compare())
-            } else {
-                my::renameNote(b, id).map(|r| r.to_compare())
-            }
-        }),
-        ("removeNote", |pg, input| {
-            let id = in_i64(input, "id");
-            if pg {
-                pg::removeNote(id).map(|r| r.to_compare())
-            } else {
-                my::removeNote(id).map(|r| r.to_compare())
-            }
-        }),
-        ("removeNotes", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::removeNotes(ids).map(|r| r.to_compare())
-            } else {
-                my::removeNotes(ids).map(|r| r.to_compare())
-            }
-        }),
-        ("renameNotes", |pg, input| {
-            if pg {
-                pg::renameNotes(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_strs(input, "rows_body"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::RenameNotesRecord {
-                        body: in_opt_str(r, "body"),
-                        id: in_opt_i64(r, "id"),
-                    })
-                    .collect();
-                my::renameNotes(rows).map(|r| r.to_compare())
-            }
-        }),
-        ("createStamps", |pg, input| {
-            if pg {
-                pg::createStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
-                    .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::CreateStampsRecord {
-                        at: in_opt_str(r, "at"),
-                        id: in_opt_i64(r, "id"),
-                    })
-                    .collect();
-                my::createStamps(rows).map(|r| r.to_compare())
-            }
-        }),
-        ("moveStamps", |pg, input| {
-            if pg {
-                pg::moveStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
-                    .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::MoveStampsRecord {
-                        at: in_opt_str(r, "at"),
-                        id: in_opt_i64(r, "id"),
-                    })
-                    .collect();
-                my::moveStamps(rows).map(|r| r.to_compare())
-            }
-        }),
-        ("stampsAt", |pg, input| {
-            let at = in_opt_str(input, "at").expect("at");
-            if pg {
-                pg::stampsAt(at).map(|r| r.to_compare())
-            } else {
-                my::stampsAt(at).map(|r| r.to_compare())
-            }
-        }),
-        ("stampsIn", |pg, input| {
-            let times = in_opt_strs(input, "times").into_iter().flatten().collect();
-            if pg {
-                pg::stampsIn(times).map(|r| r.to_compare())
-            } else {
-                my::stampsIn(times).map(|r| r.to_compare())
-            }
-        }),
-    ];
+    /// Calls a generated function with the input of a vector, and reads the relations its expected result has, twice.
+    // @implements GEN-2, GEN-15
+    type EntryFn = fn(&J, &J) -> Result<J, BehaviorError>;
 
-    /// Compares the corpus against [`DISPATCH`]: how many DISTINCT entries it uses, and which of them
+    // @implements GEN-2, GEN-15
+    macro_rules! entries {
+        ($($name:ident($($arg:ident),*))+) => {
+            pub const ENTRIES: &[(&str, EntryFn)] = &[
+                $((stringify!($name), |_input, want| {
+                    let given = g::$name($(FromInput::from_input(&_input[declared!($arg)])),*)?;
+                    let read = given.with(want)?;
+                    assert_eq!(given.with(want)?, read, "the relations read again");
+                    Ok(read)
+                }),)+
+            ];
+        };
+    }
+
+    /// The declaration, as each dialect's module has it: the rows its functions give and take, and the functions. The set of
+    /// them is a value, so that [`entry_coverage`] can say what it misses before a single query runs.
+    // @implements GEN-2, GEN-15
+    macro_rules! dialect {
+        ($leg:ident, $module:ident) => {
+            mod $leg {
+                use super::*;
+                use crate::gen::$module as g;
+
+                impl_to_compare! {
+                    ConfPost { author_id, created_at, id, status, title ; author, tags }
+                    PageConfPost { id, title ; tags }
+                    PageGivenConfPost { id, title ; tags }
+                    SelectUpperConfPost { id, title ; tags }
+                    SelectRenamedConfPost { id, title ; tags }
+                    SelectCoalescedConfPost { id, title ; tags }
+                    SelectDistinctConfPost { status }
+                    SelectSpacedConfPost { id, title ; tags }
+                    SelectJoinedConfPost { id, title ; tags }
+                    PostsByIdsConfPost { id, title ; tags }
+                    PageOfAuthorsConfPost { author_id, id, status, title ; author, tags }
+                    ConfNote { archived, author_id, body, id }
+                    FeedConfPost { author_id, id, status, title ; author, tags }
+                    PagedFeedConfPost { author_id, id, status, title ; author, tags }
+                    OptionalOnlyFeedConfPost { author_id, id, status ; author, tags }
+                    EitherFeedConfPost { author_id, id, status ; author, tags }
+                    QuotedOrderFeedConfPost { author_id, id, status, title ; author, tags }
+                    QuotedWhereOrderFeedConfPost { id, status, title ; tags }
+                    ConfFirstTwo { author_id, id, status, title }
+                    UsersPostedConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersNotPostedConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithPostConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithoutPostConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    SomeUsersPostedConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    ConfPostsOf { author_id, id, title }
+                    ConfUser { id, name, post_count ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersOfPartsConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersOfPostsConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    CountedUser { id, name, post_count }
+                    UsersWithPostsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    ConfTag { id, label, post_id }
+                    PostsReadResult { id, posts }
+                    ConfMember { group_id, id ; badges, item, items, lastItems, otherItems, profile }
+                    ConfPlainMember { group_id, id }
+                    ConfItem { group_id, id, member_id ; member }
+                    ConfProfile { bio, id, member_id, mentor_id ; mentor }
+                    BiosReadResult { bio, id }
+                    AuthorsReadResult { author, id }
+                    UserWithPostsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithFilteredRelationsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithCappedPostsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithUncappedPostsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithTopPostsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    ConfTyped { flag, id, label, ts }
+                    StampsAtConfStamp { id }
+                    StampsInConfStamp { id }
+                    ConfSlot { at, id, room ; bookings, keptBookings, lastQueriedByAt, lastQueriedByRoom, queriedByAt, queriedById, queriedByRoom, roomBookings }
+                    ConfQueriedBooking { at, id, room, slot_id }
+                    ConfKeptBooking { at, id, room }
+                    ConfSwitch { id, level, lit ; lampsByBoth, lampsByLevel, lampsByLit, lastLampByBoth }
+                    ConfLamp { id, level, lit }
+                    p_Option { class, ctx, def, echo, err, r#fn, id, lambda, self_, r#type ; r#async, r#match, r#return }
+                    p_Result { r#fn, id, nil, params, super_, this ; r#yield }
+                    p_Vec { class, class_, class__, global, handlers, input, property ; from, import }
+                    DelVec { class, class_ }
+                    List { class, id, this ; is }
+                    ConfPayer { amount, at, code, exact, id, part, uid, word ; lastPaidByWord, paidByAmount, paidByAmountAndAt, paidByAt, paidByCode, paidByExact, paidByPartAndWord, paidByUid, paidByWord }
+                    ConfPayment { amount, at, code, exact, id, part, uid, word ; payerByWord }
+                    PayersReadResult { id, paid }
+                    PaymentsReadResult { id, payer }
+                    ConfBooking { at, id, room }
+                    TagRow { id, label, post_id }
+                    CreateTagsLabelledRows { id, post_id }
+                    ConfTagPkeyResult { key, values }
+                    ShiftTagsRows { id, label }
+                    CreateFileConfFile { id }
+                    CreateFilesRows { body, id }
+                    CreateFilesConfFile { id }
+                    ReplaceFilesRows { body, id }
+                    ReplaceFilesConfFile { id }
+                    NoteBody { body, id }
+                    ConfNotePkeyResult { key, values }
+                    NoteMove { archived, author_id, body, id }
+                    TagMove { id, label }
+                    StampRow { at, id }
+                    ConfPostPkeyResult { key, values }
+                    ConfDocPkeyResult { key, values }
+                    ConfLinePkeyResult { key, values }
+                    TagLabel { id, label }
+                    AccountOfResult { email, id, name, origin }
+                    MatchingPartsConfPart { id }
+                    PartsByHelpersConfPart { id }
+                    PostsTaggedConfPost { id, title ; tags }
+                    ConfNewestTagged { author, id, note }
+                    PhraseRow { body, id }
+                    ConfPhrase { body, id }
+                    EitherPageConfPost { id ; tags }
+                    StampsWrittenAtConfStamp { id }
+                    StampsWrittenAfterConfStamp { id }
+                    NewestPostOfConfPost { id, title ; tags }
+                    PostsOfIdsConfPost { id, title ; tags }
+                    PostsOfIdOrSqlConfPost { id, title ; tags }
+                    PostsOfTitleOrSqlConfPost { id, title ; tags }
+                    PostsOfNeitherTitleConfPost { id, title ; tags }
+                    FilesOfBodiesRows { body, id }
+                    FilesNotOfBodiesRows { body, id }
+                    RemoveFilesOfBodiesRows { body, id }
+                    RemoveFilesNotOfBodiesRows { body, id }
+                    FilesOfBodiesConfFile { id }
+                    FilesNotOfBodiesConfFile { id }
+                    BlobsOfKeysKeys { data, part }
+                    BlobsOfKeysConfBlob { note, part }
+                    BlobsOfSomeKeysConfBlob { note, part }
+                    NoteBlobsRows { data, note, part }
+                    NoteBlobsReturningRows { data, note, part }
+                    ConfBlobKey { data, part }
+                    ConfBlobPkeyResult { key, values }
+                    PostsInSqlConfPost { id, title ; tags }
+                    PostsNotInSqlConfPost { id, title ; tags }
+                    FirstTwoPageConfFirstTwo { id, title }
+                    ConfAuthorReport { author, author_id, first_at, posts, statuses, total }
+                    FirstTwoKeyedConfFirstTwo { id, title }
+                    ReportKeyedConfAuthorReport { author, author_id }
+                    ConfMessageStat { first_at, from_box, last_at, n, to_box }
+                    ConfReadStat { n, to_box }
+                    ConfMessageBounds { first_at, last_at, n }
+                    ConfPostCount { author_id, posts }
+                    ConfLineView { line_no, order_id, sku }
+                    UsersBySubqueriesConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithoutNoteConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    PartsBetweenConfPart { id }
+                    PartsOfKindPageConfPart { id }
+                    PartsOfHeightPageConfPart { id }
+                    PartsNamedLikePageConfPart { id }
+                    PartsOfDepthPageConfPart { id }
+                    PartsNotGonePageConfPart { id }
+                    UsersWithPostOfStatusPageConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithAnyNoteConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    ConfName { id, name }
+                    EntriesConfEntry { id, title }
+                    ConfPostAuthor { author_id }
+                    MatesReadResult { now, old }
+                    ConfShelf { Body, area, r#class, code, id, zone ; labels }
+                    ConfMate { id, team ; pals }
+                    ConfOldMate { id, team ; pals }
+                    TokensReadResult { id, last, parts, uses }
+                    ConfToken { id, part, token ; lastPartUse, lastTokenUse, partUses, tokenUses }
+                    ConfTokenUse { id, part, token ; tokenOf }
+                    WritersReadResult { authors, id, posts }
+                    ConfWriterNewPostsConfNewPost { author_id, id }
+                    ConfWriterOldPostsConfNewPost { author_id, id }
+                    ConfWriterFirstPostConfNewPost { author_id, id }
+                    ConfWriterNewPostConfNewPost { author_id, id }
+                    ConfWriter { id ; asAuthor, asLastAuthor, firstPost, newPost, newPosts, oldPosts }
+                    TagChange { id, label }
+                    AccountChange { email, id, name, origin }
+                    CreateTagsAndRemoveConfPost { id, title ; tags }
+                    CreateTagsAndRemoveResult { posts, tags }
+                    WrittenTagsResult { again, none, removed, renamed }
+                    ConfLine { line_no, order_id, sku }
+                    PostsOfStatusesConfPost { id, status ; tags }
+                    LineRow { line_no, order_id }
+                    CardRow { doc, id }
+                    Card { mark, phone, place, title }
+                    Place { city, zip }
+                    Paper { closed, mark, notes, part, serial, shown, size, tags, title }
+                    PaperNotes { body }
+                    PaperPart { name, notes, sizes }
+                    PaperRow { doc, id }
+                    ConfPaper { doc, id }
+                    TagDraft { id, label, post_id }
+                    ConfAccountPkeyResult { key, values }
+                    ConfCappedPost { author_id, id, title }
+                    UsersWithLimitedPostsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    UsersWithRelationLimitsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    ConfAuthorTotals { id, newest, posts }
+                    SettingRow { amount, id, label }
+                    SettingChange { amount, id, label, note }
+                    ConfSetting { amount, id, label, note }
+                    SettingsOfEitherConfSetting { id }
+                    ConfBox { id, owner_id, room, spot ; owner, ownerNotes, ownerSeal, place, placeLines, placeSeal }
+                    ConfLot { at, code, due, flag, id }
+                    LotNotesEitherConfLotNote { id }
+                    LotNotesEitherNotConfLotNote { id }
+                    ConfLabel { id, kind, label }
+                    LabelsOfFractionConfLabel { kind }
+                    LabelsOfFlagConfLabel { kind }
+                    ConfRate { g, k, name ; uses, groupUses, lastUse }
+                    ConfRateUse { g, id, name, rate_k }
+                    ConfRatePkeyResult { key, values }
+                    RatesOfKeysConfRate { name }
+                    SumsOfConfSum { name }
+                    SumsNotOfConfSum { name }
+                    ConfOwner { id, name }
+                    ConfPlace { name, room, spot }
+                    ConfSeal { id, owner_id, room, spot }
+                    ConfPlainBox { id, owner_id, room, spot }
+                    ConfWord { id, note, word ; uses }
+                    ConfWordUse { id, word }
+                    WordRow { id, note, word }
+                    WordUseRow { id, word }
+                    PostsByCastsConfPost { id, status ; tags }
+                    PostsByIdsJoinedConfPost { id, title ; tags }
+                    ConfPlainUser { id, name, post_count }
+                    ConfLink { id, name ; user }
+                    ConfTableTitle { author_id, created_at, id, status }
+                    ConfModelSubtitle { author_id, created_at, id, status, subtitle, title }
+                    UsersWithPostsByIdsConfUser { id, name ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    SampleData { items }
+                    SampleItem { flag, label }
+                    ConfColumnSample { amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid }
+                    ColumnSampleRow { amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid }
+                    ArraysRow { flags, id, ints, numbers, texts, times }
+                    CreateArraysConfColumnSample { flags, id, ints, numbers, texts, times }
+                    ChangeArraysConfColumnSample { flags, id, ints, numbers, texts, times }
+                    KeyRow { at, n }
+                    ConfKeySample { at, n }
+                    RoundTripKeysResult { keyed, matched }
+                    PostsByTuplesConfPost { id ; tags }
+                    PostsByMixedBoundsConfPost { id ; tags }
+                    MatchingPartsPageConfPart { id }
+                    UsersBySubqueriesPageConfUser { id ; cappedPosts, fittingPosts, freedPosts, latestNote, limitedPosts, livePosts, modelSubtitlePosts, namedPosts, notes, perParentPosts, postCount, posts, tableTitlePosts, topPosts, uncappedPosts, unnarrowedPosts }
+                    ConfBig { body, id, n }
+                    BigRow { body, id, n }
+                    EntriesInOrderConfEntry { id, title }
+                    ConfReader { id, name ; ownNote, ownNotes, sameNote }
+                    ConfBadge { id, label, member_id }
+                    ConfOtherItem { id, member_id }
+                }
+                impl_from_input! {
+                    CreateLampsRows { id, level, lit }
+                    PrintRows { r#fn, id, nil, params, super_, this }
+                    ExceptRows { class, class_, class__, global, handlers, input }
+                    CreateDefaultSettingsRows { id, note }
+                    ExecRows { doc, id }
+                    RaiseRows { class, global }
+                    Route { class, from }
+                    RelevelLampsRows { id, level }
+                    SwitchLampsOfLevelsRows { level, lit }
+                    LampsOfKeysKeys { level, lit }
+                    BookingsOfKeysKeys { at, room }
+                    BlobsOfSomeKeysKeys { data, part }
+                    ArraysRow { flags, id, ints, numbers, texts, times }
+                    BlobsOfKeysKeys { data, part }
+                    NoteBlobsRows { data, note, part }
+                    NoteBlobsReturningRows { data, note, part }
+                    FilesOfBodiesRows { body, id }
+                    FilesNotOfBodiesRows { body, id }
+                    RemoveFilesOfBodiesRows { body, id }
+                    RemoveFilesNotOfBodiesRows { body, id }
+                    BigRow { body, id, n }
+                    ColumnSampleRow { amount, at, body, data, day, flag, flags, id, ints, n, numbers, ratio, raw, texts, times, uid }
+                    KeyRow { at, n }
+                    SampleData { items }
+                    SampleItem { flag, label }
+                    SettingRow { amount, id, label }
+                    SettingChange { amount, id, label, note }
+                    WordRow { id, note, word }
+                    WordUseRow { id, word }
+                    TagRow { id, label, post_id }
+                    CreateTagsLabelledRows { id, post_id }
+                    ShiftTagsRows { id, label }
+                    RenameSumsRows { id, name }
+                    AddRatesRows { g, k, name }
+                    AddRatesOnceRows { g, k, name }
+                    CreateFilesRows { body, id }
+                    ReplaceFilesRows { body, id }
+                    NoteBody { body, id }
+                    StampRow { at, id }
+                    TagLabel { id, label }
+                    NoteMove { archived, author_id, body, id }
+                    TagMove { id, label }
+                    PhraseRow { body, id }
+                    LineRow { line_no, order_id }
+                    Place { city, zip }
+                    Card { mark, phone, place, title }
+                    CardRow { doc, id }
+                    TagChange { id, label }
+                    AccountChange { email, id, name, origin }
+                    TagDraft { id, label, post_id }
+                    CountedUser { id, name, post_count }
+                }
+                entries! {
+                    posts(authorId)
+                    postsTop()
+                    postsFrom()
+                    page(limit, offset)
+                    postsByIds(ids)
+                    pageGiven(limit, offset)
+                    selectUpper()
+                    selectRenamed()
+                    selectCoalesced()
+                    selectDistinct()
+                    selectTableStar()
+                    selectSpaced()
+                    selectJoined()
+                    pageOfAuthors(authorIds, limit, offset, status)
+                    postsByIdsJoined(ids, limit)
+                    lastOfStatuses(statuses)
+                    firstNotesOf(authorIds)
+                    feed(authorId, status, since)
+                    pagedFeed(authorId, limit, offset, minId, status)
+                    eitherFeed(authorId, status, title)
+                    optionalOnlyFeed(authorId, status)
+                    quotedOrderFeed(authorId, limit, minId)
+                    quotedWhereOrderFeed(status)
+                    viewFeed(status)
+                    usersWithPosts()
+                    authorsRead()
+                    usersIn(ids)
+                    userOf(id)
+                    postsIn(ids)
+                    membersIn(ids)
+                    slotsIn(ids)
+                    switchesIn(ids)
+                    r#match(ids)
+                    r#yield(ids)
+                    lambda(r#type, self_)
+                    global(words)
+                    del(words)
+                    is(ids)
+                    except(rows)
+                    raise(rows)
+                    exec(rows)
+                    r#move(id, r#type, r#fn, self_, def, err, ctx)
+                    print(rows)
+                    import(sql, params, input)
+                    shelvesIn(ids)
+                    matesIn(ids)
+                    oldMatesIn(ids)
+                    matesRead()
+                    tokensIn(ids)
+                    tokenUsesIn(ids)
+                    tokensRead()
+                    writersIn(ids)
+                    writersRead()
+                    payersIn(ids)
+                    paymentsIn(ids)
+                    payersRead()
+                    paymentsRead()
+                    createLamp(id, lit, level)
+                    createLamps(rows)
+                    relevelLamps(rows)
+                    switchLampsOfLevels(rows)
+                    switchLampsAt(level, lit)
+                    removeLampsAt(levels)
+                    lampsAt(level)
+                    lampsAtLevels(levels)
+                    lampsOfKeys(keys)
+                    bookingsOfKeys(keys)
+                    blobsOfSomeKeys(keys)
+                    itemsIn(ids)
+                    profilesIn(ids)
+                    biosRead()
+                    members()
+                    plainMembers()
+                    postsRead()
+                    userWithPosts(id)
+                    postOfAuthor(id)
+                    postsWithAuthor()
+                    notes()
+                    notesByAuthor(authorId)
+                    usersWithFilteredRelations()
+                    membersOf(groupId)
+                    itemsOf(memberIds, groupId)
+                    typedRows()
+                    stampsAt(at)
+                    stampsIn(times)
+                    slotsWithBookings()
+                    createPost(id, authorId, title, status, createdAt)
+                    renamePost(title, id)
+                    renamePostInTransaction(title, id, tries)
+                    renameUnpublished(id, title)
+                    removePost(id)
+                    createTags(rows)
+                    createTagsLabelled(rows, label)
+                    shiftTags(rows, by)
+                    createFile(id, body)
+                    createFiles(rows, sought)
+                    replaceFiles(id, body, rows, sought)
+                    removeTags(ids)
+                    renameNote(body, id)
+                    removeNote(id)
+                    removeNotes(ids)
+                    renameNotes(rows)
+                    renameNotesReturning(rows)
+                    moveNotes(rows)
+                    moveTags(rows)
+                    createStamps(rows)
+                    moveStamps(rows)
+                    createPostReturning(id, authorId, title, status, createdAt)
+                    renamePostReturning(title, id)
+                    removePostReturning(id)
+                    restatusPostsReturning(status, authorId)
+                    removePostsByAuthorReturning(authorId)
+                    createDoc(docId, title)
+                    createLine(orderId, lineNo, sku)
+                    createTagsReturning(rows)
+                    createNewTagsReturning(rows)
+                    relabelTagsReturning(rows)
+                    removeTagsReturning(ids)
+                    accountOf(email)
+                    renameAccount(id, name)
+                    saveAccount(id, email, name)
+                    matchingParts(above, below, low, high, unequal, pattern, unlike, kinds, others)
+                    partsByHelpers(kinds)
+                    postsTagged(label, minTag, title)
+                    newestTaggedOf(author)
+                    phrasesWith(rows, text)
+                    eitherPage(above, status, authorId, limit, offset)
+                    stampsWrittenAt(first, at, second, later)
+                    stampsWrittenAfter(first, at, second, later)
+                    newestPostOf(authorId)
+                    postsOfIds(ids)
+                    noteBlobsReturning(rows)
+                    noteBlobs(rows)
+                    blobsOfKeys(keys)
+                    removeTagsNotInSql(ids)
+                    removeTagsInSql(ids)
+                    postsNotInSql(ids)
+                    postsInSql(ids)
+                    filesOfBodies(rows, bodies)
+                    filesNotOfBodies(rows, bodies)
+                    removeFilesOfBodies(rows, bodies)
+                    removeFilesNotOfBodies(rows, bodies)
+                    postsOfNeitherTitle(title)
+                    postsOfTitleOrSql(title)
+                    postsOfIdOrSql(id)
+                    plainUsers()
+                    postsByMixedBounds(first, end)
+                    postsByTuples(first, end)
+                    postsWithAuthorCount(ids)
+                    readerWithNotes(id)
+                    readersWithNotes()
+                    relationUsers()
+                    removeBig(id)
+                    removeBigs(ids)
+                    roundTripColumns(row)
+                    changeArrays(rows, changes)
+                    createArrays(rows)
+                    roundTripKeys(rows, n, at)
+                    updateByMixedBounds(first, end, title)
+                    usersBySubqueriesPage(titles, other, limit, offset)
+                    usersWithModelSubtitle()
+                    usersWithPostCount(ids)
+                    usersWithPostsByIds(ids)
+                    usersWithTableTitle()
+                    boxesAlone(ids)
+                    boxesWithAll(ids)
+                    changeSetting(id, note, label, amount)
+                    changeSettings(rows)
+                    changeSettingsOf(note, amount)
+                    countSettings(note)
+                    createNotedSettings(rows)
+                    createDefaultSetting(id, note)
+                    createDefaultSettings(rows)
+                    createSetting(id, note, label, amount)
+                    createSettings(rows)
+                    plainBoxes(ids)
+                    removeSettingsOf(note, label)
+                    settingsOf(note, label)
+                    settingsOfEither(note, label)
+                    wordsByTemplate(word, words, use)
+                    wordsLike(word, words, unlike)
+                    wordsWithUses(words)
+                    writeWord(word, id, note, renamed, gone)
+                    writeWords(rows, changed, saved, uses, gone)
+                    bigOf(id)
+                    bigsOfIds(ids)
+                    bigsOfN(n)
+                    bigsOfNs(ns)
+                    changeBig(id, n, body)
+                    changeBigs(rows)
+                    countByMixedBounds(first, end)
+                    countNotesOf(authorId)
+                    createBig(id, n, body)
+                    createBigs(rows)
+                    declaredPosts(ids)
+                    deleteByMixedBounds(first, end)
+                    entriesInOrder()
+                    itemsWithMember(ids)
+                    linksWithUser(ids)
+                    matchingPartsPage(above, below, low, high, unequal, pattern, unlike, kinds, others, limit, offset)
+                    memberRelations(ids)
+                    newestNoteOf(authorId)
+                    notesOfIds(ids)
+                    countPosts(status)
+                    firstTwoPage(minId, limit, offset)
+                    authorReport(since, until, authors, limit, offset)
+                    countReported(since, until, posts)
+                    messageStats(since)
+                    messageStatsOf(since, toBox, limit, offset)
+                    readStats(since)
+                    messageBounds(since)
+                    rawPostCounts(since)
+                    postCountsOfView(posts)
+                    usersBySubqueries(titles, other)
+                    usersWithoutNote(body)
+                    partsBetween(first, end)
+                    usersWithPostOfStatusPage(status, limit, offset)
+                    partsNotGonePage(limit, offset)
+                    partsOfDepthPage(low, high, limit, offset)
+                    partsNamedLikePage(pattern, limit, offset)
+                    partsOfHeightPage(low, below, limit, offset)
+                    partsOfKindPage(kind, limit, offset)
+                    rawNotes(minId)
+                    usersWithAnyNote()
+                    namesOf(id)
+                    entries()
+                    writeEntries(id, title, createdAt, renamedId, renamed)
+                    postAuthors()
+                    createArchivedNote(id, authorId, body)
+                    saveNote(id, authorId, body)
+                    stampNow(id, clearedId)
+                    createTwoTags(id, otherId, postId, label, otherLabel)
+                    relabelTwoTags(id, otherId, label, otherLabel)
+                    relabelTagsInSlices(rows)
+                    createTagsAndRemove(rows, gone)
+                    writtenTags(id, label, gone, absent)
+                    writtenByDdl()
+                    linesOf(orderId, lineNo, otherOrderId, otherLineNo)
+                    postsOfStatuses(id, status, otherId)
+                    relineLines(lineNo, sku, otherSku)
+                    removeLines(rows)
+                    relineBySkus(sku)
+                    removeBySkus()
+                    linesBySkus(all)
+                    ratesWithUses()
+                    ratesOfKeys(keys)
+                    addRates(rows)
+                    addRatesOnce(rows)
+                    renameRates(keys, to, g)
+                    removeRates(keys, g)
+                    sumsOf(ids)
+                    sumsNotOf(ids)
+                    renameSums(rows)
+                    removeSums(ids)
+                    lotsOfCodes(codes)
+                    lotsNotOfDays(days)
+                    lotsOfTimes(times)
+                    lotsNotOfFlags(flags)
+                    lotsOfAny(codes, days, times)
+                    lotsJoinedByCodes(codes)
+                    lotsJoinedByTimes(at, times)
+                    lotsJoinedNotByTimes(at, times)
+                    lotsJoinedButOf(codes, times)
+                    lotNotesEither(codes, times, id)
+                    lotNotesEitherNot(codes, id)
+                    removeLotNotesEither(codes, id)
+                    lotsKeyedByCode(first, second, code)
+                    lotsKeyedByDay(first, second, day)
+                    firstTwoKeyed(first, second, title)
+                    reportKeyed(since, until, first, second, author)
+                    recodeLots(codes, to)
+                    removeLotsNotOfDays(days)
+                    removeLotsOfTimes(times)
+                    labelsOfNumber(n)
+                    labelsOfNumbers(ns)
+                    labelsKeyed(first, second, n)
+                    labelsCast(n)
+                    labelsOfFraction(n)
+                    labelsOfFlag(flag)
+                    removePickedLines()
+                    viewedLines()
+                    relabelTagsGiven(rows)
+                    relabelTagsGivenInSlices(rows)
+                    saveAccountsInSlices(rows)
+                    writeCards(id, doc, otherId, other, rows)
+                    postsByCasts(id, ids, status)
+                    writeByLists(ids, others, label)
+                    createNewDoc(docId, title)
+                    createNewTagDrafts(rows)
+                    saveAccountReturning(id, email, name)
+                    saveTagsReturning(rows)
+                    linesOfKeys(rows)
+                    cappedPostsOf(authorId)
+                    cappedPage(limit)
+                    usersWithCappedPosts()
+                    usersWithLimitedPosts()
+                    usersWithRelationLimits()
+                    queryOfAuthor(authorId, minId, limit, offset)
+                    authorTotals(minId)
+                    changeUser(id, name, post_count)
+                    createCountedUsers(rows)
+                    postsOfQuery(authorId, limit, title)
+                    removePosts(ids, status)
+                    removePostsOfEither(ids, authorId, status)
+                    removeUsersNotPosted(status)
+                    removeUsersWithPost(status)
+                    renameUsersPosted(to, status)
+                    renameUsersWithoutPost(to, status)
+                    retitlePosts(ids, to, status)
+                    retitlePostsOfEither(ids, to, authorId, status)
+                    someUsersPosted(minId, limit, name, status)
+                    usersNotPosted(status, title)
+                    usersOfParts(gone, kind)
+                    usersOfPosts(status, title)
+                    usersPosted(status, title)
+                    usersWithNarrowedPosts()
+                    usersWithPost(status, title)
+                    usersWithoutPost(status, title)
+                }
+            }
+        };
+    }
+    // @implements GEN-2, GEN-15
+    dialect!(lite, sqlite);
+    // @implements GEN-2, GEN-15
+    dialect!(pg, postgres);
+    // @implements GEN-2, GEN-15
+    dialect!(my, mysql);
+
+    /// Compares the corpus against the entries: how many DISTINCT entries it uses, and which of them
     /// have no arm (with the vector count each would have failed). One walk, and the only place that
     /// comparison is made — `run` asserts it before connecting, and `--check-coverage` reports it.
+    // @implements GEN-2, GEN-15
     fn entry_coverage(vectors: &[J]) -> (usize, Vec<(String, usize)>) {
         let mut counts: Vec<(String, usize)> = Vec::new();
         for v in vectors {
@@ -960,18 +1012,52 @@ mod imp {
         counts.sort_by(|a, b| a.0.cmp(&b.0));
         let missing = counts
             .iter()
-            .filter(|(e, _)| !DISPATCH.iter().any(|(name, _)| name == e))
+            .filter(|(e, _)| {
+                !pg::ENTRIES
+                    .iter()
+                    .any(|(name, _)| name.trim_start_matches("r#") == e)
+            })
             .cloned()
             .collect();
         (counts.len(), missing)
     }
 
-    /// Runs one vector's endpoint. The catch-all is kept as a runtime guard, but it is no longer the
-    /// only thing between a missed endpoint and a live-DB failure: `run` asserts coverage from this
-    /// same table before connecting.
-    fn call_entry(dialect: &str, entry: &str, input: &J) -> Result<J, BehaviorError> {
-        match DISPATCH.iter().find(|(name, _)| *name == entry) {
-            Some((_, f)) => f(dialect == "postgres", input),
+    /// The fields of the `LimitExceededError` in the causes of `failure`; null when there is none.
+    // @implements GEN-2, GEN-15, LIMIT-1
+    fn limit_error(failure: Option<&BehaviorError>) -> J {
+        let causes = std::iter::successors(
+            failure.map(|f| f as &(dyn std::error::Error + 'static)),
+            |e| e.source(),
+        );
+        let Some(e) = causes
+            .filter_map(|e| e.downcast_ref::<LimitExceededError>())
+            .next()
+        else {
+            return J::Null;
+        };
+        let mut out = serde_json::json!({ "name": "LimitExceededError", "limit": e.limit, "count": e.count, "context": e.context });
+        if let Some(model) = &e.model {
+            out["model"] = J::from(model.clone());
+        }
+        if let Some(relation) = &e.relation {
+            out["relation"] = J::from(relation.clone());
+        }
+        out
+    }
+
+    /// Calls the function of one vector.
+    // @implements GEN-2, GEN-15
+    fn call_entry(dialect: &str, entry: &str, input: &J, want: &J) -> Result<J, BehaviorError> {
+        let entries = match dialect {
+            "sqlite" => lite::ENTRIES,
+            "postgres" => pg::ENTRIES,
+            _ => my::ENTRIES,
+        };
+        match entries
+            .iter()
+            .find(|(name, _)| name.trim_start_matches("r#") == entry)
+        {
+            Some((_, f)) => f(input, want),
             None => Err(BehaviorError::new(
                 "UNKNOWN_ENTRY",
                 format!("unknown entry {entry:?}"),
@@ -979,78 +1065,33 @@ mod imp {
         }
     }
 
-    // ── statement TAP: the SQL the leaf transport handed the driver, at the driver contact point ───────
+    // ── statement TAP: the SQL the leaf transport handed the driver ────────────────────────────────────
     //
-    // A thin [`Driver`] wrapper that records `(sql, params)` at `prepare(sql).all()/run()` — the SAME
-    // driver contact the python `_TapDriver` taps. It adds NO behavior: the inner driver executes
-    // exactly as unwrapped. What it records is the exact driver-bound form the leaf produced: the
-    // dynamic (SKIP) WHERE already assembled and `?`→`$N` already rendered by `execute_sql` before it
-    // reaches the driver. Schema reseed + the DB-state query run OFF this tap (directly on the inner
-    // driver), so a vector's log holds only its own ops.
+    // A SQL-level middleware on the runtime's OWN seam, as the go, php and python legs: the dynamic (SKIP) WHERE
+    // already assembled and `?`→`$N` already rendered.
 
-    type Log = RefCell<Vec<(String, Vec<Value>)>>;
+    // @implements GEN-2, GEN-15
+    type Log = Arc<Mutex<Vec<(String, Vec<Value>)>>>;
 
-    struct TapDriver<'a> {
-        inner: &'a dyn Driver,
-        log: &'a Log,
-    }
-
-    struct TapPrepared<'a> {
-        inner: Box<dyn PreparedStatement + 'a>,
-        sql: String,
-        log: &'a Log,
-    }
-
-    impl PreparedStatement for TapPrepared<'_> {
-        fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-            self.log
-                .borrow_mut()
-                .push((self.sql.clone(), params.to_vec()));
-            self.inner.all(params)
-        }
-        fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-            self.log
-                .borrow_mut()
-                .push((self.sql.clone(), params.to_vec()));
-            self.inner.run(params)
-        }
-    }
-
-    impl Driver for TapDriver<'_> {
-        fn dialect(&self) -> &'static str {
-            self.inner.dialect()
-        }
-        fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-            Box::new(TapPrepared {
-                inner: self.inner.prepare(sql),
-                sql: sql.to_string(),
-                log: self.log,
-            })
-        }
-        // The corpus endpoints never open a transaction; delegate the tx/session seam to the inner driver
-        // for contract completeness (never exercised by a live-DB vector).
-        fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-            self.inner.begin_tx()
-        }
-        fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-            self.inner.acquire_tx()
-        }
-        fn session_connection(
-            &self,
-            setup: &[String],
-            reset: &[String],
-        ) -> Result<Box<dyn SessionConnection + '_>, SqlFailure> {
-            self.inner.session_connection(setup, reset)
-        }
+    // @implements GEN-2, GEN-15
+    fn record(log: &Log) {
+        let log = log.clone();
+        use_middleware(&create_middleware::<(), _, fn() -> ()>(
+            Some(SqlHookFn(
+                move |sql: &str, params: &[Value], next: &SqlNext| {
+                    log.lock().unwrap().push((sql.to_string(), params.to_vec()));
+                    next(sql, params)
+                },
+            )),
+            None,
+        ));
     }
 
     // ── param + wire lowering to the plain JSON tree canon compares ───────────────────────────────────
 
-    /// Lower ONE driver-bound param (a bc [`Value`]) to the plain tree. An IN-list / batch array rides
-    /// as a [`Value::Arr`] here — the runtime binds it to the driver per dialect INTERNALLY (PG native
-    /// array, MySQL `json_each`/`JSON_TABLE` JSON text), which the expected side reflects as a JSON
-    /// array (PG) or a JSON-document string (MySQL); [`normalize_json_param`] reconciles the two by
-    /// parsing the expected string, so the runner needs NO dialect branch and NO array re-encode.
+    /// Lower ONE param of a statement (a bc [`Value`]) to the plain tree. A list is a [`Value::Arr`] on PostgreSQL and its
+    /// JSON text on the others, as the hook is given it; [`normalize_json_param`] parses the text, of the expected side too.
+    // @implements GEN-2, GEN-15
     fn param_to_j(v: &Value) -> J {
         match v {
             Value::Null => J::Null,
@@ -1069,6 +1110,7 @@ mod imp {
 
     /// Lower ONE read cell ([`WireValue`]) to the plain tree — used for the post-write DB-state assertion,
     /// which reads through the driver directly.
+    // @implements GEN-2, GEN-15
     fn wire_to_j(w: &WireValue) -> J {
         match w {
             WireValue::Null => J::Null,
@@ -1095,20 +1137,48 @@ mod imp {
     /// declared type (id,label,post_id) whereas the TS reference the corpus was captured from
     /// keeps the order of the input (id,post_id,label) — the SAME logical param (JSON_TABLE extracts by
     /// `$.name`, never by position). A wrong value, a missing/extra key, or a non-JSON param still fails.
+    // @implements GEN-2, GEN-15
     fn normalize_json_param(p: J) -> J {
+        if let J::Bool(b) = p {
+            return J::from(i64::from(b)); // to a database without a boolean they are the same
+        }
         if let J::String(s) = &p {
             let t = s.trim_start();
             if t.starts_with('[') || t.starts_with('{') {
                 if let Ok(parsed) = serde_json::from_str::<J>(s) {
-                    return parsed;
+                    return listed(parsed);
                 }
             }
         }
-        p
+        listed(p)
+    }
+
+    /// A list as its [`bits`]; the driver gives one as it is, the corpus as its text.
+    // @implements GEN-2
+    fn listed(p: J) -> J {
+        match p {
+            J::Array(items) => J::Array(items.into_iter().map(bits).collect()),
+            p => p,
+        }
+    }
+
+    /// An element of a list, a tuple of keys, or a record of a batch: JSON_TABLE reads `true` and `1` as one value of a column.
+    // @implements GEN-2
+    fn bits(v: J) -> J {
+        let bit = |x: J| match x {
+            J::Bool(b) => J::from(i64::from(b)),
+            x => x,
+        };
+        match v {
+            J::Object(record) => J::Object(record.into_iter().map(|(k, x)| (k, bit(x))).collect()),
+            J::Array(tuple) => J::Array(tuple.into_iter().map(bit).collect()),
+            v => bit(v),
+        }
     }
 
     /// One `{sql, params}` statement, with each param JSON-normalized (both observed + expected pass
     /// through here, so the normalization is symmetric).
+    // @implements GEN-2, GEN-15
     fn stmt_j(sql: &str, params: Vec<J>) -> J {
         let params: Vec<J> = params.into_iter().map(normalize_json_param).collect();
         let mut o = Map::new();
@@ -1119,24 +1189,54 @@ mod imp {
 
     // ── one vector ────────────────────────────────────────────────────────────────────────────────────
 
-    fn run_vector(driver: &dyn Driver, tap: &TapDriver, log: &Log, v: &J) -> (bool, String) {
-        log.borrow_mut().clear();
+    // @implements GEN-2, GEN-15
+    fn run_vector(driver: &dyn Driver, log: &Log, v: &J) -> (bool, String) {
         let dialect = v.get("dialect").and_then(J::as_str).unwrap_or("");
         let entry = v.get("entry").and_then(J::as_str).unwrap_or("");
         let empty = J::Object(Map::new());
         let input = v.get("input").unwrap_or(&empty);
+        let want = v.get("expectedResult").unwrap_or(&J::Null);
 
-        let result = with_ambient_context(&for_driver(tap), || call_entry(dialect, entry, input));
+        let ctx = for_driver(driver);
+        let mut observed: Vec<(String, Vec<Value>)> = Vec::new();
+        let mut call = || {
+            log.lock().unwrap().clear();
+            let result = call_entry(dialect, entry, input, want);
+            observed = std::mem::take(&mut *log.lock().unwrap()); // before COMMIT, which runs through the same seam
+            result
+        };
+        let result = with_ambient_context(&ctx, || {
+            if v.get("expectedDbState").is_some() {
+                with_ambient_transaction(&ctx, call)
+            } else {
+                call()
+            }
+        });
 
-        // Snapshot the vector's statements BEFORE the DB-state queries (which run OFF the tap anyway).
-        let observed: Vec<(String, Vec<Value>)> = log.borrow().clone();
-
+        let fails = serde_json::json!({ "$fails": true }); // with the error of its own language
+        let mut failure: Option<BehaviorError> = None;
         let result = match result {
             Ok(r) => r,
+            Err(e) if v.get("expectedResult") == Some(&fails) => {
+                failure = Some(e);
+                fails
+            }
             Err(e) => return (false, format!("threw: {} ({})", e.message, e.code)),
         };
 
         let mut problems: Vec<String> = Vec::new();
+
+        if let Some(want) = v.get("expectedError") {
+            let got = limit_error(failure.as_ref());
+            if canon(&got) != canon(want) {
+                problems.push(format!(
+                    "error {} from {:?} != {}",
+                    canon(&got),
+                    failure.as_ref().map(|e| (&e.code, &e.message)),
+                    canon(want)
+                ));
+            }
+        }
 
         // Statements.
         let got_stmts = J::Array(
@@ -1163,7 +1263,7 @@ mod imp {
                 })
                 .unwrap_or_default(),
         );
-        if canon(&got_stmts) != canon(&want_stmts) {
+        if v.get("expectedStatements").is_some() && canon(&got_stmts) != canon(&want_stmts) {
             problems.push(format!(
                 "statements {} != {}",
                 canon(&got_stmts),
@@ -1182,7 +1282,7 @@ mod imp {
             ));
         }
 
-        // DB state after a write, read directly on the inner driver (OFF the tap).
+        // DB state after a write, read directly on the inner driver (OFF the seam).
         if let Some(states) = v.get("expectedDbState").and_then(J::as_array) {
             for s in states {
                 let query = s.get("query").and_then(J::as_str).unwrap_or("");
@@ -1213,6 +1313,7 @@ mod imp {
     /// Reseed + run every vector of `dialect`. `reseed` reapplies the schema DDL on the concrete driver
     /// (a driver-inherent `exec_ddl`, off the tap) so each vector starts from the SAME seeded state the
     /// TS leg captured from.
+    // @implements GEN-2, GEN-15
     fn run_leg(
         dialect: &str,
         driver: &dyn Driver,
@@ -1223,11 +1324,8 @@ mod imp {
             "\nlivedb-{dialect} — {} vectors (real {dialect})",
             vectors.len()
         );
-        let log: Log = RefCell::new(Vec::new());
-        let tap = TapDriver {
-            inner: driver,
-            log: &log,
-        };
+        let log = Log::default();
+        record(&log);
         let (mut pass, mut fail) = (0usize, 0usize);
         for v in vectors {
             let name = v.get("name").and_then(J::as_str).unwrap_or("?");
@@ -1236,7 +1334,7 @@ mod imp {
                 eprintln!("  XX  {name}\n      seed: {}", e.message);
                 continue;
             }
-            let (ok, detail) = run_vector(driver, &tap, &log, v);
+            let (ok, detail) = run_vector(driver, &log, v);
             if ok {
                 pass += 1;
                 eprintln!("  ok  {name}");
@@ -1250,6 +1348,7 @@ mod imp {
 
     // ── connection config (env-driven; matches the python leg's defaults + docker-compose.livedb.yml) ──
 
+    // @implements GEN-2, CONF-1
     fn env_or(k: &str, def: &str) -> String {
         std::env::var(k)
             .ok()
@@ -1257,6 +1356,7 @@ mod imp {
             .unwrap_or_else(|| def.to_string())
     }
 
+    // @implements GEN-2, CONF-1
     fn pg_conn() -> String {
         format!(
             "host={} port={} user={} password={} dbname={} sslmode=disable",
@@ -1268,6 +1368,7 @@ mod imp {
         )
     }
 
+    // @implements GEN-2, CONF-1
     fn mysql_url() -> String {
         format!(
             "mysql://{}:{}@{}:{}/{}",
@@ -1279,15 +1380,22 @@ mod imp {
         )
     }
 
-    fn print_summary(pg: (usize, usize), my: (usize, usize), version_mismatch: bool) {
+    // @implements GEN-2, GEN-15
+    fn print_summary(
+        lite: (usize, usize),
+        pg: (usize, usize),
+        my: (usize, usize),
+        version_mismatch: bool,
+    ) {
         let summary = serde_json::json!({
             "lang": "rust-livedb",
             "suites": {
+                "livedb-sqlite": {"pass": lite.0, "fail": lite.1},
                 "livedb-pg": {"pass": pg.0, "fail": pg.1},
                 "livedb-mysql": {"pass": my.0, "fail": my.1},
             },
-            "total_pass": pg.0 + my.0,
-            "total_fail": pg.1 + my.1,
+            "total_pass": lite.0 + pg.0 + my.0,
+            "total_fail": lite.1 + pg.1 + my.1,
             "version_mismatch": version_mismatch,
         });
         println!("{summary}");
@@ -1295,8 +1403,10 @@ mod imp {
 
     // ── main ─────────────────────────────────────────────────────────────────────────────────────────
 
+    // @implements GEN-2, GEN-15
     pub fn run() -> i32 {
-        eprintln!("litedbmodel SCP LIVE-DB conformance — Rust runner (bc-generated modules, real PG + MySQL)");
+        std::env::set_var("TZ", "UTC"); // the zone the corpus is recorded in
+        eprintln!("litedbmodel SCP LIVE-DB conformance — Rust runner (bc-generated modules, SQLite file + real PG + MySQL)");
 
         let corpus_path = std::env::var("LITEDBMODEL_LIVEDB_VECTORS").unwrap_or_default();
         if corpus_path.is_empty() {
@@ -1322,19 +1432,19 @@ mod imp {
                 "FAIL-CLOSED: corpusVersion {:?} != {SUPPORTED_CORPUS_VERSION}",
                 corpus.get("corpusVersion")
             );
-            print_summary((0, 0), (0, 0), true);
+            print_summary((0, 0), (0, 0), (0, 0), true);
             return 2;
         }
 
-        let schema: Vec<String> = corpus
-            .get("schema")
-            .and_then(J::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|s| s.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // What every database applies, then what this one does.
+        let schema_of = |dialect: &str| -> Vec<String> {
+            [&corpus["schema"], &corpus["ownSchema"][dialect]]
+                .into_iter()
+                .filter_map(J::as_array)
+                .flatten()
+                .filter_map(|s| s.as_str().map(str::to_string))
+                .collect()
+        };
         let all_vectors: &[J] = corpus
             .get("vectors")
             .and_then(J::as_array)
@@ -1347,35 +1457,29 @@ mod imp {
                 .collect()
         };
 
-        // Every entry the corpus uses has an arm — asserted HERE, with the corpus parsed and no driver
-        // connected yet, which is the only point where the question is both answerable and free. An
-        // endpoint added to conformance/harness.ts needs a new arm in `DISPATCH` AND an
-        // `impl_to_compare!` for its outType; without this the missing arm reached `call_entry`'s
-        // catch-all and surfaced as a failing VECTOR, after docker was up and the other three language
-        // legs had run. `--check-coverage` stops here, so the same assertion is a gate needing no server
-        // (#222). (The `impl_to_compare!` half is a trait-bound COMPILE error — `cargo clippy -p
-        // livedb_runner --features livedb --all-targets`.)
+        // A method of conformance/declarations.ts that the corpus calls and the table does not have is a failure of this
+        // file: say so before a database is connected.
         let (used, missing) = entry_coverage(all_vectors);
         let check_only = std::env::args().nth(1).as_deref() == Some("--check-coverage");
         if !missing.is_empty() {
             eprintln!(
-                "FAIL-CLOSED: {} of the {used} entries this corpus uses have NO arm in DISPATCH:",
+                "FAIL-CLOSED: {} of the {used} entries this corpus uses are not in the table:",
                 missing.len()
             );
             for (entry, n) in &missing {
                 eprintln!("    {entry}   ({n} vector(s))");
             }
-            eprintln!("Add each to `DISPATCH` in rust/livedb_runner/src/main.rs.");
+            eprintln!("Add each to `dialect!` in rust/livedb_runner/src/main.rs.");
             if !check_only {
-                print_summary((0, 0), (0, 0), true);
+                print_summary((0, 0), (0, 0), (0, 0), true);
             }
             return 2;
         }
         if check_only {
             println!(
-                "✅ rust livedb runner: every one of the {used} entries the {}-vector corpus uses has an arm in DISPATCH ({} arms declared)",
+                "✅ rust livedb runner: every one of the {used} entries the {}-vector corpus uses is in the table ({} entries)",
                 all_vectors.len(),
-                DISPATCH.len()
+                pg::ENTRIES.len()
             );
             return 0;
         }
@@ -1395,26 +1499,80 @@ mod imp {
             }
         };
 
+        let file =
+            std::env::temp_dir().join(format!("litedbmodel-livedb-{}.db", std::process::id()));
+        let lite_driver = match SqliteDriver::open(&file.to_string_lossy()) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("FATAL: SQLite cannot open — {}", e.message);
+                return 3;
+            }
+        };
+        let lite_schema = schema_of("sqlite");
+        let lite_tally = run_leg(
+            "sqlite",
+            &lite_driver,
+            // One transaction: a commit of a database file is a sync to disk.
+            &|| {
+                ["BEGIN"]
+                    .into_iter()
+                    .chain(lite_schema.iter().map(String::as_str))
+                    .chain(["COMMIT"])
+                    .try_for_each(|s| lite_driver.prepare(s).run(&[]).map(drop))
+            },
+            &vectors_of("sqlite"),
+        );
+        drop(lite_driver);
+        let _ = std::fs::remove_file(&file);
+
+        let pg_schema = schema_of("postgres");
         let pg_tally = run_leg(
             "postgres",
             &pg_driver,
-            &|| pg_driver.exec_ddl(&schema),
+            &|| pg_driver.exec_ddl(&pg_schema),
             &vectors_of("postgres"),
         );
+        let my_schema = schema_of("mysql");
         let my_tally = run_leg(
             "mysql",
             &my_driver,
-            &|| my_driver.exec_ddl(&schema),
+            &|| my_driver.exec_ddl(&my_schema),
             &vectors_of("mysql"),
         );
 
-        let total_pass = pg_tally.0 + my_tally.0;
-        let total_fail = pg_tally.1 + my_tally.1;
+        let total_pass = lite_tally.0 + pg_tally.0 + my_tally.0;
+        let total_fail = lite_tally.1 + pg_tally.1 + my_tally.1;
         eprintln!(
             "\n{total_pass} passed, {total_fail} failed / {} live-DB vectors",
             total_pass + total_fail
         );
-        print_summary(pg_tally, my_tally, false);
+        print_summary(lite_tally, pg_tally, my_tally, false);
         i32::from(total_fail > 0)
+    }
+}
+
+#[cfg(all(test, feature = "livedb"))]
+mod tests {
+    // The corpus on the three databases (LITEDBMODEL_LIVEDB=1, like the other live legs).
+    #[test]
+    fn the_corpus_live() {
+        let _tables = super::imp::TABLES.lock();
+        assert_eq!(
+            std::env::var("LITEDBMODEL_LIVEDB").as_deref(),
+            Ok("1"),
+            "this suite requires a real database: set LITEDBMODEL_LIVEDB=1 (see livedb-gates.env)"
+        );
+        if std::env::var_os("LITEDBMODEL_LIVEDB_VECTORS").is_none() {
+            let vectors = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../conformance/vectors-livedb/livedb.json"
+            );
+            std::env::set_var("LITEDBMODEL_LIVEDB_VECTORS", vectors);
+        }
+        assert_eq!(
+            super::imp::run(),
+            0,
+            "the log names each vector that failed"
+        );
     }
 }

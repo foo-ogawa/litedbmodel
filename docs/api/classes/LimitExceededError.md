@@ -2,7 +2,7 @@
 
 # Class: LimitExceededError
 
-Defined in: [types.ts:426](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L426)
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
 Error thrown when a query exceeds the configured limit.
 
@@ -18,7 +18,7 @@ Error thrown when a query exceeds the configured limit.
 new LimitExceededError(limit: number, actualCount: number, context: 'find' | 'relation', modelName?: string, relationName?: string): LimitExceededError;
 ```
 
-Defined in: [types.ts:427](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L427)
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
 #### Parameters
 
@@ -34,9 +34,61 @@ Defined in: [types.ts:427](https://github.com/foo-ogawa/litedbmodel/blob/main/sr
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="limit"></a> `limit` (readonly) | `number` |  | [types.ts:428](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L428) |
-| <a id="actualcount"></a> `actualCount` (readonly) | `number` |  | [types.ts:433](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L433) |
-| <a id="context"></a> `context` (readonly) | `'find' \| 'relation'` |  | [types.ts:434](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L434) |
-| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:435](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L435) |
-| <a id="relationname"></a> `relationName?` (readonly) | `string` |  | [types.ts:436](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L436) |
+| <a id="limit"></a> `limit` (readonly) | `number` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
+| <a id="actualcount"></a> `actualCount` (readonly) | `number` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
+| <a id="context"></a> `context` (readonly) | `'find' \| 'relation'` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
+| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
+| <a id="relationname"></a> `relationName?` (readonly) | `string` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 
+## Accessors
+
+### count
+
+```ts
+get count(): number;
+```
+
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
+
+`actualCount`
+
+#### Returns
+
+`number`
+
+***
+
+### model
+
+```ts
+get model(): string | undefined;
+```
+
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
+
+`modelName`
+
+#### Returns
+
+`string | undefined`
+
+***
+
+### relation
+
+```ts
+get relation(): string | undefined;
+```
+
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
+
+`relationName`
+
+#### Returns
+
+`string | undefined`
+
+
+<!--@embedoc:api_examples name="LimitExceededError"-->
+<!-- no example -->
+<!--@embedoc:end-->

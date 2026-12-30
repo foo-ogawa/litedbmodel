@@ -1,2 +1,4 @@
 # The compiled ORM-plan executor binary (built from lm_orm/main.go at bench time; NEVER committed).
 lm_orm/lm_orm
+# The generated functions over the leaves of the layered bench (made by benchmark/layers/run.sh).
+layers/gen/leaf/

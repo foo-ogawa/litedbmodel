@@ -2,7 +2,7 @@
  * ALL-TYPE coverage — typed de-box outType DERIVATION + TS read-path materialization (issue #59).
  *
  * Two dialect-independent cores of #59:
- *  1. `sqlTypeToBcScalar` (§4.1 SQL-type → bc scalar) maps every coverage column to the correct bc
+ *  1. `sqlTypeToBcScalar` (SQL-type → bc scalar) maps every coverage column to the correct bc
  *     scalar — the native struct field type.
  *  2. `sqlTypeToMaterializeClass` + `materializeCell` (the TS read-path de-box, owner-approved
  *     contract): INT32→number, BIGINT→string (exact, JSON-safe), DATE→string (TZ-attached),
@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { sqlTypeToBcScalar, sqlTypeToMaterializeClass, materializeCell, schemaColumnTypeResolver } from '../../src/scp';
+import { sqlTypeToBcScalar, sqlTypeToMaterializeClass, materializeCell, columnTypeResolverFromColumnMap } from '../../src/scp/coltype';
 
 const COVERAGE_DIALECT_TYPES: Record<string, { sqlite: string; postgres: string; mysql: string; scalar: 'int' | 'float' | 'string' | 'bool'; mat: 'int' | 'int' | 'date' | 'bool' | 'passthrough' }> = {
   int32_val: { sqlite: 'INT', postgres: 'INTEGER', mysql: 'INT', scalar: 'int', mat: 'int' },
@@ -27,7 +27,8 @@ const COVERAGE_DIALECT_TYPES: Record<string, { sqlite: string; postgres: string;
   json_val: { sqlite: 'JSON', postgres: 'JSONB', mysql: 'JSON', scalar: 'string', mat: 'passthrough' },
 };
 
-describe('#59 coverage — sqlTypeToBcScalar (§4.1, all types × all dialects)', () => {
+// @verifies TYPE-1
+describe('#59 coverage — sqlTypeToBcScalar (all types × all dialects)', () => {
   for (const [col, spec] of Object.entries(COVERAGE_DIALECT_TYPES)) {
     for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
       it(`${col} (${dialect} ${spec[dialect]}) → bc '${spec.scalar}'`, () => {
@@ -42,11 +43,14 @@ describe('#59 coverage — sqlTypeToBcScalar (§4.1, all types × all dialects)'
     }
   });
 
-  it('an unknown SQL type is a HARD error (no-assume, no-fallback)', () => {
+  // #region spec-TYPE-1
+  it('[TYPE-1] an unknown SQL type is a HARD error (no-assume, no-fallback)', () => {
     expect(() => sqlTypeToBcScalar('GEOMETRY')).toThrow(/no bc outType mapping/i);
   });
+  // #endregion
 });
 
+// @verifies TYPE-1, COL-2
 describe('#59 coverage — sqlTypeToMaterializeClass (TS read-path int32/int64/date/bool split)', () => {
   for (const [col, spec] of Object.entries(COVERAGE_DIALECT_TYPES)) {
     for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
@@ -72,7 +76,7 @@ describe('#59 coverage — sqlTypeToMaterializeClass (TS read-path int32/int64/d
     }
   });
 
-  it('unknown SQL type is a HARD error', () => {
+  it('[TYPE-1] unknown SQL type is a HARD error', () => {
     expect(() => sqlTypeToMaterializeClass('GEOMETRY')).toThrow(/no materialization class/i);
   });
 
@@ -86,6 +90,7 @@ describe('#59 coverage — sqlTypeToMaterializeClass (TS read-path int32/int64/d
   });
 });
 
+// @verifies COL-3-01, COL-2-01
 describe('#59 coverage — materializeCell (per-cell JS coercion)', () => {
   it("int: every width materializes to a JS bigint — behavior-contracts' `int` value model", () => {
     // bc has ONE integer type (`ts/src/canonical.ts`: bigint=int / number=float), so the read does
@@ -132,28 +137,16 @@ describe('#59 coverage — materializeCell (per-cell JS coercion)', () => {
   });
 });
 
-describe('#59 coverage — schemaColumnTypeResolver over the coverage DDL', () => {
-  // Mirrors the ACTUAL SQLite coverage DDL (benchmark/crosslang/domain.ts): split int32/int64,
+// @verifies TYPE-1
+describe('#59 coverage — columnTypeResolverFromColumnMap over the coverage columns', () => {
+  // The columns of the ACTUAL SQLite coverage table (benchmark/crosslang/domain.ts): split int32/int64,
   // decimal columns as TEXT.
-  const COVERAGE_DDL = `CREATE TABLE coverage (
-     id INTEGER PRIMARY KEY,
-     int32_val INT NOT NULL,
-     int64_val BIGINT NOT NULL,
-     real_val REAL NOT NULL,
-     dec_val TEXT NOT NULL,
-     text_val TEXT NOT NULL,
-     bool_val BOOLEAN NOT NULL,
-     date_val DATE NOT NULL,
-     json_val JSON NOT NULL,
-     int32n_val INT,
-     int64n_val BIGINT,
-     realn_val REAL,
-     decn_val TEXT,
-     textn_val TEXT,
-     booln_val BOOLEAN,
-     daten_val DATE,
-     jsonn_val JSON
-   );`;
+  const COVERAGE = new Map([['coverage', new Map(Object.entries({
+    id: 'INTEGER', int32_val: 'INT', int64_val: 'BIGINT', real_val: 'REAL', dec_val: 'TEXT', text_val: 'TEXT',
+    bool_val: 'BOOLEAN', date_val: 'DATE', json_val: 'JSON',
+    int32n_val: 'INT', int64n_val: 'BIGINT', realn_val: 'REAL', decn_val: 'TEXT', textn_val: 'TEXT',
+    booln_val: 'BOOLEAN', daten_val: 'DATE', jsonn_val: 'JSON',
+  }))]]);
 
   const EXPECTED_SCALAR: Record<string, 'int' | 'float' | 'string' | 'bool'> = {
     id: 'int', int32_val: 'int', int64_val: 'int', real_val: 'float', dec_val: 'string', text_val: 'string',
@@ -169,7 +162,7 @@ describe('#59 coverage — schemaColumnTypeResolver over the coverage DDL', () =
   };
 
   it('resolves each of the 17 columns and derives the expected bc scalar + materialize class', () => {
-    const resolve = schemaColumnTypeResolver([COVERAGE_DDL]);
+    const resolve = columnTypeResolverFromColumnMap(COVERAGE);
     for (const col of Object.keys(EXPECTED_SCALAR)) {
       expect(sqlTypeToBcScalar(resolve('coverage', col)), `${col} scalar`).toBe(EXPECTED_SCALAR[col]);
       expect(sqlTypeToMaterializeClass(resolve('coverage', col)), `${col} mat`).toBe(EXPECTED_MAT[col]);
@@ -177,7 +170,7 @@ describe('#59 coverage — schemaColumnTypeResolver over the coverage DDL', () =
   });
 
   it('an undeclared column is a HARD error (no silent boxed fallback)', () => {
-    const resolve = schemaColumnTypeResolver([COVERAGE_DDL]);
+    const resolve = columnTypeResolverFromColumnMap(COVERAGE);
     expect(() => resolve('coverage', 'nonexistent')).toThrow(/not declared/i);
   });
 });

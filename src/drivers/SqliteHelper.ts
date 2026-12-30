@@ -4,7 +4,8 @@
  * Provides type conversion utilities and SQLite-specific helpers.
  */
 
-import { DBImmediateValue, escapeSqlQuotes, numberText, unitText } from '../DBValues';
+import { arrayInteger } from '../TypeCast';
+import { DBImmediateValue, escapeSqlQuotes, numberText, wordText, type SqlCastFormatter } from '../DBValues';
 
 // ============================================
 // Type Casting: DB -> TypeScript
@@ -14,6 +15,7 @@ import { DBImmediateValue, escapeSqlQuotes, numberText, unitText } from '../DBVa
  * Cast a value to Date or null
  * SQLite stores dates as ISO strings or Unix timestamps
  */
+// @implements COL-2
 export function castToDatetime(val: unknown): Date | null {
   if (val === null || val === undefined) {
     return null;
@@ -32,6 +34,7 @@ export function castToDatetime(val: unknown): Date | null {
  * Cast a value to boolean or null
  * SQLite stores booleans as 0/1
  */
+// @implements COL-2
 export function castToBoolean(val: unknown): boolean | null {
   if (val === null || val === undefined) {
     return null;
@@ -57,27 +60,24 @@ export function castToBoolean(val: unknown): boolean | null {
 /**
  * Cast a JSON string to array of integers
  */
+// @implements COL-2
 export function castToIntegerArray(val: unknown): number[] {
   if (val === null || val === undefined) {
     return [];
   }
   if (Array.isArray(val)) {
-    return val.map((v) => {
-      const n = parseInt(String(v), 10);
-      return isNaN(n) ? 0 : n;
-    });
+    return val.map(arrayInteger);
   }
   if (typeof val === 'string') {
+    // Only the parse may fail here: an element that is no number this list holds fails the read.
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(val);
-      if (Array.isArray(parsed)) {
-        return parsed.map((v) => {
-          const n = parseInt(String(v), 10);
-          return isNaN(n) ? 0 : n;
-        });
-      }
+      parsed = JSON.parse(val);
     } catch {
-      // Not valid JSON
+      return []; // Not valid JSON
+    }
+    if (Array.isArray(parsed)) {
+      return parsed.map(arrayInteger);
     }
   }
   return [];
@@ -86,6 +86,7 @@ export function castToIntegerArray(val: unknown): number[] {
 /**
  * Cast a JSON string to array of strings
  */
+// @implements COL-2
 export function castToStringArray(val: unknown): string[] {
   if (val === null || val === undefined) {
     return [];
@@ -111,6 +112,7 @@ export function castToStringArray(val: unknown): string[] {
  * decoded here, once. A column declared `JSON` has NUMERIC affinity, so a JSON number is stored and
  * read back as a number.
  */
+// @implements COL-2
 export function castToJson(val: unknown): unknown {
   if (val === null || val === undefined) {
     return null;
@@ -135,6 +137,7 @@ export function castToJson(val: unknown): unknown {
 /**
  * Generate CURRENT_TIMESTAMP immediate value
  */
+// @implements SEC-3
 export function Now(): DBImmediateValue {
   return new DBImmediateValue("datetime('now')");
 }
@@ -142,6 +145,7 @@ export function Now(): DBImmediateValue {
 /**
  * Generate NULL immediate value
  */
+// @implements SEC-3
 export function Null(): DBImmediateValue {
   return new DBImmediateValue('NULL');
 }
@@ -149,6 +153,7 @@ export function Null(): DBImmediateValue {
 /**
  * Generate TRUE immediate value (1 in SQLite)
  */
+// @implements SEC-3
 export function True(): DBImmediateValue {
   return new DBImmediateValue('1');
 }
@@ -156,6 +161,7 @@ export function True(): DBImmediateValue {
 /**
  * Generate FALSE immediate value (0 in SQLite)
  */
+// @implements SEC-3
 export function False(): DBImmediateValue {
   return new DBImmediateValue('0');
 }
@@ -165,6 +171,7 @@ export function False(): DBImmediateValue {
 // ============================================
 
 /** The JSON text of `val` as a SQLite string literal (every `'` doubled, so a value cannot close it). */
+// @implements SEC-3
 function jsonLiteral(val: unknown): DBImmediateValue {
   return new DBImmediateValue(`'${escapeSqlQuotes(JSON.stringify(val))}'`);
 }
@@ -172,6 +179,7 @@ function jsonLiteral(val: unknown): DBImmediateValue {
 /**
  * Generate SQLite JSON array from integers
  */
+// @implements SEC-3
 export function jsonIntArray(val: number[]): DBImmediateValue {
   return jsonLiteral(val);
 }
@@ -179,6 +187,7 @@ export function jsonIntArray(val: number[]): DBImmediateValue {
 /**
  * Generate SQLite JSON array from strings
  */
+// @implements SEC-3
 export function jsonStringArray(val: string[]): DBImmediateValue {
   return jsonLiteral(val);
 }
@@ -186,6 +195,7 @@ export function jsonStringArray(val: string[]): DBImmediateValue {
 /**
  * Generate SQLite JSON object
  */
+// @implements SEC-3
 export function jsonObject(val: Record<string, unknown>): DBImmediateValue {
   return jsonLiteral(val);
 }
@@ -197,16 +207,18 @@ export function jsonObject(val: Record<string, unknown>): DBImmediateValue {
 /**
  * Generate datetime after current time
  */
+// @implements SEC-3
 export function TimeAfter(
   val: number,
   interval: 'seconds' | 'minutes' | 'hours' | 'days'
 ): DBImmediateValue {
-  return new DBImmediateValue(`datetime('now', '+${numberText(val, 'TimeAfter value')} ${unitText(interval, 'TimeAfter interval', ['seconds', 'minutes', 'hours', 'days'])}')`);
+  return new DBImmediateValue(`datetime('now', '+${numberText(val, 'TimeAfter value')} ${wordText(interval, ['seconds', 'minutes', 'hours', 'days'], 'TimeAfter interval')}')`);
 }
 
 /**
  * Generate date after current date
  */
+// @implements SEC-3
 export function DayAfter(val: number): DBImmediateValue {
   return new DBImmediateValue(`date('now', '+${numberText(val, 'DayAfter value')} days')`);
 }
@@ -215,33 +227,7 @@ export function DayAfter(val: number): DBImmediateValue {
 // Utility Functions
 // ============================================
 
-/**
- * Convert empty string to NULL
- */
-export function empty2null<T>(val: T): T | DBImmediateValue {
-  if (val === '' || val === undefined) {
-    return new DBImmediateValue('NULL');
-  }
-  return val;
-}
-
-/**
- * Generate LIKE pattern string (same as PostgreSQL)
- *
- * SQLite has no default escape character for LIKE, so the condition must name it, or an escaped `%`, `_` or
- * `\` matches nothing: [sql`${User.name} LIKE ? ESCAPE '\\'`, makeLikeString(text)]
- */
-export function makeLikeString(
-  src: string,
-  front: boolean = true,
-  back: boolean = true
-): string {
-  // Escape special LIKE characters
-  const escaped = src.replace(/[%_\\]/g, '\\$&');
-  const prefix = front ? '%' : '';
-  const suffix = back ? '%' : '';
-  return `${prefix}${escaped}${suffix}`;
-}
+export { makeLikeString } from '../DBValues';
 
 // ============================================
 // Type Mapping
@@ -250,6 +236,7 @@ export function makeLikeString(
 /**
  * SQLite to TypeScript type mapping
  */
+// @implements SEC-3
 export const SQLITE_TYPE_TO_TS: Record<string, string> = {
   integer: 'number',
   int: 'number',
@@ -270,6 +257,7 @@ export const SQLITE_TYPE_TO_TS: Record<string, string> = {
 /**
  * Convert SQLite type to TypeScript type
  */
+// @implements SEC-3
 export function sqliteTypeToTsType(sqliteType: string): string {
   const normalized = sqliteType.toLowerCase().split('(')[0].trim();
   return SQLITE_TYPE_TO_TS[normalized] || 'unknown';
@@ -288,15 +276,14 @@ export function sqliteTypeToTsType(sqliteType: string): string {
  * @param _sqlCast - The SQL type (ignored for SQLite)
  * @returns The placeholder unchanged
  */
-export function formatSqlCast(placeholder: string, _sqlCast: string): string {
-  // SQLite doesn't need type casting - UUID is stored as TEXT
-  return placeholder;
-}
+// @implements COND-8
+export const formatSqlCast: SqlCastFormatter = Object.assign((placeholder: string, _sqlCast: string) => placeholder, { now: 'CURRENT_TIMESTAMP' });
 
 /**
  * Check if a SQL type needs explicit casting in conditions.
  * SQLite never needs explicit casting.
  */
+// @implements SEC-3
 export function needsSqlCast(_sqlCast: string): boolean {
   return false;
 }

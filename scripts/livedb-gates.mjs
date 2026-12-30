@@ -27,11 +27,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// @implements CI-1
 export const GATES_ENV = 'livedb-gates.env';
 
+// @implements CI-1
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /** How a gate is spelled wherever a test reads one. */
+// @implements CI-1
 export const GATE_PATTERN = /LITEDBMODEL_[A-Z0-9_]+/g;
 
 /**
@@ -43,6 +46,7 @@ export const GATE_PATTERN = /LITEDBMODEL_[A-Z0-9_]+/g;
  * `rust/litedbmodel_runtime/src/livedb.rs`); nothing skips on it either, and declaring it in
  * `livedb-gates.env` would tell CI to open a gate that does not exist (#255).
  */
+// @implements CI-1
 export const NOT_A_GATE = new Set(['LITEDBMODEL_LIVEDB_VECTORS', 'LITEDBMODEL_ACQUIRE_TIMEOUT_SECS']);
 
 /**
@@ -52,11 +56,13 @@ export const NOT_A_GATE = new Set(['LITEDBMODEL_LIVEDB_VECTORS', 'LITEDBMODEL_AC
  * second copy would be free to disagree about `LITEDBMODEL_LIVEDB_VECTORS` and the copy that is
  * wrong is the one nobody looks at.
  */
+// @implements CI-1
 export function readsAGate(text) {
   return (text.match(GATE_PATTERN) ?? []).some((name) => !NOT_A_GATE.has(name));
 }
 
 /** Declared gate name → declared value, in file order. */
+// @implements CI-1
 export function readGateDeclarations() {
   const declared = new Map();
   for (const line of readFileSync(join(ROOT, GATES_ENV), 'utf8').split('\n')) {

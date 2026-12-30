@@ -3,9 +3,11 @@
  * @description Warns when column names appear to be hardcoded in condition strings
  */
 
+// @implements REL-4
 "use strict";
 
 /** @type {import('eslint').Rule.RuleModule} */
+// @implements REL-4
 module.exports = {
   meta: {
     type: "suggestion",

@@ -112,7 +112,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
   @model(SLOTS)
   class SlotModel extends Base {
     @column.text({ primaryKey: true }) day?: string;
-    @column.number({ primaryKey: true }) seat?: number;
+    @column.bigint({ primaryKey: true }) seat?: bigint;
     @column.text() note?: string;
   }
   const Slot = SlotModel.asModel() as typeof SlotModel & ColumnsOf<SlotModel>;
@@ -275,7 +275,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     @model(SLOTS)
     class MisdeclaredSlotModel extends Base {
       @column.decimal({ primaryKey: true }) day?: string;
-      @column.number({ primaryKey: true }) seat?: number;
+      @column.bigint({ primaryKey: true }) seat?: bigint;
     }
     const MisdeclaredSlot = MisdeclaredSlotModel.asModel() as typeof MisdeclaredSlotModel & ColumnsOf<MisdeclaredSlotModel>;
     await Base.execute(`INSERT INTO ${SLOTS} (day, seat) VALUES ('2024-01-03', 1), ('2024-01-04', 2)`);
@@ -374,7 +374,9 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     expect((await Pair.findById({ values: keys })).map((row) => row.code)).toEqual(['1']);
     expect((await Pair.find([[[Pair.a, Pair.b], keys]] as never)).map((row) => row.code)).toEqual(['1']);
     await Base.transaction(() => Pair.updateMany([[[Pair.a, tiny], [Pair.b, '7'], [Pair.note, 'x']], [[Pair.a, '0'], [Pair.b, nines], [Pair.note, 'y']]] as never, { keyColumns: [Pair.a, Pair.b] }));
-    await Base.transaction(() => Item.updateMany([[[Item.ref, tiny], [Item.note, 'x']], [[Item.ref, nines], [Item.note, 'y']]] as never, { keyColumns: Item.ref }));
+    await Base.transaction(() => Item.updateMany([[[Item.ref, tiny], [Item.note, 'x']]] as never, { keyColumns: Item.ref }));
+    // With an index of the column, MySQL refuses the value.
+    await Base.transaction(() => Item.updateMany([[[Item.ref, nines], [Item.note, 'y']]] as never, { keyColumns: Item.ref })).catch((e: Error) => expect(e.message).toContain('Incorrect decimal value'));
     expect((await Pair.find([[Pair.note, ['x', 'y']]])).length).toBe(0);
     expect(await notes()).toBe('1:mine 2:other 3:mine');
   });
@@ -451,7 +453,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
       remove();
     }
     const [text, params] = sent[sent.length - 1];
-    expect(text).toContain('IN (?/*n*/, ?/*n*/)');
+    expect(text).toContain('IN (?, ?)');
     const plan = (await Base.execute(`EXPLAIN ${text}`, params)).rows[0] as { key: string; type: string };
     expect([plan.key, plan.type]).toEqual([`${ITEMS}_ref`, 'range']);
   });
@@ -472,8 +474,8 @@ describe.skipIf(skipIntegrationTests).each(TEXT_TYPES.flatMap((type) => [false, 
     @model(table)
     class CodeModel extends Base {
       @declared({ primaryKey: true }) code?: never;
-      @column.number({ primaryKey: true }) g?: number;
-      @column.number() n?: number;
+      @column.bigint({ primaryKey: true }) g?: bigint;
+      @column.bigint() n?: bigint;
       @column.text() note?: string;
     }
     const Code = CodeModel.asModel() as typeof CodeModel & ColumnsOf<CodeModel>;

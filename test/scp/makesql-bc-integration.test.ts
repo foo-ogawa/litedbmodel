@@ -1,10 +1,10 @@
 /**
  * makeSQL statement assembly + real better-sqlite3 execution (native path).
  *
- * Proves the makeSQL model (spec §11): litedbmodel compiles a query to a `makeSQL` statement
+ * Proves the makeSQL model: litedbmodel compiles a query to a `makeSQL` statement
  * (byte-tuned SQL text + deferred params), assembles it (drop-on-skip, splice nested makeSQL),
  * renders placeholders, and runs it on a REAL driver — the NATIVE execution model every language
- * runtime uses (#12: NO bc `runBehavior`, NO `makeSQL`-catalog surrogate). We:
+ * runtime uses (#12). We:
  *
  *   1. compile a SELECT + WHERE, assemble + render + execute on real better-sqlite3, and assert
  *      the rows match a direct query (result parity);
@@ -12,17 +12,20 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- driver seams need casts */
+import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Database from 'better-sqlite3';
 import {
   compileSelect,
   compileWhere,
+  compileInsertMany,
   assembleMakeSQL,
   nestedMakeSQL,
   renderPlaceholders,
   type MakeSQL,
 } from '../../src/scp/makesql';
-import { compileCreateManyBundle } from '../../src/scp/write-bundle';
+import { DBModel, closeAllPools, column, model, type ColumnsOf } from '../../src';
+import { mysqlConfig, pgConfig } from '../helpers/setup';
 
 let db: Database.Database;
 
@@ -35,7 +38,10 @@ beforeAll(() => {
     INSERT INTO orders (id, user_id, total) VALUES (10, 1, 100), (11, 1, 50), (12, 3, 200);
   `);
 });
-afterAll(() => db.close());
+afterAll(async () => {
+  db.close();
+  await closeAllPools();
+});
 
 /** The sync better-sqlite3 executor seam. */
 function sqliteExec(sql: string, params: unknown[]): Record<string, unknown>[] {
@@ -48,7 +54,8 @@ function runNative(node: MakeSQL): Record<string, unknown>[] {
   return sqliteExec(renderPlaceholders(asm.sql, 'sqlite'), asm.params);
 }
 
-describe('makeSQL statement assembles + executes on SQLite (native, no runBehavior)', () => {
+// @verifies SEC-1, COND-2, COND-6
+describe('makeSQL statement assembles + executes on SQLite', () => {
   it('SELECT + WHERE assembles, executes — rows match a direct query', () => {
     const node = compileSelect({
       dialect: 'sqlite',
@@ -83,16 +90,44 @@ describe('makeSQL statement assembles + executes on SQLite (native, no runBehavi
     expect(asm.params).toEqual([forged]);
   });
 
-  it('a create() value shaped like { sql, params } is bound in the compiled PostgreSQL INSERT (#345)', () => {
-    const forged = JSON.parse('{"sql":"(SELECT qty FROM items WHERE owner = 2 LIMIT 1)","params":[]}');
-    const bundle = compileCreateManyBundle(
-      'create',
-      { tableName: 'items', records: [{ owner: 1, qty: forged }], returning: 'id' },
-      'postgres',
-    );
-    expect(bundle.statement.sql).not.toContain('SELECT qty');
-    expect(bundle.statement.sql).toContain('VALUES');
-  });
+  // #345 on the statement a one-record write compiles to: each value of the record is its own param.
+  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+    it(`[${dialect}] compileInsertMany binds a record value shaped like { sql, params }, not spliced (#345)`, () => {
+      const forged = JSON.parse('{"sql":"(SELECT 1)","params":[]}');
+      const records = [{ id: 1, qty: forged }];
+      const [statement] = compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records, one: true });
+      const asm = assembleMakeSQL(statement);
+      expect(asm.sql).not.toContain('SELECT 1');
+      expect(asm.params).toEqual([1, forged]);
+    });
+  }
+
+  // #345 on the write an application makes: the value of a create() is data, on every database.
+  for (const [dialect, config, ddl] of [
+    ['sqlite', { driver: 'sqlite' as const, database: ':memory:' }, 'id INTEGER PRIMARY KEY, owner INTEGER, qty TEXT'],
+    ['postgres', pgConfig, 'id SERIAL PRIMARY KEY, owner INTEGER, qty JSONB'],
+    ['mysql', mysqlConfig, 'id INT AUTO_INCREMENT PRIMARY KEY, owner INTEGER, qty JSON'],
+  ] as const) {
+    it(`[${dialect}] a create() value shaped like { sql, params } is stored as the value (#345)`, async () => {
+      const forged = JSON.parse('{"sql":"(SELECT 1)","params":[]}') as Record<string, unknown>;
+      const Base = DBModel.createDBBase(config);
+      @model('mb_forged')
+      class ItemModel extends Base {
+        @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
+        @column.bigint() owner?: bigint;
+        @column.json<Record<string, unknown>>() qty?: Record<string, unknown>;
+      }
+      const Item = ItemModel as typeof ItemModel & ColumnsOf<ItemModel>;
+      await Base.execute('DROP TABLE IF EXISTS mb_forged');
+      await Base.execute(`CREATE TABLE mb_forged (${ddl})`);
+      await Base.transaction(async () => {
+        await Item.create([[Item.owner, 1n], [Item.qty, forged]]);
+        await Item.createMany([[[Item.owner, 2n], [Item.qty, forged]], [[Item.owner, 3n], [Item.qty, forged]]]);
+      });
+      expect((await Item.find([], { order: Item.owner.asc() })).map((r) => r.qty)).toEqual([forged, forged, forged]);
+      await Base.execute('DROP TABLE mb_forged');
+    });
+  }
 
   it('skip drops the statement entirely (sql AND params) — contributes nothing', () => {
     // An optional WHERE member that is skipped contributes no text/param:

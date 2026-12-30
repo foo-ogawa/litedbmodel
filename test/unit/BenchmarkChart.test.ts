@@ -41,6 +41,7 @@ function row(operation: string, orm: OrmSeries, median: number): BenchmarkRow {
   return { operation, orm, median, iqr: 0, stdDev: 0, min: median, max: median, iterations: 250 };
 }
 
+// @verifies BENCH-1
 describe('benchmark chart normalisation', () => {
   it('draws the baseline series at exactly 1.00x in every operation', async () => {
     const rows = await parseCSV(CSV_PATH);

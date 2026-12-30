@@ -1,6 +1,6 @@
 [package]
 name = "litedbmodel_runtime"
-version = "2.3.17"
+version = "2.4.0"
 edition.workspace = true
 license.workspace = true
 description = "Native SQL execution core shared by generated litedbmodel Rust modules."
@@ -13,9 +13,6 @@ keywords = ["orm", "sql", "runtime", "database"]
 categories = ["database", "api-bindings"]
 
 [dependencies]
-# Native-codegen runtime uses only behavior-contracts value/plan primitives. rust is native-codegen
-# ONLY — there is no IR-exec interpreter.
-behavior-contracts = { workspace = true, default-features = false }
 # In-process SQLite driver for the conformance bar (real execution — the sanctioned in-proc
 # substitute for docker; #34 AC). `bundled` builds the SQLite amalgamation so no system libsqlite
 # is required. This is the runnable seam; PG/MySQL drivers plug into the same `Driver` trait later.
@@ -35,10 +32,23 @@ tokio-postgres = { version = "0.7.18", optional = true, features = ["with-chrono
 # exact NUMERIC binary; `chrono` (already via tokio-postgres with-chrono-0_4) covers timestamp[].
 # Lower bound: rust_decimal before 1.10.0 requires tokio-postgres 0.6 or older (RUSTSEC-2026-0178, fixed in 0.7.18).
 rust_decimal = { version = "1.10.0", optional = true, features = ["db-tokio-postgres"] }
-chrono = { version = "0.4.20", optional = true, default-features = false }
+chrono = { version = "0.4.20", default-features = false, features = ["clock"] }
 deadpool-postgres = { version = "0.14", optional = true, features = ["rt_tokio_1"] }
 deadpool = { version = "0.13.1", optional = true, default-features = false, features = ["managed", "rt_tokio_1"] }
-sqlx = { version = "0.9.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "chrono"] }
+# `tls-rustls-ring-native-roots`: TLS for `MysqlOptions::ssl`, on the system's roots. A connection without `ssl` sets
+# `ssl_mode` Disabled, since sqlx otherwise prefers TLS as soon as one is compiled in.
+sqlx = { version = "0.9.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "chrono", "tls-rustls-ring-native-roots"] }
+# TLS of PostgreSQL: the connector of `tokio-postgres` (src/postgres_tls.rs) on rustls, and the system's certificate
+# authorities for a `PostgresSsl` without `ca`.
+tokio-rustls = { version = "0.26.6", optional = true, default-features = false, features = ["ring", "tls12"] }
+rustls-native-certs = { version = "0.8.5", optional = true }
+# The PEM reader rustls reads `MysqlSsl::ca` with: a `ca` it finds no certificate in would leave the system's roots alone.
+rustls-pki-types = { version = "1.16.0", optional = true, features = ["std"] }
+# Lower bounds for the TLS stack pulled in by sqlx-core: rustls before 0.23.46 (RUSTSEC-2026-0285, -0346 to -0349),
+# rustls-webpki before 0.103.16 (RUSTSEC-2026-0382) and ring before 0.17.12 (RUSTSEC-2025-0009).
+rustls = { version = "0.23.46", optional = true, default-features = false }
+rustls-webpki = { version = "0.103.16", optional = true, default-features = false }
+ring = { version = "0.17.12", optional = true, default-features = false }
 # Lower bound for the URL parser pulled in by sqlx-core (RUSTSEC-2026-0592, fixed in 2.5.9).
 url = { version = "2.5.9", optional = true }
 # Lower bound: 1.54.0 is affected by RUSTSEC-2026-0384 (fixed in 1.54.1).
@@ -46,6 +56,16 @@ tokio = { version = "1.54.1", optional = true, features = ["rt-multi-thread", "s
 # Lower bound: 0.3.0–0.3.6 are affected by RUSTSEC-2020-0062 (fixed in 0.3.2) and RUSTSEC-2020-0059 (fixed in 0.3.7).
 futures-util = { version = "0.3.7", optional = true }
 
+# The web server's request scope: a tower layer + a tokio task-local (the drivers' `tokio` is shared).
+tower-layer = { version = "0.3.3", optional = true }
+tower-service = { version = "0.3.3", optional = true }
+
 [features]
 default = []
-livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:sqlx", "dep:url", "dep:tokio", "dep:futures-util", "dep:rust_decimal", "dep:chrono"]
+web = ["dep:tokio", "dep:tower-layer", "dep:tower-service"]
+livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:sqlx", "dep:rustls-pki-types", "dep:tokio-rustls", "dep:rustls-native-certs", "dep:rustls", "dep:rustls-webpki", "dep:ring", "dep:url", "dep:tokio", "dep:futures-util", "dep:rust_decimal"]
+
+[dev-dependencies]
+# Tests of the web server's request scope drive a real axum server over a TCP socket.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "time", "macros"] }

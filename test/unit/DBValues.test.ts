@@ -25,6 +25,7 @@ import {
   dbTupleIn,
 } from '../../src/DBValues';
 
+// @verifies COND-8
 describe('DBToken', () => {
   describe('constructor', () => {
     it('should create token with default operator', () => {
@@ -66,6 +67,7 @@ describe('DBToken', () => {
   });
 });
 
+// @verifies COND-8, SEC-1
 describe('DBImmediateValue', () => {
   describe('compile', () => {
     it('should return literal value without adding to params', () => {
@@ -85,6 +87,7 @@ describe('DBImmediateValue', () => {
   });
 });
 
+// @verifies COND-8
 describe('DBNullValue', () => {
   describe('constructor', () => {
     it('should have IS operator', () => {
@@ -110,6 +113,7 @@ describe('DBNullValue', () => {
   });
 });
 
+// @verifies COND-8
 describe('DBNotNullValue', () => {
   describe('constructor', () => {
     it('should have IS operator', () => {
@@ -134,6 +138,7 @@ describe('DBNotNullValue', () => {
   });
 });
 
+// @verifies COND-8
 describe('DBBoolValue', () => {
   it('should create TRUE value', () => {
     const boolVal = new DBBoolValue(true);
@@ -153,6 +158,7 @@ describe('DBBoolValue', () => {
   });
 });
 
+// @verifies COND-8, COND-10-1
 describe('DBArrayValue', () => {
   describe('compile', () => {
     it('should compile array as IN clause', () => {
@@ -188,6 +194,7 @@ describe('DBArrayValue', () => {
   });
 });
 
+// @verifies COND-8, SEC-1
 describe('DBDynamicValue', () => {
   describe('constructor', () => {
     it('should create with function and values', () => {
@@ -237,6 +244,7 @@ describe('DBDynamicValue', () => {
   });
 });
 
+// @verifies COND-8, SEC-1
 describe('DBRawValue', () => {
   describe('compile', () => {
     it('should return raw SQL', () => {
@@ -253,6 +261,7 @@ describe('DBRawValue', () => {
   });
 });
 
+// @verifies COND-8-01
 describe('Factory functions', () => {
   describe('dbNull', () => {
     it('should create DBNullValue', () => {

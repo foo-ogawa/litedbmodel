@@ -23,6 +23,7 @@
 //	                           a cast token the runtime resolves from the key param's element type.
 package main
 
+// @implements BENCH-1
 import (
 	"context"
 	"database/sql"
@@ -35,7 +36,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 	"github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/setup"
 
@@ -43,17 +43,19 @@ import (
 )
 
 // txControl matches the tx-control statements the RUNTIME issues around a transaction op.
+// @implements BENCH-1
 var txControl = regexp.MustCompile(`(?i)^\s*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)`)
 
 // dollarPlaceholder matches PostgreSQL's `$N` bind marker.
+// @implements BENCH-1
 var dollarPlaceholder = regexp.MustCompile(`\$\d+`)
 
 // canonicalPlaceholders restores the `?` the authored SQL declares. `?`→`$N` is the RUNTIME's final
 // one-pass over the fixed SQL (it cannot happen earlier: a SKIP fragment changes the shape, so the
 // numbering is only knowable once the statement is assembled), and the seam sits after it. The artifact
 // must carry the canonical form so each cell renders for its own driver — psycopg binds `%s`, PDO binds
-// `?`, pg and pgx bind `$N`. The runtime's OTHER finalizations are kept: the resolved
-// `@@PG_ARRAY_CAST@@` is genuinely only knowable at execution, from the key param's element type.
+// `?`, pg and pgx bind `$N`.
+// @implements BENCH-1
 func canonicalPlaceholders(sql string) string {
 	if benchDialect != "postgres" {
 		return sql
@@ -70,6 +72,7 @@ func canonicalPlaceholders(sql string) string {
 // disagree. Postgres/MySQL are opened by litedbmodel_runtime, which owns this repo's live connections
 // (rt.OpenPostgres / rt.OpenMysql); the cell hand-writes no driver wiring. An unreachable DB is a LOUD
 // failure — there is no sqlite fallback to silently measure the wrong thing.
+// @implements BENCH-1
 func openSeeded() (*sql.DB, error) {
 	doc, err := setup.Load(benchDialect)
 	if err != nil {
@@ -105,6 +108,7 @@ func openSeeded() (*sql.DB, error) {
 
 // reseed re-applies this dialect's canonical fixture between ops (as the python/php/rust cells do), so
 // no op inherits the previous op's mutations. Runs on the raw connection, OFF the counted seam.
+// @implements BENCH-1
 func reseed(db *sql.DB, doc setup.Doc) error {
 	for _, group := range [][]string{doc.Delete, doc.Insert} {
 		for _, s := range group {
@@ -116,10 +120,11 @@ func reseed(db *sql.DB, doc setup.Doc) error {
 	return nil
 }
 
-// newUsers / userPatches map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the axis
+// newUsers / userNames map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the axis
 // SSoT) onto the record types the generated signatures take. This mapping is the only thing the go
 // harness contributes: the values themselves come from the artifact every cell reads, so the go native
 // cell and its SDK twin write the same ten records.
+// @implements BENCH-1
 func newUsers(in setup.Values) []NewUser {
 	records := in.Records("rows")
 	rows := make([]NewUser, len(records))
@@ -129,51 +134,143 @@ func newUsers(in setup.Values) []NewUser {
 	return rows
 }
 
-func userPatches(in setup.Values) []UserPatch {
+// @implements BENCH-1
+func userNames(in setup.Values) []UserName {
 	records := in.Records("rows")
-	rows := make([]UserPatch, len(records))
+	rows := make([]UserName, len(records))
 	for i, r := range records {
-		rows[i] = UserPatch{Id: r.Int("id"), Name: r.Str("name")}
+		rows[i] = UserName{Id: r.Int("id"), Name: r.Str("name")}
 	}
 	return rows
 }
 
-// op runs ONE covered op for iteration it. Rows are NOT reported here: the row count is taken at the
+// input is what an op is called with, made before the clock starts: an application has it.
+// @implements BENCH-1
+type input struct {
+	setup.Values
+	users []NewUser
+	names []UserName
+}
+
+// @implements BENCH-1
+func inputOf(doc setup.Doc, name string, it int) input {
+	in := input{Values: doc.Input(name, it)}
+	switch name {
+	case "createMany", "upsertMany":
+		in.users = newUsers(in.Values)
+	case "updateMany":
+		in.names = userNames(in.Values)
+	}
+	return in
+}
+
+// op runs ONE covered op with its input. Rows are NOT reported here: the row count is taken at the
 // runtime seam (every row of every statement), which is the only place a relation's true 11,100-row
 // traversal is visible. Fixed inputs mirror the SCP ops SSoT; mutating ops vary their
 // UNIQUE column by it so a timed loop does not collide. A RETURNING-chained tx op runs THROUGH the
 // runtime tx boundary (WithAmbientTransaction on the BOUND ctx, the body calling the runner with the
 // tx-bound ctx it is handed) so BEGIN/COMMIT bracket the leaf's 2 body statements on the tx-owned
 // connection; the generated runner emits no BEGIN/COMMIT.
-func op(ctx context.Context, doc setup.Doc, name string, it int) error {
-	in := doc.Input(name, it)
+//
+// Each call is one request: its statements run in one connection scope. `keep`, when there is one, is handed what a read returned.
+// @implements BENCH-1
+func op(db *sql.DB, name string, in input, keep func(any)) error {
+	return rt.Middleware.Run(context.Background(), func(goCtx context.Context) error {
+		bound := rt.BindLeafTransport(rt.ContextForDBCtx(goCtx, db), benchDialect)
+		run := func(ctx context.Context) error { return scopedOp(ctx, name, in, keep) }
+		if txOps[name] {
+			return rt.WithAmbientTransaction(bound, run)
+		}
+		return run(bound)
+	})
+}
+
+// each reads a relation of every row, as the application that asked for it does, and hands its rows to then.
+// @implements BENCH-1
+func each[R, C any](ctx context.Context, rows []R, relation func(*R, context.Context) ([]C, error), then func([]C) error) error {
+	for i := range rows {
+		children, err := relation(&rows[i], ctx)
+		if err == nil && then != nil {
+			err = then(children)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// @implements BENCH-1
+func scopedOp(ctx context.Context, name string, in input, keep func(any)) error {
 	switch name {
 	case "findAll":
-		_, err := findAll(ctx)
+		rows, err := findAll(ctx)
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "filterPaginateSort":
-		_, err := filterPaginateSort(ctx, in.Int("published"))
+		rows, err := filterPaginateSort(ctx, in.Int("published"))
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "findFirst":
-		_, err := findFirst(ctx, in.Str("name"))
+		rows, err := findFirst(ctx, in.Str("name"))
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "findUnique":
-		_, err := findUnique(ctx, in.Str("email"))
+		rows, err := findUnique(ctx, in.Str("email"))
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "nestedFindAll":
-		_, err := nestedFindAll(ctx)
+		rows, err := nestedFindAll(ctx, in.Int("parents"))
+		if err == nil {
+			err = each(ctx, rows, (*User).Posts, nil)
+		}
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "nestedFindFirst":
-		_, err := nestedFindFirst(ctx, in.Str("name"))
+		rows, err := nestedFindFirst(ctx, in.Str("name"))
+		if err == nil && rows != nil {
+			_, err = rows.Posts(ctx)
+		}
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "nestedFindUnique":
-		_, err := nestedFindUnique(ctx, in.Str("email"))
+		rows, err := nestedFindUnique(ctx, in.Str("email"))
+		if err == nil && rows != nil {
+			_, err = rows.Posts(ctx)
+		}
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "nestedRelations":
-		_, err := nestedRelations(ctx)
+		rows, err := nestedRelations(ctx, in.Int("parents"))
+		if err == nil {
+			err = each(ctx, rows, (*User).Posts, func(posts []Post) error { return each(ctx, posts, (*Post).Comments, nil) })
+		}
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "compositeRelations":
-		_, err := compositeRelations(ctx)
+		rows, err := compositeRelations(ctx, in.Int("parents"))
+		if err == nil {
+			err = each(ctx, rows, (*TenantUser).Posts, func(posts []TenantPost) error { return each(ctx, posts, (*TenantPost).Comments, nil) })
+		}
+		if keep != nil {
+			keep(rows)
+		}
 		return err
 	case "create":
 		_, err := create(ctx, in.Str("email"), in.Str("name"))
@@ -186,49 +283,38 @@ func op(ctx context.Context, doc setup.Doc, name string, it int) error {
 		return err
 	case "createMany":
 		// 10 fresh rows — email is UNIQUE NOT NULL, so the declared email varies by iteration.
-		_, err := createMany(ctx, newUsers(in))
+		_, err := createMany(ctx, in.users)
 		return err
 	case "upsertMany":
 		// 10 rows keyed on email (ON CONFLICT DO UPDATE) — idempotent across iterations.
-		_, err := upsertMany(ctx, newUsers(in))
+		_, err := upsertMany(ctx, in.users)
 		return err
 	case "updateMany":
 		// 10 rows keyed on id (1..10) — updates the seeded users.
-		_, err := updateMany(ctx, userPatches(in))
+		_, err := updateMany(ctx, in.names)
 		return err
 	case "nestedCreate":
 		// Fresh user per iteration (email is UNIQUE) → INSERT user RETURNING id → INSERT post (author_id).
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := nestedCreate(txCtx, in.Str("email"), in.Str("name"), in.Str("title"))
-			return e
-		})
+		_, err := nestedCreate(ctx, in.Str("email"), in.Str("name"), in.Str("title"))
 		return err
 	case "nestedUpsert":
 		// Existing email (ON CONFLICT DO UPDATE) → INSERT post keyed on the upserted user's id.
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := nestedUpsert(txCtx, in.Str("email"), in.Str("name"), in.Str("title"))
-			return e
-		})
+		_, err := nestedUpsert(ctx, in.Str("email"), in.Str("name"), in.Str("title"))
 		return err
 	case "nestedUpdate":
-		// UPDATE the seeded user RETURNING id → UPDATE that user's posts.
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := nestedUpdate(txCtx, in.Int("id"), in.Str("name"), in.Str("title"))
-			return e
-		})
+		// UPDATE the seeded user → UPDATE that user's posts.
+		_, err := nestedUpdate(ctx, in.Int("id"), in.Str("name"), in.Str("title"))
 		return err
 	case "delete":
 		// Create-then-delete: INSERT a fresh user RETURNING id → DELETE the exact created row by id.
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := delete(txCtx, in.Str("email"), in.Str("name"))
-			return e
-		})
+		_, err := delete(ctx, in.Str("email"), in.Str("name"))
 		return err
 	default:
 		return fmt.Errorf("unknown op %q", name)
 	}
 }
 
+// @implements BENCH-1
 var ops = []string{
 	"findAll", "filterPaginateSort", "findFirst", "findUnique",
 	"nestedFindAll", "nestedFindFirst", "nestedFindUnique", "nestedRelations", "compositeRelations",
@@ -240,19 +326,26 @@ var ops = []string{
 // expectedStatements is the per-op statement count observed at the runtime seam (every read / write /
 // tx-control BEGIN/COMMIT funnels through Execute/Run → middleware; Pluck/Group are in-memory and do
 // NOT count). Relations prove 1 parent + 1 batched child per level (N+1-free) regardless of parent
-// fan-out; batch writes are ONE statement; a RETURNING-chained tx is BEGIN + 2 body + COMMIT = 4.
+// fan-out; a write is BEGIN + its ONE statement (a batch too) + COMMIT = 3; a RETURNING-chained one is BEGIN +
+// 2 body + COMMIT = 4.
+// @implements BENCH-1
 var expectedStatements = map[string]int{
 	"findAll": 1, "filterPaginateSort": 1, "findFirst": 1, "findUnique": 1,
 	"nestedFindAll": 2, "nestedFindFirst": 2, "nestedFindUnique": 2, "nestedRelations": 3, "compositeRelations": 3,
-	"create": 1, "update": 1, "upsert": 1,
-	"createMany": 1, "upsertMany": 1, "updateMany": 1,
+	"create": 3, "update": 3, "upsert": 3,
+	"createMany": 3, "upsertMany": 3, "updateMany": 3,
 	"nestedCreate": 4, "nestedUpsert": 4, "nestedUpdate": 4, "delete": 4,
 }
 
 // txOps names the RETURNING-chained transactions (their count is BEGIN + 2 body + COMMIT statements,
 // not plain queries) — used only to label the safety print.
-var txOps = map[string]bool{"nestedCreate": true, "nestedUpsert": true, "nestedUpdate": true, "delete": true}
+// @implements BENCH-1
+var txOps = map[string]bool{
+	"create": true, "update": true, "upsert": true, "createMany": true, "upsertMany": true, "updateMany": true,
+	"nestedCreate": true, "nestedUpsert": true, "nestedUpdate": true, "delete": true,
+}
 
+// @implements BENCH-1
 func main() {
 	mode := ""
 	if len(os.Args) > 1 {
@@ -267,7 +360,6 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
-	ctx := rt.BindLeafTransport(rt.ContextForDB(db), benchDialect)
 
 	// The N+1-avoidance / atomic-tx safety proof: a seam middleware counts EVERY statement that funnels
 	// through Execute/Run (reads + writes + tx-control BEGIN/COMMIT) — the SAME lens the python/php cells
@@ -284,16 +376,15 @@ func main() {
 				seenSQL = append(seenSQL, canonicalPlaceholders(sqlText))
 			}
 			out, err := next(sqlText, args)
-			// The read seam hands back `[]bc.Value` (the write seam a run summary, which adds nothing), so
-			// this ONE hook also totals the rows the op moved — the report's per-row denominator (#170).
-			if rows, ok := out.([]bc.Value); ok {
-				atomic.AddInt64(&rowCount, int64(len(rows)))
+			// A read returns its rows (a write a run summary, which adds nothing), so this ONE hook also totals
+			// the rows the op moved — the report's per-row denominator (#170).
+			if rows, ok := out.(rt.Rows); ok {
+				atomic.AddInt64(&rowCount, int64(rows.Len()))
 			}
 			return out, err
 		},
 	})
 	unregister := rt.RegisterMiddleware(context.Background(), counter.Descriptor())
-	defer unregister()
 
 	fmt.Println("op                    statements  rows")
 	// The rows each op moves, measured in the proof pass below (iteration 0, off the timed loop) — the
@@ -315,10 +406,15 @@ func main() {
 		atomic.StoreInt64(&stmtCount, 0)
 		atomic.StoreInt64(&rowCount, 0)
 		seenSQL = nil
-		if err := op(ctx, doc, name, 0); err != nil {
+		result := ""
+		levels := expectedStatements[name] - 1 // of a read: a statement for each relation, one in another
+		if err := op(db, name, inputOf(doc, name, 0), func(rows any) { result = setup.Digest(rows, levels) }); err != nil {
 			fmt.Printf("%-20s  ERR: %v\n", name, err)
 			fail++
 			continue
+		}
+		if txOps[name] {
+			result = setup.WrittenDigest(db, doc)
 		}
 		q := int(atomic.LoadInt64(&stmtCount))
 		// Rows as counted at the seam — every row of every statement, not the terminal slice length (a
@@ -326,6 +422,12 @@ func main() {
 		rows := int(atomic.LoadInt64(&rowCount))
 		rowsByOp[name] = int64(rows)
 		opSQL[name] = append([]string(nil), seenSQL...)
+		for _, it := range doc.Compared[name] {
+			if err := op(db, name, inputOf(doc, name, it), func(rows any) { result += "/" + setup.Digest(rows, levels) }); err != nil {
+				fmt.Fprintf(os.Stderr, "FATAL: %s: %v\n", name, err)
+				os.Exit(1)
+			}
+		}
 		mark := "ok"
 		if exp, ok := expectedStatements[name]; ok && exp != q {
 			mark = fmt.Sprintf("STATEMENT-COUNT MISMATCH (want %d)", exp)
@@ -333,11 +435,11 @@ func main() {
 		}
 		kind := ""
 		if txOps[name] {
-			kind = " (BEGIN + 2 body + COMMIT)"
+			kind = " (BEGIN + body + COMMIT)"
 		}
 		// The machine-readable half, in the ONE format every cell prints, so `run-cells.sh` can hold the
 		// ten cells to the same statements and rows per op instead of ten human tables being eyeballed.
-		fmt.Printf("proof,native,%s,%s,%d,%d\n", benchDialect, name, q, rows)
+		fmt.Printf("proof,native,%s,%s,%d,%d,%s\n", benchDialect, name, q, rows, result)
 		fmt.Printf("%-20s  %-10d  %-5d %s%s\n", name, q, rows, mark, kind)
 	}
 
@@ -350,6 +452,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  ✓ %s — ops captured for %d op(s)\n", path, len(opSQL))
 	}
 
+	unregister() // the timed loop runs without a hook, as the cells of the other languages do
 	if doBench {
 		reps := 200
 		warmup := 30
@@ -408,20 +511,20 @@ func main() {
 				os.Exit(1)
 			}
 			for it := 0; it < warmup; it++ {
-				if err := op(ctx, doc, name, it+1); err != nil {
+				if err := op(db, name, inputOf(doc, name, it+1), nil); err != nil {
 					fmt.Fprintf(os.Stderr, "warmup %s: %v\n", name, err)
 					os.Exit(1)
 				}
 			}
 			for it := 0; it < reps; it++ {
-				g := it + warmup + 1
+				in := inputOf(doc, name, it+warmup+1)
 				t := time.Now()
-				if err := op(ctx, doc, name, g); err != nil {
+				if err := op(db, name, in, nil); err != nil {
 					fmt.Fprintf(os.Stderr, "bench %s: %v\n", name, err)
 					os.Exit(1)
 				}
-				us := time.Since(t).Microseconds()
-				fmt.Printf("native,%s,%s,%d,%d,%d\n", benchDialect, name, it, us, rowsByOp[name])
+				us := float64(time.Since(t).Nanoseconds()) / 1e3
+				fmt.Printf("native,%s,%s,%d,%.3f,%d\n", benchDialect, name, it, us, rowsByOp[name])
 			}
 		}
 	}

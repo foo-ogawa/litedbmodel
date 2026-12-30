@@ -6,7 +6,7 @@
 function dbCastIn(values: unknown[], sqlType: string): DBCastArray;
 ```
 
-Defined in: [DBValues.ts:724](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L724)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create a type-cast array for IN clause
 
@@ -19,5 +19,9 @@ Create a type-cast array for IN clause
 
 ## Returns
 
-`DBCastArray`
+[`DBCastArray`](../classes/DBCastArray.md)
 
+
+<!--@embedoc:api_examples name="dbCastIn"-->
+<!-- no example -->
+<!--@embedoc:end-->

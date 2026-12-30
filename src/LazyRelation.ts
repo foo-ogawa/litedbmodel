@@ -12,8 +12,8 @@
  * ```typescript
  * @model('posts')
  * class Post extends DBModel {
- *   @column.number() id?: number;
- *   @column.number() author_id?: number;
+ *   @column.bigint() id?: bigint;
+ *   @column.bigint() author_id?: bigint;
  *
  *   @belongsTo(() => [Post.author_id, User.id])
  *   declare author: Promise<User | null>;
@@ -34,12 +34,18 @@
 
 import { DBModel } from './DBModel';
 import { type ConditionObject, mergeConditions } from './DBConditions';
-import { type Conds, createColumn, orderToString, condsToRecord } from './Column';
+import { dbTupleIn } from './DBValues';
 import type { SelectOptions } from './types';
-import { getSqlCastMap } from './decorators';
-import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
-import { pageCountText } from './scp/makesql/compile-select';
-import { inferPgType, isDatetimeArray, pgAnyOf, pgUnnestArray, pgDatetimeArrayOfQuery } from './drivers/pg-array-param';
+import { getSqlCastMap, type RelationType } from './decorators';
+import { keyIdentity, dedupeKeys, distinctKeys, inForms, type KeyForm, keyForm, type KeyIdentity, keysToMatch, withEqualKeys } from './scp/grouping';
+import { inferPgType, pgAnyOf } from './drivers/pg-array-param';
+import { tableOf } from './drivers/types';
+import { BYTES, isTextType } from './scp/coltype';
+import { equalKeysSelect } from './scp/relation';
+import { assembleMakeSQL, type MakeSQL } from './scp/makesql/makesql';
+import { compileSelect, pageCountText } from './scp/makesql/compile-select';
+import { compileSingleKeyLimited, pgKeyArray, pgKeysJoin, pgKeysLateral, pgKeysOfOne } from './scp/makesql/compile-relation';
+import { encodeJsonArrayParam, isDecimal, pgAnyBytes } from './scp/makesql/json-array';
 
 // ============================================
 // Type Inference Helpers
@@ -48,32 +54,55 @@ import { inferPgType, isDatetimeArray, pgAnyOf, pgUnnestArray, pgDatetimeArrayOf
 /**
  * Infer PostgreSQL array type from sample values or use sqlCast if provided
  */
+// @implements REL-1-1
 function inferPgArrayType(values: unknown[], sqlCast?: string): string {
   return `${sqlCast ?? inferPgType(values)}[]`;
 }
 
-/** An array parameter of `UNNEST`, and the values its text binds. */
-interface KeyArray { readonly sql: string; readonly params: readonly unknown[]; readonly readsQuery: boolean }
+/** The key values of the target's `column` as an array to `UNNEST`, of the type the values have when the declaration does not say it. */
+// @implements REL-1-1, QM-1
+const keyArray = (target: typeof DBModel, column: string, values: unknown[], sqlCast?: string): ReturnType<typeof pgKeyArray> =>
+  holdsBytes(values) ? pgKeyArray(target.getTableName(), column, BYTES, values.map(hexOf), undefined) : pgKeyArray(target.getTableName(), column, sqlCast ?? inferPgType(values), values, target._resolveQuery());
+
+/** Are the `values` of a key bytes? The declaration of such a column does not say so. They are sent as texts, as the generated code sends them ({@link BYTES}). */
+// @implements REL-1, REL-1-1
+const holdsBytes = (values: readonly unknown[]): boolean => values.some((v) => v instanceof Uint8Array);
+/** The identity of a key by the {@link KeyForm}s of its columns: none that {@link keyIdentity} gives a key as it is written. */
+// @implements REL-1
+const formIdentity = (key: readonly unknown[], forms: readonly (KeyForm | undefined)[]): KeyIdentity => `\u0000form\u0000${String(keyIdentity(inForms(key, forms)))}`;
+// @implements REL-1-1
+const hexOf = (v: unknown): unknown => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 
 /**
- * The key values of the target's `column` as an array to `UNNEST`. The type of a datetime comes from the
- * target's table, or from the QUERY of a QUERY model: from its text, since a second reference to the CTE would
- * stop PostgreSQL from inlining it.
+ * MySQL: which rows of the target have in `columns` a key the database takes for equal to one of `keys`: the number of that key from 1, as
+ * `_lm_n`, and the key of the row, each way one is written once. A text of the list of keys takes the collation of the column.
  */
-function keyArray(target: typeof DBModel, column: string, values: unknown[], sqlCast?: string): KeyArray {
-  const pgType = inferPgArrayType(values, sqlCast);
-  const query = isDatetimeArray(pgType) ? target._resolveQuery() : null;
-  if (query) return { sql: pgDatetimeArrayOfQuery(query.sql, column), params: [values, ...query.params], readsQuery: true };
-  return { sql: pgUnnestArray(pgType, target.getTableName(), column), params: [values], readsQuery: false };
+// @implements REL-1, REL-1-1
+function equalKeysOfValues(target: typeof DBModel, columns: readonly string[], types: readonly (string | undefined)[], keys: readonly (readonly unknown[])[]): MakeSQL {
+  const query = target._resolveQuery();
+  const tableName = target.getTableName();
+  const own = columns.map((c) => `${tableOf(tableName).ref}.${c}`);
+  // MySQL compares a DECIMAL with a text as DOUBLEs.
+  const each = types.map((type) => (isDecimal(type) ? 'CAST(? AS DECIMAL(65,30))' : '?')).join(', ');
+  const list = keys.map((_, n) => `ROW(${n + 1}, ${each})`).join(', ');
+  return compileSelect({
+    dialect: 'mysql', tableName, cte: query === null ? undefined : { name: tableName, ...query },
+    select: ['_lm_keys._lm_n', ...own.map((c, i) => `MIN(${c}) AS ${columns[i]}`)].join(', '),
+    join: `JOIN (VALUES ${list}) AS _lm_keys(_lm_n, ${columns.map((_, i) => `_lm_k${i}`).join(', ')}) ON ${own.map((c, i) => `${c} = _lm_keys._lm_k${i}`).join(' AND ')}`,
+    joinParams: keys.flat(),
+    group: ['_lm_keys._lm_n', ...own.map((c) => `CAST(${c} AS BINARY)`)].join(', '),
+  });
 }
 
 // ============================================
 // Types
 // ============================================
 
-export type RelationType = 'belongsTo' | 'hasMany' | 'hasOne';
+// @implements REL-2
+export type { RelationType };
 
 /** @internal */
+// @implements REL-2, REL-3, LIMIT-1
 export interface RelationConfig {
   targetClass: typeof DBModel;
   conditions?: ConditionObject;
@@ -107,12 +136,15 @@ export interface RelationConfig {
  * All records in the same context share the relation cache for batch loading.
  * @internal
  */
+// @implements REL-1, REL-6
 export class LazyRelationContext {
   private sourceClass: typeof DBModel;
   private records: DBModel[];
   /** Batch loads by cache key — held from the start, so concurrent first accesses share one load. */
-  private batchCache: Map<string, Promise<Map<string, unknown>>> = new Map();
+  private batchCache: Map<string, Promise<Map<KeyIdentity, unknown>>> = new Map();
+  private readonly formsOf = new Map<string, readonly (KeyForm | undefined)[]>();
 
+  // @implements REL-1, REL-6
   constructor(
     sourceClass: typeof DBModel,
     records: DBModel[]
@@ -129,6 +161,7 @@ export class LazyRelationContext {
   /**
    * Get or load a relation for a specific record (batch mode)
    */
+  // @implements REL-2, REL-6
   async getRelation<T extends DBModel>(
     record: DBModel,
     relationType: RelationType,
@@ -153,13 +186,13 @@ export class LazyRelationContext {
                            (config.sourceKeys && config.sourceKeys.length > 0);
     
     const tuple = isCompositeKey
-      ? (config.sourceKeys || [config.sourceKey || this.inferSourceKey(relationType, config)])
+      ? config.sourceKeys!
           .map(key => (record as unknown as Record<string, unknown>)[key])
-      : [this.getSourceKeyValue(record, relationType, config)];
-    // The grouping core's rule (attachToParent): a key with a null/undefined part relates to nothing.
+      : [this.getSourceKeyValue(record, config)];
+    // The grouping core's rule (childrenOf): a key with a null/undefined part relates to nothing.
     // Stringified, NULL became 'null' (and '' in a composite) and matched a related row whose key is
     // that text — loaded because another record of the same batch references it (#357).
-    const result = tuple.some(v => v === undefined || v === null) ? undefined : relationMap.get(keyIdentity(tuple));
+    const result = tuple.some(v => v === undefined || v === null) ? undefined : (relationMap.get(keyIdentity(this.written(tuple, relationType, config))) ?? relationMap.get(formIdentity(tuple, this.keyForms(relationType, config))));
 
     if (relationType === 'hasMany') {
       return (result as T[]) || [];
@@ -167,11 +200,35 @@ export class LazyRelationContext {
     return (result as T) || null;
   }
 
+  /** How the texts of the key columns of a relation are compared, by position. */
+  // @implements REL-1
+  private keyForms(relationType: RelationType, config: RelationConfig): readonly (KeyForm | undefined)[] {
+    const name = this.getCacheKey(relationType, config);
+    let forms = this.formsOf.get(name);
+    if (forms === undefined) {
+      const [source, target] = [getSqlCastMap(this.sourceClass), getSqlCastMap(config.targetClass)];
+      const targetKeys = config.targetKeys ?? [config.targetKey!];
+      forms = (config.sourceKeys ?? [config.sourceKey!]).map((key, i) => keyForm(config.targetClass.getDriverType(), source.get(key), target.get(targetKeys[i])));
+      this.formsOf.set(name, forms);
+    }
+    return forms;
+  }
+
+  /**
+   * A key as it is compared first: on MySQL as it is written, as a DECIMAL has one text for each number there and a column of texts that is
+   * declared one has several; elsewhere by its {@link KeyForm}s, as a `NUMERIC` of PostgreSQL keeps the zeros each value was given.
+   */
+  // @implements REL-1
+  private written(key: readonly unknown[], relationType: RelationType, config: RelationConfig): readonly unknown[] {
+    return config.targetClass.getDriverType() === 'mysql' ? key : inForms(key, this.keyForms(relationType, config));
+  }
+
   /**
    * Get cache key for a relation configuration.
    * Since relationName (property key) is unique within a class and all config
    * values are fixed per property, we use just relationType + relationName.
    */
+  // @implements REL-6
   getCacheKey(relationType: RelationType, config: RelationConfig): string {
     // Fast path: use relationName if available (from @hasMany/@belongsTo/@hasOne decorators)
     if (config.relationName) {
@@ -185,15 +242,9 @@ export class LazyRelationContext {
   /**
    * Clear all cached relations
    */
+  // @implements REL-6
   clearCache(): void {
     this.batchCache.clear();
-  }
-
-  /**
-   * Get all records in this context
-   */
-  getRecords(): DBModel[] {
-    return this.records;
   }
 
   /**
@@ -204,10 +255,11 @@ export class LazyRelationContext {
    * - MySQL/SQLite: Traditional `IN (?, ?, ...)` clause
    *   - With limit: Uses ROW_NUMBER() OVER (PARTITION BY ...) window function
    */
+  // @implements REL-1, REL-1-1, REL-3, REL-5
   private async batchLoadRelation(
     relationType: RelationType,
     config: RelationConfig
-  ): Promise<Map<string, unknown>> {
+  ): Promise<Map<KeyIdentity, unknown>> {
     const TargetClass = config.targetClass;
     const isCompositeKey = (config.targetKeys && config.targetKeys.length > 1) || 
                            (config.sourceKeys && config.sourceKeys.length > 1);
@@ -215,7 +267,8 @@ export class LazyRelationContext {
     // Get all source key values from records
     const sourceKeyValues: unknown[] = [];
     const compositeKeyValues: Record<string, unknown>[] = [];
-    
+    const forms = this.keyForms(relationType, config);
+
     for (const record of this.records) {
       if (isCompositeKey) {
         const value = this.getCompositeSourceKeyValue(record, relationType, config);
@@ -223,9 +276,9 @@ export class LazyRelationContext {
           compositeKeyValues.push(value);
         }
       } else {
-        const value = this.getSourceKeyValue(record, relationType, config);
+        const value = this.getSourceKeyValue(record, config);
         if (value !== undefined && value !== null) {
-          sourceKeyValues.push(value);
+          sourceKeyValues.push(...this.written([value], relationType, config));
         }
       }
     }
@@ -245,11 +298,11 @@ export class LazyRelationContext {
 
     if (isCompositeKey && compositeKeyValues.length > 0) {
       // Composite key batch loading
-      targetKeys = config.targetKeys || [this.inferTargetKey(relationType)];
-      const sourceKeys = config.sourceKeys || [config.sourceKey || 'id'];
+      targetKeys = config.targetKeys!;
+      const sourceKeys = config.sourceKeys!;
       
       // Build unique tuples
-      const uniqueTuples = dedupeKeyTuples(compositeKeyValues, sourceKeys);
+      const uniqueTuples = dedupeKeys(compositeKeyValues, sourceKeys) as unknown[][];
       
       if (uniqueTuples.length === 0) {
         return new Map();
@@ -271,26 +324,23 @@ export class LazyRelationContext {
       }
     } else {
       // Single key batch loading
-      const targetKey = config.targetKey || this.inferTargetKey(relationType);
+      const targetKey = config.targetKey!;
       targetKeys = [targetKey];
       
-      // Remove duplicates (primitives use Set directly; bytes go by their identity; other objects fall back to JSON)
+      // Remove duplicates (objects fall back to JSON)
       let uniqueValues: unknown[];
       if (sourceKeyValues.length > 0 && typeof sourceKeyValues[0] !== 'object') {
-        uniqueValues = [...new Set(sourceKeyValues)];
-      } else if (sourceKeyValues.some((v) => v instanceof Uint8Array)) {
-        uniqueValues = [...new Map(sourceKeyValues.map((v) => [keyIdentity([v]), v])).values()];
+        uniqueValues = distinctKeys(sourceKeyValues);
+      } else if (sourceKeyValues[0] instanceof Uint8Array) {
+        // JSON would make an object of the bytes.
+        uniqueValues = dedupeKeys(sourceKeyValues.map((k) => ({ k })), ['k']);
       } else {
         uniqueValues = [...new Set(sourceKeyValues.map(v => JSON.stringify(v)))].map(v => JSON.parse(v));
       }
       
       if (needsLimitedLoading) {
         // Limited loading for single key
-        if (driverType === 'postgres') {
-          results = await this.batchLoadWithLateral(TargetClass, targetKey, uniqueValues, config);
-        } else {
-          results = await this.batchLoadWithRowNumber(TargetClass, targetKey, uniqueValues, config);
-        }
+        results = await this.batchLoadLimited(TargetClass, targetKey, uniqueValues, config);
       } else if (driverType === 'postgres') {
         // PostgreSQL: Use = ANY($1::type[]) for single key
         results = await this.batchLoadWithAnyArray(TargetClass, targetKey, uniqueValues, config);
@@ -301,46 +351,94 @@ export class LazyRelationContext {
     }
 
     // Build relation map
-    const relationMap = new Map<string, unknown>();
-
-    if (relationType === 'hasMany') {
-      // Group results by target key
+    const relationMap = new Map<KeyIdentity, unknown>();
+    const hold = (key: KeyIdentity, result: DBModel): void => {
+      const held = relationMap.get(key);
+      if (relationType === 'hasMany') {
+        if (held === undefined) relationMap.set(key, [result]);
+        else (held as unknown[]).push(result);
+      } else if (held === undefined) relationMap.set(key, result); // One row per key (belongsTo, hasOne): the first, as the relation's order puts it
+    };
+    const keys = (): unknown[][] => (isCompositeKey ? compositeKeyValues.map((key) => config.sourceKeys!.map((k) => key[k])) : sourceKeyValues.map((key) => [key]));
+    const equal = await this.askForEqualKeys(relationType, config, keys, results, targetKeys);
+    if (equal === undefined) {
+      // The database gave the rows whose keys are equal to one of the batch. One written as a key of the batch is of that alone: a column
+      // of texts that is declared a DECIMAL holds `1.5` and `1.50` as two. Another is of the keys that are the same number, or time.
+      const given = driverType !== 'mysql' || forms.every((form) => form === undefined) ? undefined : new Set(keys().map(keyIdentity));
       for (const result of results) {
-        const keyValue = this.getTargetKeyValue(result, targetKeys, config);
-        if (!relationMap.has(keyValue)) {
-          relationMap.set(keyValue, []);
-        }
-        (relationMap.get(keyValue) as unknown[]).push(result);
-      }
-    } else {
-      // One row per key (belongsTo, hasOne): the first, as the relation's order puts it
-      for (const result of results) {
-        const keyValue = this.getTargetKeyValue(result, targetKeys, config);
-        if (!relationMap.has(keyValue)) relationMap.set(keyValue, result);
+        const key = this.keyOf(result, targetKeys, relationType, config);
+        const id = keyIdentity(key);
+        hold(given === undefined || given.has(id) ? id : formIdentity(key, forms), result);
       }
     }
+    else for (const { a, b } of equal) hold(keyIdentity(a as readonly unknown[]), b);
 
     return relationMap;
+  }
+
+  /** The key of a related record. */
+  // @implements REL-1, REL-2
+  private keyOf(result: DBModel, targetKeys: readonly string[], relationType: RelationType, config: RelationConfig): readonly unknown[] {
+    return this.written(targetKeys.map((key) => (result as unknown as Record<string, unknown>)[key]), relationType, config);
+  }
+
+  /**
+   * The `results`, each with its key, and once more with every other key of the batch (`keys`) the database takes for equal to
+   * that: the collation of a text, and the spaces a `CHAR` ends with, are its own. It is asked, by one more statement, only
+   * when a result has a key written as none of the batch is, or when a key of a belongsTo relation has found no row; else
+   * `undefined`, and each result is of the key it is written with.
+   */
+  // @implements REL-1
+  private async askForEqualKeys(
+    relationType: RelationType,
+    config: RelationConfig,
+    keys: () => readonly (readonly unknown[])[],
+    results: readonly DBModel[],
+    targetKeys: readonly string[]
+  ): Promise<{ readonly a: unknown; readonly b: DBModel }[] | undefined> {
+    const TargetClass = config.targetClass;
+    const declared = TargetClass._typesOf(targetKeys);
+    const dialect = TargetClass.getDriverType();
+    if (!declared.some((type) => isTextType(dialect, type))) return undefined;
+    const given = [...new Map(keys().map((key) => [keyIdentity(key), key])).values()];
+    const types = declared.map((type, i) => (holdsBytes(given.map((key) => key[i])) ? BYTES : type));
+    if (!types.some((type) => isTextType(dialect, type))) return undefined;
+    const own = results.map((result) => this.keyOf(result, targetKeys, relationType, config));
+    if (given.length === 1) return results.map((result) => ({ a: given[0], b: result }));
+    const asked = keysToMatch(given, own, relationType === 'belongsTo');
+    if (asked.length === 0) return undefined;
+    if (dialect === 'mysql') {
+      const { sql, params } = assembleMakeSQL(equalKeysOfValues(TargetClass, targetKeys, types, asked));
+      const rows = await TargetClass._selectForRelation(sql, params as unknown[]);
+      return withEqualKeys(results, own, asked, rows.map((row) => ({ a: (row as unknown as { _lm_n: unknown })._lm_n, b: this.keyOf(row, targetKeys, relationType, config) })));
+    }
+    const lists = dialect === 'postgres' ? targetKeys.map((_, i) => asked.map((key) => hexOf(key[i]))) : [encodeJsonArrayParam(dialect, asked.map((key) => (key.length === 1 ? key[0] : key)))];
+    const query = TargetClass._resolveQuery();
+    const tableName = TargetClass.getTableName();
+    const { sql, params } = assembleMakeSQL(equalKeysSelect({ dialect, tableName, columns: targetKeys, types, cte: query === null ? undefined : { name: tableName, ...query }, keys: lists, number: '_lm_n', names: targetKeys }));
+    const equal = await TargetClass._selectForRelation(sql, params as unknown[]);
+    return withEqualKeys(results, own, asked, equal.map((row) => ({ a: (row as unknown as { _lm_n: unknown })._lm_n, b: this.keyOf(row, targetKeys, relationType, config) })));
   }
 
   /**
    * PostgreSQL optimized: Single key batch load using = ANY($1::type[])
    */
+  // @implements REL-1, REL-1-1
   private async batchLoadWithAnyArray(
     TargetClass: typeof DBModel,
     targetKey: string,
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     // Get sqlCast from target model's column metadata
     const sqlCastMap = getSqlCastMap(TargetClass);
     const sqlCast = sqlCastMap.get(targetKey);
-    const pgType = inferPgArrayType(values, sqlCast);
+    const bytes = holdsBytes(values);
     
     // Build conditions
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [pgAnyOf(`${tableName}.${targetKey}`, pgType), [values]] },
+      { __raw__: [bytes ? pgAnyBytes(`${ref}.${targetKey}`) : pgAnyOf(`${ref}.${targetKey}`, inferPgArrayType(values, sqlCast)), [bytes ? values.map(hexOf) : values]] },
       config.conditions,
     );
     
@@ -350,20 +448,21 @@ export class LazyRelationContext {
     return await TargetClass._selectForRelation(conditions, options, {
       hardLimit: config.hardLimit,
       propertyKey: config.relationName,
-      sourceModelName: this.sourceClass.name,
+      sourceModelName: DBModel._nameOfModel(this.sourceClass),
     });
   }
 
   /**
    * PostgreSQL optimized: Composite key batch load using unnest + JOIN
    */
+  // @implements REL-1, REL-1-1, QM-1
   private async batchLoadWithUnnestJoin(
     TargetClass: typeof DBModel,
     targetKeys: string[],
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     
     // Get sqlCast map from target model
     const sqlCastMap = getSqlCastMap(TargetClass);
@@ -376,34 +475,32 @@ export class LazyRelationContext {
     const keys = columnArrays.map((arr, i) => keyArray(TargetClass, targetKeys[i], arr, sqlCastMap.get(targetKeys[i])));
     const keyParams = keys.flatMap((key) => key.params);
     
-    const unnestAlias = `_unnest_${tableName}`;
-    const columnAliases = targetKeys.map(k => `_unnest_${tableName}_${k}`).join(', ');
-    const joinConditions = targetKeys
-      .map(key => `${tableName}.${key} = ${unnestAlias}._unnest_${tableName}_${key}`)
-      .join(' AND ');
+    const { rows, names, unnest, on } = pgKeysJoin(ref, targetKeys, keys.map((key) => key.sql));
     
     // Keys that hold the QUERY go into a CTE before the model's own: past it, a QUERY named as the table it
     // reads would read itself.
     const readsQuery = keys.some((key) => key.readsQuery);
-    const unnest = `unnest(${keys.map((key) => key.sql).join(', ')})`;
     const options: SelectOptions = readsQuery
       ? {
-          cte: { name: unnestAlias, sql: `SELECT * FROM ${unnest} AS _k(${columnAliases})`, params: keyParams },
-          join: `JOIN ${unnestAlias} ON ${joinConditions}`,
+          cte: { name: rows, sql: `SELECT * FROM ${unnest} AS _k(${names})`, params: keyParams },
+          join: `JOIN ${rows} ON ${on}`,
         }
-      : { join: `JOIN ${unnest} AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`, joinParams: keyParams };
+      : { join: `JOIN ${unnest} AS ${rows}(${names}) ON ${on}`, joinParams: keyParams };
+    // The model's columns, not those of the key rows
+    options.select = TargetClass._selectOf(ref);
     if (config.order) options.order = config.order;
     
     return await TargetClass._selectForRelation(config.conditions || {}, options, {
       hardLimit: config.hardLimit,
       propertyKey: config.relationName,
-      sourceModelName: this.sourceClass.name,
+      sourceModelName: DBModel._nameOfModel(this.sourceClass),
     });
   }
 
   /**
    * MySQL/SQLite: Single key batch load using IN (?, ?, ...)
    */
+  // @implements REL-1, REL-1-1
   private async batchLoadWithIn(
     TargetClass: typeof DBModel,
     targetKey: string,
@@ -419,37 +516,29 @@ export class LazyRelationContext {
     return await TargetClass._selectForRelation(conditions, options, {
       hardLimit: config.hardLimit,
       propertyKey: config.relationName,
-      sourceModelName: this.sourceClass.name,
+      sourceModelName: DBModel._nameOfModel(this.sourceClass),
     });
   }
 
   /**
    * MySQL/SQLite: Composite key batch load using (col1, col2) IN ((v1, v2), ...)
    */
+  // @implements REL-1, REL-1-1
   private async batchLoadWithCompositeIn(
     TargetClass: typeof DBModel,
     targetKeys: string[],
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const baseConds = Object.entries(config.conditions || {}).map(([k, v]) => [k, v] as [string, unknown]);
-    // Convert string keys to Column objects for the IN clause
-    const targetColumns = targetKeys.map(k => createColumn(k, TargetClass.getTableName(), TargetClass.name));
-    const condTuples: Conds = [
-      ...baseConds,
-      [targetColumns, tuples],  // Composite key IN condition with Column[]
-    ];
-    
-    // Convert Conds to ConditionObject using existing utility
-    const conditions = condsToRecord(condTuples) as ConditionObject;
-    
+    const conditions: ConditionObject = mergeConditions(config.conditions, { __tuple__: dbTupleIn(targetKeys, tuples) });
+
     const options: SelectOptions = {};
     if (config.order) options.order = config.order;
     
     return await TargetClass._selectForRelation(conditions, options, {
       hardLimit: config.hardLimit,
       propertyKey: config.relationName,
-      sourceModelName: this.sourceClass.name,
+      sourceModelName: DBModel._nameOfModel(this.sourceClass),
     });
   }
 
@@ -457,68 +546,29 @@ export class LazyRelationContext {
   // Limited Loading Methods (with LIMIT per parent key)
   // ============================================
 
-  /**
-   * PostgreSQL: Single key batch load with LIMIT using LATERAL JOIN.
-   * More efficient than ROW_NUMBER because it stops scanning after limit is reached.
-   * 
-   * Generated SQL:
-   * ```sql
-   * SELECT t.* FROM unnest($1::int[]) AS _keys(key)
-   * CROSS JOIN LATERAL (
-   *   SELECT * FROM target_table
-   *   WHERE target_key = _keys.key [AND conditions]
-   *   ORDER BY order_column
-   *   LIMIT N
-   * ) t
-   * ```
-   */
-  private async batchLoadWithLateral(
-    TargetClass: typeof DBModel,
-    targetKey: string,
-    values: unknown[],
-    config: RelationConfig
-  ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
-    // Get sqlCast from target model's column metadata
-    const sqlCastMap = getSqlCastMap(TargetClass);
-    const sqlCast = sqlCastMap.get(targetKey);
-    const limit = config.limit!;
-    
-    // Build LATERAL inner SQL using buildSelectSQL
-    const lateralParams: unknown[] = [];
-    // The per-parent window reads the target through buildSelectSQL (no default filter of its own), so the
-    // target model's `@model({ filter })` joins here — as it does for an un`limit`ed relation.
-    const lateralConditions: ConditionObject = TargetClass._scopedConditions(
-      mergeConditions({ __raw__: `${tableName}.${targetKey} = _keys.key` }, config.conditions),
-    );
-    const { sql: lateralSql } = TargetClass.buildSelectSQL(
-      lateralConditions,
-      {
-        order: config.order || undefined,
-        limit,
-      },
-      lateralParams
-    );
-    
-    // Build final SQL
-    const key = keyArray(TargetClass, targetKey, values, sqlCast);
-    const sql = `SELECT ${tableName}.* FROM unnest(${key.sql}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
-    const params = [...key.params, ...lateralParams];
-    
-    // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, params);
+  /** Single key batch load with a LIMIT per parent, as the generated code's ({@link compileSingleKeyLimited}). */
+  // @implements REL-3, REL-1-1, MODEL-3
+  private batchLoadLimited(TargetClass: typeof DBModel, targetKey: string, values: unknown[], config: RelationConfig): Promise<DBModel[]> {
+    const read = TargetClass._limitedRead();
+    const { sql, params } = compileSingleKeyLimited({
+      ...read, targetKey, values, limit: config.limit!, order: config.order || undefined, conditions: TargetClass._scopedConditions(config.conditions),
+      keys: read.dialect === 'postgres' ? keyArray(TargetClass, targetKey, values, getSqlCastMap(TargetClass).get(targetKey)) : undefined,
+    });
+    // The limit is in the statement: no hardLimit check
+    return TargetClass._selectForRelation(sql, params, read.dialect === 'postgres' ? undefined : { without: '_lm_rn' });
   }
 
   /**
    * PostgreSQL: Composite key batch load with LIMIT using LATERAL JOIN.
    */
+  // @implements REL-3, REL-1-1, MODEL-3
   private async batchLoadWithLateralComposite(
     TargetClass: typeof DBModel,
     targetKeys: string[],
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     const limit = config.limit!;
     
     // Get sqlCast map from target model
@@ -530,17 +580,10 @@ export class LazyRelationContext {
     );
     
     const keys = columnArrays.map((arr, i) => keyArray(TargetClass, targetKeys[i], arr, sqlCastMap.get(targetKeys[i])));
-    const unnestParams = keys.map((key) => key.sql).join(', ');
-    
-    const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
     
     // Build LATERAL inner SQL using buildSelectSQL
     const lateralParams: unknown[] = [];
-    const keyConditions = targetKeys
-      .map((key, i) => `${tableName}.${key} = _keys.key${i}`)
-      .join(' AND ');
-    
-    const lateralConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: keyConditions }, config.conditions));
+    const lateralConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: pgKeysOfOne(ref, targetKeys) }, config.conditions));
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
@@ -551,67 +594,34 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const sql = pgKeysLateral(ref, keys.map((key) => key.sql), lateralSql);
     const params = [...keys.flatMap((key) => key.params), ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
     return await TargetClass._selectForRelation(sql, params);
   }
 
-  /**
-   * MySQL/SQLite: Single key batch load with LIMIT using ROW_NUMBER().
-   * Uses window function to assign row numbers per partition, then filters.
-   * 
-   * Generated SQL:
-   * ```sql
-   * WITH ranked AS (
-   *   SELECT *, ROW_NUMBER() OVER (
-   *     PARTITION BY target_key ORDER BY order_column
-   *   ) AS _rn
-   *   FROM target_table
-   *   WHERE target_key IN (?, ?, ...) [AND conditions]
-   * )
-   * SELECT * FROM ranked WHERE _rn <= N
-   * ```
-   */
-  private async batchLoadWithRowNumber(
-    TargetClass: typeof DBModel,
-    targetKey: string,
-    values: unknown[],
-    config: RelationConfig
-  ): Promise<DBModel[]> {
-    const limit = config.limit!;
-    const orderBy = config.order || targetKey;
-    
-    // Build CTE SQL using buildSelectSQL for the inner query
-    const cteParams: unknown[] = [];
-    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ [targetKey]: values }, config.conditions));
-    const { sql: cteSql } = TargetClass.buildSelectSQL(
-      cteConditions,
-      {
-        select: `*, ROW_NUMBER() OVER (PARTITION BY ${targetKey} ORDER BY ${orderBy}) AS _rn`,
-      },
-      cteParams
-    );
-    
-    // Build final query using cte option
-    const finalParams: unknown[] = [];
+  /** The rows of `rankedSql` that `_lm_rn` numbers up to `limit`. The number is not a column of theirs. */
+  // @implements REL-3
+  private async selectRanked(TargetClass: typeof DBModel, rankedSql: string, rankedParams: unknown[], limit: number): Promise<DBModel[]> {
+    const params: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
+      { __raw__: `_lm_rn <= ${pageCountText('LIMIT', limit)}` },
       {
         tableName: 'ranked',
-        cte: { name: 'ranked', sql: cteSql, params: cteParams },
+        cte: { name: 'ranked', sql: rankedSql, params: rankedParams },
       },
-      finalParams
+      params
     );
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, finalParams);
+    return await TargetClass._selectForRelation(sql, params, { without: '_lm_rn' });
   }
 
   /**
    * MySQL/SQLite: Composite key batch load with LIMIT using ROW_NUMBER().
    */
+  // @implements REL-3, MODEL-3
   private async batchLoadWithRowNumberComposite(
     TargetClass: typeof DBModel,
     targetKeys: string[],
@@ -622,177 +632,46 @@ export class LazyRelationContext {
     const orderBy = config.order || targetKeys.join(', ');
     const partitionBy = targetKeys.join(', ');
     
-    // Build CTE params and SQL
     const cteParams: unknown[] = [];
     
-    // Build composite IN clause placeholders
-    const tuplePlaceholders = tuples.map(() => {
-      const placeholders = targetKeys.map(() => '?').join(', ');
-      return `(${placeholders})`;
-    }).join(', ');
-    
-    // Build CTE conditions (composite IN + additional conditions)
-    const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
-    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: [inClause, tuples.flat()] }, config.conditions));
+    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __tuple__: dbTupleIn(targetKeys, tuples) }, config.conditions));
     
     // Build inner SQL using buildSelectSQL
     const { sql: cteSql } = TargetClass.buildSelectSQL(
       cteConditions,
       {
-        select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
+        select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _lm_rn`,
       },
       cteParams
     );
     
-    // Build final query using cte option
-    const finalParams: unknown[] = [];
-    const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
-      {
-        tableName: 'ranked',
-        cte: { name: 'ranked', sql: cteSql, params: cteParams },
-      },
-      finalParams
-    );
-    
-    // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, finalParams);
+    return this.selectRanked(TargetClass, cteSql, cteParams, limit);
   }
 
   /**
    * Get composite source key value as object
    */
+  // @implements REL-2
   private getCompositeSourceKeyValue(
     record: DBModel,
     relationType: RelationType,
     config: RelationConfig
   ): Record<string, unknown> {
-    const sourceKeys = config.sourceKeys || [config.sourceKey || this.inferSourceKey(relationType, config)];
-    const result: Record<string, unknown> = {};
-    for (const key of sourceKeys) {
-      result[key] = (record as unknown as Record<string, unknown>)[key];
-    }
-    return result;
+    const sourceKeys = config.sourceKeys!;
+    const values = this.written(sourceKeys.map((key) => (record as unknown as Record<string, unknown>)[key]), relationType, config);
+    return Object.fromEntries(sourceKeys.map((key, i) => [key, values[i]]));
   }
-
-  /**
-   * Get target key value as string (for map key)
-   */
-  private getTargetKeyValue(
-    result: DBModel,
-    targetKeys: string[],
-    _config: RelationConfig
-  ): string {
-    return keyIdentity(targetKeys.map(key => (result as unknown as Record<string, unknown>)[key]));
-  }
-
 
   /**
    * Get source key value from a record
    */
+  // @implements REL-2
   private getSourceKeyValue(
     record: DBModel,
-    relationType: RelationType,
     config: RelationConfig
   ): unknown {
-    const sourceKey = config.sourceKey || this.inferSourceKey(relationType, config);
+    const sourceKey = config.sourceKey!;
     return (record as unknown as Record<string, unknown>)[sourceKey];
   }
-
-  /**
-   * Infer target key based on relation type
-   */
-  private inferTargetKey(relationType: RelationType): string {
-    if (relationType === 'belongsTo') {
-      return 'id';
-    } else {
-      // hasMany, hasOne: target key is usually '{source_table}_id'
-      let sourceName = this.sourceClass.name.toLowerCase();
-      if (sourceName.endsWith('model')) {
-        sourceName = sourceName.slice(0, -5);
-      }
-      if (sourceName.startsWith('test')) {
-        sourceName = sourceName.slice(4);
-      }
-      return `${sourceName}_id`;
-    }
-  }
-
-  /**
-   * Infer source key based on relation type and config
-   */
-  private inferSourceKey(relationType: RelationType, config: RelationConfig): string {
-    if (relationType === 'belongsTo') {
-      let targetName = config.targetClass.name.toLowerCase();
-      if (targetName.endsWith('model')) {
-        targetName = targetName.slice(0, -5);
-      }
-      if (targetName.startsWith('test')) {
-        targetName = targetName.slice(4);
-      }
-      return `${targetName}_id`;
-    } else {
-      return 'id';
-    }
-  }
 }
 
-// ============================================
-// Public Helper Functions
-// ============================================
-
-/**
- * Create a relation context for a set of records.
- * This enables efficient batch loading of relations.
- *
- * @example
- * ```typescript
- * const users = await User.find([[User.is_active, true]]);
- * const context = createRelationContext(User, users);
- *
- * // Now accessing relations on any user will batch load for all users
- * for (const user of users) {
- *   const posts = await user.posts; // First access loads for all users
- * }
- * ```
- * 
- * @internal
- */
-export function createRelationContext<T extends DBModel>(
-  modelClass: typeof DBModel,
-  records: T[]
-): LazyRelationContext {
-  return new LazyRelationContext(modelClass, records);
-}
-
-/**
- * Preload relations for a set of records.
- * This is a convenience function that triggers batch loading.
- *
- * @example
- * ```typescript
- * const users = await User.find([[User.is_active, true]]);
- *
- * // Preload posts for all users
- * await preloadRelations(users, async (user) => user.posts);
- *
- * // Now posts are cached for all users
- * for (const user of users) {
- *   const posts = await user.posts; // Returns cached value
- * }
- * ```
- * 
- * @internal
- */
-export async function preloadRelations<T extends DBModel, R>(
-  records: T[],
-  accessor: (record: T) => Promise<R>
-): Promise<void> {
-  if (records.length === 0) return;
-
-  // Access the relation on the first record to trigger batch loading
-  await accessor(records[0]);
-}
-
-// Re-export orderToString for use in DBModel
-export { orderToString };

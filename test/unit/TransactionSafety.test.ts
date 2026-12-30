@@ -37,6 +37,7 @@ function makeError(message: string, code?: string): Error {
   return err;
 }
 
+// @verifies TX-5
 describe('PostgresConnection leased client error handling', () => {
   function makeDriver(client: EventEmitter & { query: unknown; release: unknown }): PostgresDriver {
     const driver = new PostgresDriver({
@@ -47,7 +48,7 @@ describe('PostgresConnection leased client error handling', () => {
     return driver;
   }
 
-  it('does not crash on client "error" while leased and destroys the connection on release', async () => {
+  it('[TX-5] does not crash on client "error" while leased and destroys the connection on release', async () => {
     const client = Object.assign(new EventEmitter(), { query: vi.fn(), release: vi.fn() });
     const conn = await makeDriver(client).getConnection();
 
@@ -69,8 +70,9 @@ describe('PostgresConnection leased client error handling', () => {
   });
 });
 
+// @verifies TX-6-01
 describe('PostgresDriver pool statement_timeout', () => {
-  it('passes the query timeout as statement_timeout to the pg Pool', async () => {
+  it('[TX-6] passes the query timeout as statement_timeout to the pg Pool', async () => {
     const driver = new PostgresDriver({
       config: {
         host: 'tx-safety-stmt-timeout-host',
@@ -89,8 +91,10 @@ describe('PostgresDriver pool statement_timeout', () => {
   });
 });
 
+// @verifies TX-8
 describe('driver executeWrite does not re-send a write after a connection error', () => {
-  it('postgres: throws the connection error after one attempt (a read is still retried)', async () => {
+  // #region spec-TX-8
+  it('[TX-8] postgres: throws the connection error after one attempt (a read is still retried)', async () => {
     const driver = new PostgresDriver({
       config: { host: 'tx-safety-write-host', port: 5432, database: 'tx_safety_db', user: 'test', password: 'test' },
       logger: silentLogger,
@@ -107,8 +111,9 @@ describe('driver executeWrite does not re-send a write after a connection error'
     await driver.execute('SELECT 1');
     expect(sentSql(query)).toEqual(['SELECT 1', 'SELECT 1', 'SELECT 1']); // the read, the probe, the re-send
   });
+  // #endregion
 
-  it('mysql: throws the connection error after one attempt (a read is still retried)', async () => {
+  it('[TX-8] mysql: throws the connection error after one attempt (a read is still retried)', async () => {
     const driver = new MysqlDriver({
       config: { host: 'tx-safety-write-host', port: 3306, database: 'tx_safety_db', user: 'test', password: 'test', driver: 'mysql' },
       logger: silentLogger,
@@ -127,6 +132,7 @@ describe('driver executeWrite does not re-send a write after a connection error'
   });
 });
 
+// @verifies TX-1, TX-2-01, TX-3, TX-11, CONF-3-01, CONF-3, TX-3-1, TX-2-1
 describe('DBModel.transaction (v1 branch)', () => {
   function makeModel(connection: DBConnection) {
     const getConnection = vi.fn(async () => connection);
@@ -147,7 +153,7 @@ describe('DBModel.transaction (v1 branch)', () => {
     expect(publicApi.TransactionClosedError).toBe(TransactionClosedError);
   });
 
-  it('does not re-run func when COMMIT fails with a connection error', async () => {
+  it('[TX-1] does not re-run func when COMMIT fails with a connection error', async () => {
     const commitError = makeError('Connection terminated unexpectedly');
     const query = vi.fn(async (sql: string) => {
       if (sql === 'COMMIT') throw commitError;
@@ -163,7 +169,7 @@ describe('DBModel.transaction (v1 branch)', () => {
     expect(connection.release).toHaveBeenCalledWith(true);
   });
 
-  it('still re-runs func when COMMIT fails with a serialization failure', async () => {
+  it('[TX-1] still re-runs func when COMMIT fails with a serialization failure', async () => {
     let commits = 0;
     const query = vi.fn(async (sql: string) => {
       if (sql === 'COMMIT' && ++commits === 1) {
@@ -207,7 +213,7 @@ describe('DBModel.transaction (v1 branch)', () => {
     expect(getConnection.mock.calls).toEqual([[undefined], [4], [undefined]]);
   });
 
-  it('rejects queries through the transaction connection after func has settled', async () => {
+  it('[TX-3] rejects queries through the transaction connection after func has settled', async () => {
     const query = vi.fn(async (_sql: string) => ({ rows: [], rowCount: 0 }));
     const connection = { query, release: vi.fn() };
     const { TxModel, assertV1Route } = makeModel(connection);
@@ -226,7 +232,7 @@ describe('DBModel.transaction (v1 branch)', () => {
     expect(query.mock.calls.map((c) => c[0])).toEqual(['BEGIN', 'SELECT 1', 'COMMIT']);
   });
 
-  it('rejects an un-awaited query started in func once func has rejected and ROLLBACK was sent', async () => {
+  it('[TX-3] rejects an un-awaited query started in func once func has rejected and ROLLBACK was sent', async () => {
     const query = vi.fn(async (_sql: string) => ({ rows: [], rowCount: 0 }));
     const connection = { query, release: vi.fn() };
     const { TxModel, assertV1Route } = makeModel(connection);
@@ -303,7 +309,7 @@ describe('DBModel.transaction (v1 branch)', () => {
       return { connection: { query, release: vi.fn() }, log, finishSlow };
     }
 
-    it('fails with TransactionClosedError, sends no COMMIT, and sends ROLLBACK after the query finished', async () => {
+    it('[TX-2] fails with TransactionClosedError, sends no COMMIT, and sends ROLLBACK after the query finished', async () => {
       const { connection, log, finishSlow } = makeSlowConnection();
       const { TxModel, assertV1Route } = makeModel(connection);
       const func = vi.fn(async () => {
@@ -376,6 +382,7 @@ describe('DBModel.transaction (v1 branch)', () => {
   });
 });
 
+// @verifies TX-8, RW-3
 describe('a read routed to the writer is still retried after a connection error (v1 branch)', () => {
   it('withWriter(): DBModel.execute(SELECT) retries on the writer pool and returns the rows; a write is not re-sent', async () => {
     const config = { host: 'tx-safety-writer-host', port: 5432, database: 'tx_safety_db', user: 'test', password: 'test' };

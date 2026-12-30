@@ -26,6 +26,8 @@ orm_bench_common = { path = "../orm_bench_common" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 # Read the ONE seed SSoT (`benchmark/crosslang/.setup/<dialect>.json`, emitted from orm-domain.ts) at
 # runtime — same fixture the native twin loads. serde_json is a bench-only dep.
+# The rows of a batch write are typed, as those the native cell passes.
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 
 # `livedb` (opt-in): the same 19 ops against docker Postgres / MySQL via the plain `postgres` + `mysql`

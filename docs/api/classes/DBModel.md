@@ -2,7 +2,7 @@
 
 # Abstract Class: DBModel
 
-Defined in: [DBModel.ts:168](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L168)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Base class for all database models in litedbmodel.
 Provides CRUD operations, relations, transactions, and middleware support.
@@ -13,44 +13,6 @@ DBModel is designed for explicit SQL control with type-safe operations:
 - Transparent N+1 prevention via automatic batch loading
 - Reader/writer separation for production deployments
 
-## Example
-
-```typescript
-import { DBModel, model, column } from 'litedbmodel';
-
-// 1. Define model
-@model('users')
-class UserModel extends DBModel {
-  @column.number() id?: number;
-  @column.text() name?: string;
-  @column.text() email?: string;
-  @column.boolean() is_active?: boolean;
-}
-export const User = UserModel.asModel();
-
-// 2. Configure database
-DBModel.setConfig({
-  host: 'localhost',
-  database: 'mydb',
-  user: 'user',
-  password: 'pass',
-});
-
-// 3. CRUD operations (writes require transaction)
-await DBModel.transaction(async () => {
-  await User.create([
-    [User.name, 'John'],
-    [User.email, 'john@example.com'],
-  ]);
-  await User.update([[User.id, 1]], [[User.name, 'Jane']]);
-  await User.delete([[User.is_active, false]]);
-});
-
-// 4. Read operations
-const users = await User.find([[User.is_active, true]]);
-const john = await User.findOne([[User.email, 'john@example.com']]);
-```
-
 ## Constructors
 
 ### constructor
@@ -59,25 +21,18 @@ const john = await User.findOne([[User.email, 'john@example.com']]);
 new DBModel(): DBModel;
 ```
 
-Defined in: [DBModel.ts:1976](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1976)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 ## Properties
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="query"></a> `QUERY` (static) | `string \|`[`SqlFragment`](../interfaces/SqlFragment.md)`\|`[`SqlCondition`](../interfaces/SqlCondition.md)`\|`[`SqlTypedFragment`](../interfaces/SqlTypedFragment.md)`\| null` | SQL query for query-based models (view models, aggregations, etc.) When defined, the model uses this query as a CTE instead of TABLE_NAME.<br><br>**Example** `// Static query` `` static QUERY = ` `` `SELECT users.id, COUNT(posts.id) as post_count` `FROM users LEFT JOIN posts ON users.id = posts.user_id` `GROUP BY users.id` `` `; `` | [DBModel.ts:227](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L227) |
-| <a id="_dbconfig"></a> `_dbConfig` (static protected) | [`DBConfig`](../interfaces/DBConfig.md)`\| null` | Database config | [DBModel.ts:249](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L249) |
-| <a id="_limitconfig"></a> `_limitConfig` (static protected) | [`LimitConfig`](../interfaces/LimitConfig.md) | Limit config for safety guards | [DBModel.ts:252](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L252) |
-| <a id="_configoptions"></a> `_configOptions` (static protected) | [`DBConfigOptions`](../interfaces/DBConfigOptions.md) | Configuration options for reader/writer separation | [DBModel.ts:255](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L255) |
-| <a id="_writersticky"></a> `_writerSticky` (static protected) | `WriterStickyClock` | Writer-sticky clock of the v1 execution path (the SCP runtime carries its own in its routing). | [DBModel.ts:261](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L261) |
-| <a id="true"></a> `true` (static readonly) | `DBBoolValue` | Boolean TRUE value | [DBModel.ts:1573](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1573) |
-| <a id="false"></a> `false` (static readonly) | `DBBoolValue` | Boolean FALSE value | [DBModel.ts:1576](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1576) |
-| <a id="null"></a> `null` (static readonly) | `DBNullValue` | NULL value | [DBModel.ts:1579](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1579) |
-| <a id="notnull"></a> `notNull` (static readonly) | `DBNotNullValue` | NOT NULL value | [DBModel.ts:1582](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1582) |
-| <a id="now"></a> `now` (static readonly) | `DBImmediateValue` | NOW() value | [DBModel.ts:1585](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1585) |
-| <a id="_modelclass"></a> `_modelClass` (protected) | `typeof DBModel` | Instance reference to the static class | [DBModel.ts:1965](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1965) |
-| <a id="_relationcache"></a> `_relationCache` (protected) | `Map<string, unknown> \| null` | Per-instance cache for loaded relations (lazy-initialized) | [DBModel.ts:1968](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1968) |
-| <a id="_deferredcontext"></a> `_deferredContext` | `[typeof DBModel, DBModel[]] \| null` | Deferred context info: [sourceClass, records] set by _select, resolved on first relation access | [DBModel.ts:1974](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1974) |
+| <a id="query"></a> `QUERY` (static) | `string \|`[`SqlFragment`](../interfaces/SqlFragment.md)`\|`[`SqlCondition`](../interfaces/SqlCondition.md)`\|`[`SqlTypedFragment`](../interfaces/SqlTypedFragment.md)`\| null` | SQL query for query-based models (view models, aggregations, etc.) When defined, the model uses this query as a CTE instead of TABLE_NAME. | [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts) |
+| <a id="true"></a> `true` (static readonly) | [`DBBoolValue`](../classes/DBBoolValue.md) | Same as [`dbTrue`](../functions/dbTrue.md). | [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts) |
+| <a id="false"></a> `false` (static readonly) | [`DBBoolValue`](../classes/DBBoolValue.md) | Same as [`dbFalse`](../functions/dbFalse.md). | [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts) |
+| <a id="null"></a> `null` (static readonly) | [`DBNullValue`](../classes/DBNullValue.md) | Same as [`dbNull`](../functions/dbNull.md). | [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts) |
+| <a id="notnull"></a> `notNull` (static readonly) | [`DBNotNullValue`](../classes/DBNotNullValue.md) | Same as [`dbNotNull`](../functions/dbNotNull.md). | [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts) |
+| <a id="now"></a> `now` (static readonly) | [`DBImmediateValue`](../classes/DBImmediateValue.md) | Same as [`dbNow`](../functions/dbNow.md). | [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts) |
 
 ## Methods
 
@@ -87,25 +42,10 @@ Defined in: [DBModel.ts:1976](https://github.com/foo-ogawa/litedbmodel/blob/main
 static asModel<T extends typeof DBModel>(this: T): T & ColumnsOf<InstanceType<T>>;
 ```
 
-Defined in: [DBModel.ts:194](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L194)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Returns the model class with type-safe column properties.
 Use this instead of manual casting with `ColumnsOf`.
-
-#### Example
-
-```typescript
-@model('users')
-class UserModel extends DBModel {
-  @column.number() id?: number;
-  @column.text() name?: string;
-}
-export const User = UserModel.asModel();
-export type User = UserModel;
-
-// Now you can use User.id, User.name as Column references
-await User.find([[User.name, 'John']]);
-```
 
 #### Type Parameters
 
@@ -131,35 +71,11 @@ await User.find([[User.name, 'John']]);
 static setConfig(config: DBConfig, options?: DBConfigOptions): void;
 ```
 
-Defined in: [DBModel.ts:424](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L424)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Initialize DBModel with database config.
-Call this once at application startup.
-
-#### Example
-
-```typescript
-import { DBModel } from 'litedbmodel';
-
-// Basic configuration
-DBModel.setConfig({
-  host: 'localhost',
-  port: 5432,
-  database: 'mydb',
-  user: 'user',
-  password: 'pass',
-});
-
-// With reader/writer separation
-DBModel.setConfig(
-  { host: 'reader.db.example.com', database: 'mydb', ... },
-  {
-    writerConfig: { host: 'writer.db.example.com', database: 'mydb', ... },
-    useWriterAfterTransaction: true,  // Keep using writer after transaction
-    writerStickyDuration: 5000,       // Duration in ms
-  }
-);
-```
+Call this once at application startup. A later call replaces the config and every option: an option it does
+not give has its default, not the value of the earlier call.
 
 #### Parameters
 
@@ -180,7 +96,7 @@ DBModel.setConfig(
 static getLimitConfig(): LimitConfig;
 ```
 
-Defined in: [DBModel.ts:457](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L457)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get current limit configuration.
 
@@ -196,19 +112,9 @@ Get current limit configuration.
 static setLimitConfig(config: LimitConfig): void;
 ```
 
-Defined in: [DBModel.ts:472](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L472)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Update limit configuration.
-
-#### Example
-
-```typescript
-// Set limits after initial config
-DBModel.setLimitConfig({ findHardLimit: 5000, hasManyHardLimit: 500 });
-
-// Disable limits
-DBModel.setLimitConfig({ findHardLimit: null, hasManyHardLimit: null });
-```
 
 #### Parameters
 
@@ -228,7 +134,7 @@ DBModel.setLimitConfig({ findHardLimit: null, hasManyHardLimit: null });
 static getDBConfig(): DBConfig | null;
 ```
 
-Defined in: [DBModel.ts:479](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L479)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get database config
 
@@ -244,7 +150,7 @@ Get database config
 static getDriverType(): 'postgres' | 'mysql' | 'sqlite';
 ```
 
-Defined in: [DBModel.ts:487](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L487)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get the database driver type.
 Returns 'postgres', 'mysql', or 'sqlite'.
@@ -255,82 +161,13 @@ Returns 'postgres', 'mysql', or 'sqlite'.
 
 ***
 
-### getHandler()
-
-```ts
-static getHandler(): DBHandler;
-```
-
-Defined in: [DBModel.ts:573](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L573)
-
-Get a DBHandler instance for this model: the transaction's handler inside a transaction, else the
-default handler (whose reads `execute()` sends to the writer inside `withWriter()` or while
-writer-sticky).
-
-#### Returns
-
-[`DBHandler`](../classes/DBHandler.md)
-
-***
-
-### \_shouldUseWriterSticky()
-
-```ts
-static _shouldUseWriterSticky(): boolean;
-```
-
-Defined in: [DBModel.ts:588](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L588)
-
-Check if this async chain should read from the writer because it committed a transaction within
-`writerStickyDuration` (read-your-writes for the request that wrote).
-
-#### Returns
-
-`boolean`
-
-***
-
-### \_getTransactionContext()
-
-```ts
-static _getTransactionContext(): AsyncLocalStorage<TransactionContext>;
-```
-
-Defined in: [DBModel.ts:596](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L596)
-
-Get transaction context storage.
-Override in subclass to use independent transaction context.
-
-#### Returns
-
-`AsyncLocalStorage<TransactionContext>`
-
-***
-
-### \_getWriterContext()
-
-```ts
-static _getWriterContext(): AsyncLocalStorage<WriterContext>;
-```
-
-Defined in: [DBModel.ts:604](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L604)
-
-Get writer context storage.
-Override in subclass to use independent writer context.
-
-#### Returns
-
-`AsyncLocalStorage<WriterContext>`
-
-***
-
 ### inWriterContext()
 
 ```ts
 static inWriterContext(): boolean;
 ```
 
-Defined in: [DBModel.ts:611](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L611)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Check if currently in a withWriter context.
 
@@ -346,39 +183,11 @@ Check if currently in a withWriter context.
 static use(MiddlewareClass: MiddlewareClass): () => void;
 ```
 
-Defined in: [DBModel.ts:657](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L657)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Register a middleware class to intercept DBModel methods.
 
 Each request gets its own middleware instance via AsyncLocalStorage.
-
-#### Example
-
-```typescript
-class LoggerMiddleware extends Middleware {
-  logs: string[] = [];
-
-  async execute(next: NextExecute, sql: string, params?: unknown[]) {
-    this.logs.push(sql);
-    const start = Date.now();
-    const result = await next(sql, params);
-    console.log(`SQL: ${sql} (${Date.now() - start}ms)`);
-    return result;
-  }
-
-  getLogs() {
-    return this.logs;
-  }
-}
-
-DBModel.use(LoggerMiddleware);
-
-// One request
-await Middleware.run(async () => {
-  await handleRequest();
-  console.log(LoggerMiddleware.getCurrentContext().getLogs());
-});
-```
 
 #### Parameters
 
@@ -400,45 +209,9 @@ Function to unregister the middleware
 static createMiddleware<S extends object = Record<string, never>>(config: MiddlewareConfig<S>): CreatedMiddlewareClass<S>;
 ```
 
-Defined in: [DBModel.ts:709](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L709)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
-Create a middleware class from a configuration object.
-
-This is a simpler alternative to extending the Middleware class directly.
-Each request gets its own copy of the state object via AsyncLocalStorage.
-
-#### Example
-
-```typescript
-// Simple logger (no state)
-const LoggerMiddleware = DBModel.createMiddleware({
-  execute: async function(next, sql, params) {
-    console.log('SQL:', sql);
-    return next(sql, params);
-  }
-});
-
-// With per-request state
-const TenantMiddleware = DBModel.createMiddleware({
-  state: { tenantId: 0, logs: [] as string[] },
-
-  // Note: hook signature is (model, next, ...args) for method-level hooks
-  find: async function(model, next, conditions, options) {
-    // `this` is typed as { tenantId: number; logs: string[] }
-    this.logs.push(`find on ${model.TABLE_NAME}`);
-    if (model.tenant_id) {
-      conditions = [[model.tenant_id, this.tenantId], ...conditions];
-    }
-    return next(conditions, options);
-  }
-});
-
-// Register
-DBModel.use(TenantMiddleware);
-
-// Set tenant for the current request (inside Middleware.run at the request entry, type-safe)
-TenantMiddleware.getCurrentContext().tenantId = 123;
-```
+Same as [`createMiddleware`](../functions/createMiddleware.md).
 
 #### Type Parameters
 
@@ -448,15 +221,13 @@ TenantMiddleware.getCurrentContext().tenantId = 123;
 
 #### Parameters
 
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `config` | [`MiddlewareConfig`](../interfaces/MiddlewareConfig.md)`<S>` | Middleware configuration with state and hook functions |
+| Parameter | Type |
+| ------ | ------ |
+| `config` | [`MiddlewareConfig`](../interfaces/MiddlewareConfig.md)`<S>` |
 
 #### Returns
 
 [`CreatedMiddlewareClass`](../interfaces/CreatedMiddlewareClass.md)`<S>`
-
-A middleware class that can be passed to DBModel.use()
 
 ***
 
@@ -466,7 +237,7 @@ A middleware class that can be passed to DBModel.use()
 static removeMiddleware(MiddlewareClass: MiddlewareClass): boolean;
 ```
 
-Defined in: [DBModel.ts:720](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L720)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Remove a middleware class
 
@@ -490,7 +261,7 @@ true if middleware was found and removed
 static clearMiddlewares(): void;
 ```
 
-Defined in: [DBModel.ts:732](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L732)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Clear all middlewares (useful for testing)
 
@@ -506,7 +277,7 @@ Clear all middlewares (useful for testing)
 static getMiddlewares(): readonly MiddlewareClass[];
 ```
 
-Defined in: [DBModel.ts:739](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L739)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get registered middleware classes
 
@@ -522,23 +293,11 @@ Get registered middleware classes
 static buildSelectSQL<T extends typeof DBModel>(this: T, conditions: ConditionObject, options?: SelectOptions, params?: unknown[]): { sql: string; params: unknown[] };
 ```
 
-Defined in: [DBModel.ts:950](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L950)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Build SELECT SQL without executing.
 Useful for constructing CTE/subquery SQL fragments.
 Returns SQL with ? placeholders and params array.
-
-#### Example
-
-```typescript
-// Build a subquery SQL
-const { sql, params } = User.buildSelectSQL(
-  { status: 'active' },
-  { select: 'id', order: 'created_at DESC', limit: 10 }
-);
-// sql: "SELECT id FROM users WHERE status = ? ORDER BY created_at DESC LIMIT 10"
-// params: ['active']
-```
 
 #### Type Parameters
 
@@ -551,13 +310,13 @@ const { sql, params } = User.buildSelectSQL(
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `conditions` | `ConditionObject` | WHERE conditions |
+| `conditions` | [`ConditionObject`](../README.md#conditionobject) | WHERE conditions |
 | `options?` | [`SelectOptions`](../interfaces/SelectOptions.md) | SELECT options (order, limit, select, etc.) **Default** `{}` |
 | `params?` | `unknown[]` | Optional parameter array to append to (for joining with outer query) **Default** `[]` |
 
 #### Returns
 
-`{`[`sql`](../functions/sql.md)`: string; params: unknown[] }`
+`{ sql: string; params: unknown[] }`
 
 Object with sql and params
 
@@ -566,44 +325,15 @@ Object with sql and params
 ### inSubquery()
 
 ```ts
-static inSubquery<T extends typeof DBModel, S>(this: T, keyPairs: KeyPair | CompositeKeyPairs, conditions?: Array<readonly [Column<any, S>, unknown]>): readonly [string, DBSubquery];
+static inSubquery<T extends typeof DBModel, S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(this: T, keyPairs: KeyPair | CompositeKeyPairs, conditions?: SubqueryArg<S, Q, K>): readonly [string, DBSubquery];
 ```
 
-Defined in: [DBModel.ts:1631](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1631)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 IN subquery condition.
 Creates a condition like: column IN (SELECT selectColumn FROM targetModel WHERE ...)
 Supports composite keys using key pairs (same format as relation decorators).
 Type-safe: first column in pair must belong to caller model, second to target model.
-
-#### Example
-
-```typescript
-import { parentRef } from 'litedbmodel';
-
-// Single key: id IN (SELECT user_id FROM orders WHERE status = 'paid')
-await User.find([
-  User.inSubquery([[User.id, Order.user_id]], [
-    [Order.status, 'paid']
-  ])
-]);
-
-// Composite key: (id, group_id) IN (SELECT user_id, group_id FROM orders WHERE ...)
-await User.find([
-  User.inSubquery([
-    [User.id, Order.user_id],
-    [User.group_id, Order.group_id],
-  ], [[Order.status, 'paid']])
-]);
-
-// Correlated subquery with parentRef
-await User.find([
-  User.inSubquery([[User.id, Order.user_id]], [
-    [Order.tenant_id, parentRef(User.tenant_id)],
-    [Order.status, 'paid']
-  ])
-]);
-```
 
 #### Type Parameters
 
@@ -611,18 +341,20 @@ await User.find([
 | ------ | ------ |
 | `T extends typeof DBModel` | Parent model class type (inferred from this) |
 | `S` | Target model class type |
+| `Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>` |  |
+| `K extends Column<any, S> = never` |  |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `keyPairs` | `KeyPair \| CompositeKeyPairs` | Key pairs: [[parentCol, targetCol], ...] or single pair [parentCol, targetCol] |
-| `conditions?` | `Array<readonly [`[`Column`](../interfaces/Column.md)`<any, S>, unknown]>` | WHERE conditions for subquery (columns must belong to target model S) **Default** `[]` |
+| `keyPairs` | [`KeyPair`](../README.md#keypair)`\|`[`CompositeKeyPairs`](../README.md#compositekeypairs) | Key pairs: [[parentCol, targetCol], ...] or single pair [parentCol, targetCol] |
+| `conditions?` | `SubqueryArg<S, Q, K>` | WHERE conditions for subquery (columns must belong to target model S) **Default** `[] as unknown as SubqueryArg<S, Q, K>` |
 
 #### Returns
 
-`readonly [string, DBSubquery]`
+`readonly [string,`[`DBSubquery`](../classes/DBSubquery.md)`]`
 
 Condition tuple for use in find() conditions
 
@@ -631,32 +363,15 @@ Condition tuple for use in find() conditions
 ### notInSubquery()
 
 ```ts
-static notInSubquery<T extends typeof DBModel, S>(this: T, keyPairs: KeyPair | CompositeKeyPairs, conditions?: Array<readonly [Column<any, S>, unknown]>): readonly [string, DBSubquery];
+static notInSubquery<T extends typeof DBModel, S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(this: T, keyPairs: KeyPair | CompositeKeyPairs, conditions?: SubqueryArg<S, Q, K>): readonly [string, DBSubquery];
 ```
 
-Defined in: [DBModel.ts:1676](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1676)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 NOT IN subquery condition.
 Creates a condition like: table.column NOT IN (SELECT table.column FROM targetModel WHERE ...)
 Supports composite keys using key pairs (same format as relation decorators).
 Type-safe: first column in pair must belong to caller model, second to target model.
-
-#### Example
-
-```typescript
-// users.id NOT IN (SELECT banned_users.user_id FROM banned_users)
-await User.find([
-  User.notInSubquery([[User.id, BannedUser.user_id]])
-]);
-
-// Composite key NOT IN
-await User.find([
-  User.notInSubquery([
-    [User.id, BannedUser.user_id],
-    [User.tenant_id, BannedUser.tenant_id],
-  ])
-]);
-```
 
 #### Type Parameters
 
@@ -664,18 +379,20 @@ await User.find([
 | ------ | ------ |
 | `T extends typeof DBModel` | Parent model class type (inferred from this) |
 | `S` | Target model class type |
+| `Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>` |  |
+| `K extends Column<any, S> = never` |  |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `keyPairs` | `KeyPair \| CompositeKeyPairs` | Key pairs: [[parentCol, targetCol], ...] or single pair [parentCol, targetCol] |
-| `conditions?` | `Array<readonly [`[`Column`](../interfaces/Column.md)`<any, S>, unknown]>` | WHERE conditions for subquery (columns must belong to target model S) **Default** `[]` |
+| `keyPairs` | [`KeyPair`](../README.md#keypair)`\|`[`CompositeKeyPairs`](../README.md#compositekeypairs) | Key pairs: [[parentCol, targetCol], ...] or single pair [parentCol, targetCol] |
+| `conditions?` | `SubqueryArg<S, Q, K>` | WHERE conditions for subquery (columns must belong to target model S) **Default** `[] as unknown as SubqueryArg<S, Q, K>` |
 
 #### Returns
 
-`readonly [string, DBSubquery]`
+`readonly [string,`[`DBSubquery`](../classes/DBSubquery.md)`]`
 
 Condition tuple for use in find() conditions
 
@@ -684,45 +401,33 @@ Condition tuple for use in find() conditions
 ### exists()
 
 ```ts
-static exists<S>(conditions: Array<readonly [Column<any, S>, unknown]>): readonly [string, DBExists];
+static exists<S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(conditions: SubqueryArg<S, Q, K>): readonly [string, DBExists];
 ```
 
-Defined in: [DBModel.ts:1716](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1716)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 EXISTS subquery condition.
 Creates a condition like: EXISTS (SELECT 1 FROM targetModel WHERE table.column = ...)
 Uses table.column format for unambiguous references.
 Type-safe: conditions columns must belong to the same target model.
 
-#### Example
-
-```typescript
-import { parentRef } from 'litedbmodel';
-
-// EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id)
-await User.find([
-  [User.is_active, true],
-  User.exists([
-    [Order.user_id, parentRef(User.id)]
-  ])
-]);
-```
-
 #### Type Parameters
 
 | Type Parameter | Description |
 | ------ | ------ |
 | `S` | Target model instance type |
+| `Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>` |  |
+| `K extends Column<any, S> = never` |  |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `conditions` | `Array<readonly [`[`Column`](../interfaces/Column.md)`<any, S>, unknown]>` | WHERE conditions for subquery (columns determine target table) |
+| `conditions` | `SubqueryArg<S, Q, K>` | WHERE conditions for subquery (columns determine target table) |
 
 #### Returns
 
-`readonly [string, DBExists]`
+`readonly [string,`[`DBExists`](../classes/DBExists.md)`]`
 
 Condition tuple for use in find() conditions
 
@@ -731,44 +436,33 @@ Condition tuple for use in find() conditions
 ### notExists()
 
 ```ts
-static notExists<S>(conditions: Array<readonly [Column<any, S>, unknown]>): readonly [string, DBExists];
+static notExists<S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(conditions: SubqueryArg<S, Q, K>): readonly [string, DBExists];
 ```
 
-Defined in: [DBModel.ts:1748](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1748)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 NOT EXISTS subquery condition.
 Creates a condition like: NOT EXISTS (SELECT 1 FROM targetModel WHERE table.column = ...)
 Uses table.column format for unambiguous references.
 Type-safe: conditions columns must belong to the same target model.
 
-#### Example
-
-```typescript
-import { parentRef } from 'litedbmodel';
-
-// NOT EXISTS (SELECT 1 FROM banned_users WHERE banned_users.user_id = users.id)
-await User.find([
-  User.notExists([
-    [BannedUser.user_id, parentRef(User.id)]
-  ])
-]);
-```
-
 #### Type Parameters
 
 | Type Parameter | Description |
 | ------ | ------ |
 | `S` | Target model instance type |
+| `Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>` |  |
+| `K extends Column<any, S> = never` |  |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `conditions` | `Array<readonly [`[`Column`](../interfaces/Column.md)`<any, S>, unknown]>` | WHERE conditions for subquery (columns determine target table) |
+| `conditions` | `SubqueryArg<S, Q, K>` | WHERE conditions for subquery (columns determine target table) |
 
 #### Returns
 
-`readonly [string, DBExists]`
+`readonly [string,`[`DBExists`](../classes/DBExists.md)`]`
 
 Condition tuple for use in find() conditions
 
@@ -780,7 +474,7 @@ Condition tuple for use in find() conditions
 static getTableName(): string;
 ```
 
-Defined in: [DBModel.ts:1826](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1826)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get table name for SELECT queries.
 For query-based models, returns the CTE alias (TABLE_NAME).
@@ -797,7 +491,7 @@ For query-based models, returns the CTE alias (TABLE_NAME).
 static isQueryBased(): boolean;
 ```
 
-Defined in: [DBModel.ts:1874](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1874)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Check if this model is query-based (uses QUERY instead of TABLE_NAME)
 
@@ -813,29 +507,14 @@ Check if this model is query-based (uses QUERY instead of TABLE_NAME)
 static withQuery<T extends typeof DBModel>(this: T, queryConfig: { sql: string; params?: unknown[] } | SqlFragment | SqlCondition | SqlTypedFragment): T;
 ```
 
-Defined in: [DBModel.ts:1903](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1903)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create a new model class bound to specific query parameters.
 Used for parameterized query-based models.
 Accepts either `{ sql, params }` object or a `SqlFragment` from `sql` tagged template.
 
-#### Example
-
-```typescript
-import { sql } from 'litedbmodel';
-
-class SalesReportModel extends DBModel {
-  static forPeriod(startDate: string, endDate: string) {
-    return this.withQuery(sql`
-      SELECT p.id, SUM(oi.quantity) AS total
-      FROM products p
-      JOIN order_items oi ON p.id = oi.product_id
-      WHERE oi.created_at >= ${startDate} AND oi.created_at < ${endDate}
-      GROUP BY p.id
-    `);
-  }
-}
-```
+Name the model (`@model('...')`) differently from every table the query reads: the query becomes a
+common table expression of that name, and SQLite rejects a name that reads itself as a circular reference.
 
 #### Type Parameters
 
@@ -848,7 +527,7 @@ class SalesReportModel extends DBModel {
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `queryConfig` | `{`[`sql`](../functions/sql.md)`: string; params?: unknown[] } \|`[`SqlFragment`](../interfaces/SqlFragment.md)`\|`[`SqlCondition`](../interfaces/SqlCondition.md)`\|`[`SqlTypedFragment`](../interfaces/SqlTypedFragment.md) | Query configuration with sql and params, or SqlFragment |
+| `queryConfig` | `{ sql: string; params?: unknown[] } \|`[`SqlFragment`](../interfaces/SqlFragment.md)`\|`[`SqlCondition`](../interfaces/SqlCondition.md)`\|`[`SqlTypedFragment`](../interfaces/SqlTypedFragment.md) | Query configuration with sql and params, or SqlFragment |
 
 #### Returns
 
@@ -864,7 +543,7 @@ A new model class with bound parameters
 static getUpdateTableName(): string;
 ```
 
-Defined in: [DBModel.ts:1953](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L1953)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get table name for UPDATE/DELETE queries.
 Query-based models cannot be updated/deleted directly.
@@ -881,36 +560,10 @@ Query-based models cannot be updated/deleted directly.
 clearRelationCache(): void;
 ```
 
-Defined in: [DBModel.ts:2017](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2017)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Clear the relation cache for this instance.
 Also clears the context cache to force reload from DB.
-
-#### Returns
-
-`void`
-
-***
-
-### typeCastFromDB()
-
-```ts
-typeCastFromDB(): void;
-```
-
-Defined in: [DBModel.ts:2158](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2158)
-
-Called after loading from DB to convert types
-Override in derived class to implement type conversions
-
-#### Example
-
-```typescript
-typeCastFromDB(): void {
-  this.created_at = PostgresHelper.castToDatetime(this.created_at);
-  this.is_active = PostgresHelper.castToBoolean(this.is_active);
-}
-```
 
 #### Returns
 
@@ -924,7 +577,7 @@ typeCastFromDB(): void {
 getPkey(): Record<string, unknown> | null;
 ```
 
-Defined in: [DBModel.ts:2170](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2170)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get primary key as object
 
@@ -942,7 +595,7 @@ Object with primary key column names and values, or null if not set
 setPkey(key: unknown): void;
 ```
 
-Defined in: [DBModel.ts:2191](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2191)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Set primary key value
 
@@ -964,7 +617,7 @@ Set primary key value
 getPkeyString(): string;
 ```
 
-Defined in: [DBModel.ts:2209](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2209)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get primary key as string (for logging, caching, etc.)
 
@@ -980,7 +633,7 @@ Get primary key as string (for logging, caching, etc.)
 getSingleColId(): unknown;
 ```
 
-Defined in: [DBModel.ts:2221](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2221)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get single-column ID value
 
@@ -998,7 +651,7 @@ ID value or undefined
 clone<T extends DBModel>(this: T): T;
 ```
 
-Defined in: [DBModel.ts:2236](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2236)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create a shallow copy of the model instance
 
@@ -1026,7 +679,7 @@ Create a shallow copy of the model instance
 assign(source: Partial<this>): this;
 ```
 
-Defined in: [DBModel.ts:2244](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2244)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Copy properties from another object
 
@@ -1048,7 +701,7 @@ Copy properties from another object
 toObject(): Record<string, unknown>;
 ```
 
-Defined in: [DBModel.ts:2255](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2255)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Convert to plain object
 
@@ -1064,7 +717,7 @@ Convert to plain object
 toJSON(): Record<string, unknown>;
 ```
 
-Defined in: [DBModel.ts:2268](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2268)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Convert to JSON-serializable object
 
@@ -1080,7 +733,7 @@ Convert to JSON-serializable object
 static fromObject<T extends DBModel>(this: new () => T, obj: Record<string, unknown>): T;
 ```
 
-Defined in: [DBModel.ts:2279](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2279)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create an instance from a plain object
 
@@ -1109,7 +762,7 @@ Create an instance from a plain object
 static fromObjects<T extends DBModel>(this: new () => T, objs: Record<string, unknown>[]): T[];
 ```
 
-Defined in: [DBModel.ts:2292](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2292)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create multiple instances from an array of plain objects
 
@@ -1138,7 +791,7 @@ Create multiple instances from an array of plain objects
 static columnList<T extends DBModel>(records: T[], columnName: string): unknown[];
 ```
 
-Defined in: [DBModel.ts:2302](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2302)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get column values from an array of model instances
 
@@ -1167,7 +820,7 @@ Get column values from an array of model instances
 static hashByProperty<T extends DBModel>(records: T[], propertyKey: string): Record<string, T>;
 ```
 
-Defined in: [DBModel.ts:2312](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2312)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create a hash map by property value
 
@@ -1196,7 +849,7 @@ Create a hash map by property value
 static groupByProperty<T extends DBModel>(records: T[], propertyKey: string): Record<string, T[]>;
 ```
 
-Defined in: [DBModel.ts:2328](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2328)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Group records by property value
 
@@ -1225,7 +878,7 @@ Group records by property value
 static idList<T extends DBModel>(records: T[], column?: string): unknown[];
 ```
 
-Defined in: [DBModel.ts:2347](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2347)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get ID list from records
 
@@ -1254,7 +907,7 @@ Get ID list from records
 static makeLikeString(src: string, front?: boolean, back?: boolean): string;
 ```
 
-Defined in: [DBModel.ts:2357](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2357)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Generate LIKE pattern string
 
@@ -1277,42 +930,28 @@ On SQLite the condition must name the escape character: [sql`${User.name} LIKE ?
 ### or()
 
 ```ts
-static or<T extends typeof DBModel>(this: T, ...condGroups: readonly CondsOf<T>[]): OrCondOf<T>;
+static or<T extends typeof DBModel, G extends readonly (CondsOf<T> | CondObject)[], K extends Column<any, InstanceType<T>> = never>(this: T, ...condGroups: (((G & CheckedGroups<G>) | KeyedList<K>[]) & ConditionsOfModel<T>) | CondsOf<typeof DBModel>[]): OrCondOf<T>;
 ```
 
-Defined in: [DBModel.ts:2394](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2394)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create a type-safe OR condition for this model.
 All columns in the conditions must belong to this model.
-
-#### Example
-
-```typescript
-// (role = 'admin') OR (role = 'moderator')
-const admins = await User.find([
-  [User.deleted, false],
-  User.or(
-    [[User.role, 'admin']],
-    [[User.role, 'moderator']],
-  ),
-]);
-
-// This will cause a compile error:
-User.or([[OtherModel.id, 1]]);  // Error: OtherModel.id is not a User column
-```
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `G extends readonly (CondsOf<T> \| CondObject)[]` |
+| `K extends Column<any, InstanceType<T>> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `...condGroups` | `readonly CondsOf<T>[]` | Arrays of conditions to OR together |
+| `...condGroups` | `(((G & CheckedGroups<G>) \| KeyedList<K>[]) & ConditionsOfModel<T>) \|`[`CondsOf`](../README.md#condsof)`<typeof DBModel>[]` | Arrays of conditions to OR together |
 
 #### Returns
 
@@ -1325,44 +964,29 @@ OR condition that can be used in find(), findOne(), etc.
 ### find()
 
 ```ts
-static find<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: SelectOptions): Promise<InstanceType<T>[]>;
+static find<T extends typeof DBModel, C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>, options?: SelectOptions): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:2430](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2430)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Find all records using type-safe condition tuples.
 All columns in conditions must belong to this model.
-
-#### Example
-
-```typescript
-const users = await User.find([
-  [User.is_active, true],
-  [`${User.age} >= ?`, 18],
-]);
-
-// With OR conditions (use Model.or() for type safety)
-const admins = await User.find([
-  [User.deleted, false],
-  User.or(
-    [[User.role, 'admin']],
-    [[User.role, 'moderator']],
-  ),
-]);
-```
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `conditions` | `CondsOf<T>` | Array of condition tuples |
+| `conditions` | `CondsArg<C, O, K, T>` | Array of condition tuples |
 | `options?` | [`SelectOptions`](../interfaces/SelectOptions.md) | Query options (order, limit, offset, etc.) |
 
 #### Returns
@@ -1376,33 +1000,28 @@ Array of model instances
 ### findOne()
 
 ```ts
-static findOne<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: SelectOptions): Promise<InstanceType<T> | null>;
+static findOne<T extends typeof DBModel, C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>, options?: SelectOptions): Promise<InstanceType<T> | null>;
 ```
 
-Defined in: [DBModel.ts:2476](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2476)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Find first record using type-safe condition tuples.
-
-#### Example
-
-```typescript
-const user = await User.findOne([
-  [User.email, 'test@example.com'],
-]);
-```
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `conditions` | `CondsOf<T>` | Array of condition tuples |
+| `conditions` | `CondsArg<C, O, K, T>` | Array of condition tuples |
 | `options?` | [`SelectOptions`](../interfaces/SelectOptions.md) | Query options |
 
 #### Returns
@@ -1419,29 +1038,10 @@ Model instance or null
 static findById<T extends typeof DBModel>(this: T, pkeyResult: Pick<PkeyResult, 'values'>, options?: SelectOptions): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:2515](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2515)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Find records by primary key using PkeyResult format.
 Efficiently fetches multiple records by their primary keys.
-
-#### Example
-
-```typescript
-// Single record
-const [user] = await User.findById({ values: [[1]] });
-
-// Multiple records
-const users = await User.findById({ values: [[1], [2], [3]] });
-
-// Composite PK
-const [entry] = await TenantUser.findById({
-  values: [[1, 100]]  // [tenant_id, id]
-});
-
-// Use with write operation result
-const result = await User.update(..., { returning: true });
-const users = await User.findById(result);
-```
 
 #### Type Parameters
 
@@ -1455,7 +1055,7 @@ const users = await User.findById(result);
 | ------ | ------ | ------ |
 | `this` | `T` |  |
 | `pkeyResult` | `Pick<`[`PkeyResult`](../interfaces/PkeyResult.md)`, 'values'>` | Object with `values` property containing 2D array of PK values |
-| `options?` | [`SelectOptions`](../interfaces/SelectOptions.md) | Query options |
+| `options?` | [`SelectOptions`](../interfaces/SelectOptions.md) | The options of `find`. The order, the grouping and the `findHardLimit` of the model are not added |
 
 #### Returns
 
@@ -1468,31 +1068,28 @@ Array of model instances (empty array if no matches)
 ### count()
 
 ```ts
-static count<T extends typeof DBModel>(this: T, conditions: CondsOf<T>): Promise<number>;
+static count<T extends typeof DBModel, C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>): Promise<number>;
 ```
 
-Defined in: [DBModel.ts:2588](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2588)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Count records using type-safe condition tuples.
-
-#### Example
-
-```typescript
-const count = await User.count([[User.is_active, true]]);
-```
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `conditions` | `CondsOf<T>` | Array of condition tuples |
+| `conditions` | `CondsArg<C, O, K, T>` | Array of condition tuples |
 
 #### Returns
 
@@ -1505,30 +1102,13 @@ Count
 ### create()
 
 ```ts
-static create<T extends typeof DBModel, P extends readonly (readonly [Column<any, any>, any])[]>(this: T, pairs: P & CVs<P>, options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
+static create<T extends typeof DBModel, P extends readonly (readonly [Column<any, any>, any])[]>(this: T, pairs: P & CVs<P>, options: InsertOptions<InstanceType<T>> & { returning: true }): Promise<PkeyResult>;
 ```
 
-Defined in: [DBModel.ts:2623](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2623)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create a new record using type-safe column-value tuples.
 Value types are validated at compile time.
-
-#### Example
-
-```typescript
-// Default: returns null
-await User.create([
-  [User.name, 'John'],
-  [User.email, 'john@test.com'],
-]);
-
-// With returning: true → PkeyResult
-const result = await User.create([
-  [User.name, 'John'],
-  [User.email, 'john@test.com'],
-], { returning: true });
-const [user] = await User.findById(result);
-```
 
 #### Type Parameters
 
@@ -1543,93 +1123,124 @@ const [user] = await User.findById(result);
 | ------ | ------ | ------ |
 | `this` | `T` |  |
 | `pairs` | `P & CVs<P>` | Array of [Column, value] tuples |
-| `options?` | [`InsertOptions`](../interfaces/InsertOptions.md)`<InstanceType<T>>` | Insert options (returning: true to get PkeyResult) |
+| `options` | [`InsertOptions`](../interfaces/InsertOptions.md)`<InstanceType<T>> & { returning: true }` | Insert options (returning: true to get PkeyResult) |
 
 #### Returns
 
-`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`| null>`
+`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`>`
 
 null by default, or PkeyResult if returning: true
 
 ***
 
-### createMany()
-
 ```ts
-static createMany<T extends typeof DBModel>(this: T, pairsArray: readonly (readonly (readonly [Column<any, any>, any])[])[], options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
+static create<T extends typeof DBModel, P extends readonly (readonly [Column<any, any>, any])[]>(this: T, pairs: P & CVs<P>, options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2693](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2693)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
-Create multiple records using type-safe column-value tuples.
-
-#### Example
-
-```typescript
-// Default: returns null
-await User.createMany([
-  [[User.name, 'John'], [User.email, 'john@test.com']],
-  [[User.name, 'Jane'], [User.email, 'jane@test.com']],
-]);
-
-// With returning: true → PkeyResult
-const result = await User.createMany([
-  [[User.name, 'John'], [User.email, 'john@test.com']],
-  [[User.name, 'Jane'], [User.email, 'jane@test.com']],
-], { returning: true });
-const users = await User.findById(result);
-```
+Create a new record using type-safe column-value tuples.
+Value types are validated at compile time.
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `P extends readonly (readonly [Column<any, any>, any])[]` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `this` | `T` |
+| `pairs` | `P & CVs<P>` |
+| `options?` | [`InsertOptions`](../interfaces/InsertOptions.md)`<InstanceType<T>>` |
+
+#### Returns
+
+`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`| null>`
+
+***
+
+### createMany()
+
+```ts
+static createMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(this: T, pairsArray: (R & CVRows<R>) | KeyedRows<K>, options: InsertOptions<InstanceType<T>> & { returning: true }): Promise<PkeyResult>;
+```
+
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
+
+Create multiple records using type-safe column-value tuples.
+
+The rows are not split into batches: split a very large list yourself.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T extends typeof DBModel` |
+| `R extends readonly (readonly (readonly [Column<any, any>, any])[])[]` |
+| `K extends Column<any, any> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `pairsArray` | `readonly (readonly (readonly [`[`Column`](../interfaces/Column.md)`<any, any>, any])[])[]` | Array of tuple arrays |
-| `options?` | [`InsertOptions`](../interfaces/InsertOptions.md)`<InstanceType<T>>` | Insert options (returning: true to get PkeyResult) |
+| `pairsArray` | `(R & CVRows<R>) \| KeyedRows<K>` | Array of tuple arrays |
+| `options` | [`InsertOptions`](../interfaces/InsertOptions.md)`<InstanceType<T>> & { returning: true }` | Insert options (returning: true to get PkeyResult) |
+
+#### Returns
+
+`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`>`
+
+null by default, or PkeyResult if returning: true
+
+***
+
+```ts
+static createMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(this: T, pairsArray: (R & CVRows<R>) | KeyedRows<K>, options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
+```
+
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
+
+Create multiple records using type-safe column-value tuples.
+
+The rows are not split into batches: split a very large list yourself.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T extends typeof DBModel` |
+| `R extends readonly (readonly (readonly [Column<any, any>, any])[])[]` |
+| `K extends Column<any, any> = never` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `this` | `T` |
+| `pairsArray` | `(R & CVRows<R>) \| KeyedRows<K>` |
+| `options?` | [`InsertOptions`](../interfaces/InsertOptions.md)`<InstanceType<T>>` |
 
 #### Returns
 
 `Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`| null>`
-
-null by default, or PkeyResult if returning: true
 
 ***
 
 ### update()
 
 ```ts
-static update<T extends typeof DBModel, V extends readonly (readonly [Column<any, any>, any])[]>(this: T, conditions: CondsOf<T>, values: V & CVs<V>, options?: UpdateOptions): Promise<PkeyResult | null>;
+static update<T extends typeof DBModel, V extends readonly (readonly [Column<any, any>, any])[], C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>, values: V & CVs<V>, options: UpdateOptions & { returning: true }): Promise<PkeyResult>;
 ```
 
-Defined in: [DBModel.ts:2763](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2763)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Update records using type-safe column-value tuples.
 Value types are validated at compile time.
-
-#### Example
-
-```typescript
-// Default: returns null
-await User.update(
-  [[User.id, 1]],
-  [[User.name, 'Jane']],
-);
-
-// With returning: true → PkeyResult
-const result = await User.update(
-  [[User.status, 'pending']],
-  [[User.status, 'active']],
-  { returning: true }
-);
-const users = await User.findById(result);
-```
 
 #### Type Parameters
 
@@ -1637,114 +1248,198 @@ const users = await User.findById(result);
 | ------ |
 | `T extends typeof DBModel` |
 | `V extends readonly (readonly [Column<any, any>, any])[]` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `conditions` | `CondsOf<T>` | Array of condition tuples for WHERE clause |
+| `conditions` | `CondsArg<C, O, K, T>` | Array of condition tuples for WHERE clause |
 | `values` | `V & CVs<V>` | Array of [Column, value] tuples for SET clause |
-| `options?` | [`UpdateOptions`](../interfaces/UpdateOptions.md) | Update options (returning: true to get PkeyResult) |
+| `options` | [`UpdateOptions`](../interfaces/UpdateOptions.md)`& { returning: true }` | Update options (returning: true to get PkeyResult) |
+
+#### Returns
+
+`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`>`
+
+null by default, or PkeyResult if returning: true
+
+***
+
+```ts
+static update<T extends typeof DBModel, V extends readonly (readonly [Column<any, any>, any])[], C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>, values: V & CVs<V>, options?: UpdateOptions): Promise<PkeyResult | null>;
+```
+
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
+
+Update records using type-safe column-value tuples.
+Value types are validated at compile time.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T extends typeof DBModel` |
+| `V extends readonly (readonly [Column<any, any>, any])[]` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `this` | `T` |
+| `conditions` | `CondsArg<C, O, K, T>` |
+| `values` | `V & CVs<V>` |
+| `options?` | [`UpdateOptions`](../interfaces/UpdateOptions.md) |
 
 #### Returns
 
 `Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`| null>`
-
-null by default, or PkeyResult if returning: true
 
 ***
 
 ### delete()
 
 ```ts
-static delete<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: DeleteOptions): Promise<PkeyResult | null>;
+static delete<T extends typeof DBModel, C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>, options: DeleteOptions & { returning: true }): Promise<PkeyResult>;
 ```
 
-Defined in: [DBModel.ts:2817](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2817)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Delete records matching conditions
-
-#### Example
-
-```typescript
-// Default: returns null
-await User.delete([[User.is_active, false]]);
-
-// With returning: true → PkeyResult
-const result = await User.delete([[User.is_active, false]], { returning: true });
-// result: { key: [User.id], values: [[4], [5]] }
-```
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `conditions` | `CondsOf<T>` | Filter conditions |
-| `options?` | [`DeleteOptions`](../interfaces/DeleteOptions.md) | Delete options (returning: true to get PkeyResult) |
+| `conditions` | `CondsArg<C, O, K, T>` | Filter conditions |
+| `options` | [`DeleteOptions`](../interfaces/DeleteOptions.md)`& { returning: true }` | Delete options (returning: true to get PkeyResult) |
+
+#### Returns
+
+`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`>`
+
+null by default, or PkeyResult if returning: true
+
+***
+
+```ts
+static delete<T extends typeof DBModel, C extends CondsOf<T> = CondsOf<T>, O extends CondsByColumn = never, K extends Column<any, InstanceType<T>> = never>(this: T, conditions: CondsArg<C, O, K, T>, options?: DeleteOptions): Promise<PkeyResult | null>;
+```
+
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
+
+Delete records matching conditions
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T extends typeof DBModel` |
+| `C extends CondsOf<T> = CondsOf<T>` |
+| `O extends CondsByColumn = never` |
+| `K extends Column<any, InstanceType<T>> = never` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `this` | `T` |
+| `conditions` | `CondsArg<C, O, K, T>` |
+| `options?` | [`DeleteOptions`](../interfaces/DeleteOptions.md) |
 
 #### Returns
 
 `Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`| null>`
-
-null by default, or PkeyResult if returning: true
 
 ***
 
 ### updateMany()
 
 ```ts
-static updateMany<T extends typeof DBModel>(this: T, rows: readonly (readonly (readonly [Column<any, any>, any])[])[], options: UpdateManyOptions): Promise<PkeyResult | null>;
+static updateMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(this: T, rows: (R & CVRows<R>) | KeyedRows<K>, options: UpdateManyOptions & { returning: true }): Promise<PkeyResult>;
 ```
 
-Defined in: [DBModel.ts:2870](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2870)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Update multiple records with different values per row.
 Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
 
-#### Example
-
-```typescript
-// Default: returns null
-await User.updateMany([
-  [[User.id, 1], [User.name, 'John'], [User.email, 'john@example.com']],
-  [[User.id, 2], [User.name, 'Jane'], [User.email, 'jane@example.com']],
-], { keyColumns: [User.id] });
-
-// With returning: true → PkeyResult
-const result = await User.updateMany([
-  [[User.id, 1], [User.name, 'John']],
-  [[User.id, 2], [User.name, 'Jane']],
-], { keyColumns: [User.id], returning: true });
-const users = await User.findById(result);
-```
+`keyColumns` must identify each row (the primary key or a unique constraint) and every row must give them;
+the other columns are set. The rows are not split into batches: split a very large list yourself.
+Do not give the same row twice in one call: which of its values is written is not determined.
 
 #### Type Parameters
 
 | Type Parameter |
 | ------ |
 | `T extends typeof DBModel` |
+| `R extends readonly (readonly (readonly [Column<any, any>, any])[])[]` |
+| `K extends Column<any, any> = never` |
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `this` | `T` |  |
-| `rows` | `readonly (readonly (readonly [`[`Column`](../interfaces/Column.md)`<any, any>, any])[])[]` | Array of [Column, value][] tuples, each representing one row's values |
-| `options` | [`UpdateManyOptions`](../interfaces/UpdateManyOptions.md) | Options including keyColumns to identify rows |
+| `rows` | `(R & CVRows<R>) \| KeyedRows<K>` | Array of [Column, value][] tuples, each representing one row's values |
+| `options` | [`UpdateManyOptions`](../interfaces/UpdateManyOptions.md)`& { returning: true }` | Options including keyColumns to identify rows |
+
+#### Returns
+
+`Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`>`
+
+null by default, or PkeyResult if returning: true
+
+***
+
+```ts
+static updateMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(this: T, rows: (R & CVRows<R>) | KeyedRows<K>, options: UpdateManyOptions): Promise<PkeyResult | null>;
+```
+
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
+
+Update multiple records with different values per row.
+Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
+
+`keyColumns` must identify each row (the primary key or a unique constraint) and every row must give them;
+the other columns are set. The rows are not split into batches: split a very large list yourself.
+Do not give the same row twice in one call: which of its values is written is not determined.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T extends typeof DBModel` |
+| `R extends readonly (readonly (readonly [Column<any, any>, any])[])[]` |
+| `K extends Column<any, any> = never` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `this` | `T` |
+| `rows` | `(R & CVRows<R>) \| KeyedRows<K>` |
+| `options` | [`UpdateManyOptions`](../interfaces/UpdateManyOptions.md) |
 
 #### Returns
 
 `Promise<`[`PkeyResult`](../interfaces/PkeyResult.md)`| null>`
-
-null by default, or PkeyResult if returning: true
 
 ***
 
@@ -1754,26 +1449,10 @@ null by default, or PkeyResult if returning: true
 static execute(sql: string, params?: unknown[]): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:3030](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3030)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
-
-#### Example
-
-```typescript
-// Traditional
-const result = await DBModel.execute(
-  'SELECT * FROM users WHERE id = $1',
-  [1]
-);
-
-// With sql tag
-import { sql } from 'litedbmodel';
-const result = await DBModel.execute(
-  sql`SELECT process_daily_aggregates(${targetDate})`
-);
-```
 
 #### Parameters
 
@@ -1784,7 +1463,7 @@ const result = await DBModel.execute(
 
 #### Returns
 
-`Promise<ExecuteResult>`
+`Promise<`[`ExecuteResult`](../interfaces/ExecuteResult.md)`>`
 
 QueryResult with rows, rowCount
 
@@ -1794,26 +1473,10 @@ QueryResult with rows, rowCount
 static execute(fragment: SqlFragment | SqlCondition | SqlTypedFragment): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:3031](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3031)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
-
-#### Example
-
-```typescript
-// Traditional
-const result = await DBModel.execute(
-  'SELECT * FROM users WHERE id = $1',
-  [1]
-);
-
-// With sql tag
-import { sql } from 'litedbmodel';
-const result = await DBModel.execute(
-  sql`SELECT process_daily_aggregates(${targetDate})`
-);
-```
 
 #### Parameters
 
@@ -1823,7 +1486,7 @@ const result = await DBModel.execute(
 
 #### Returns
 
-`Promise<ExecuteResult>`
+`Promise<`[`ExecuteResult`](../interfaces/ExecuteResult.md)`>`
 
 ***
 
@@ -1833,26 +1496,10 @@ const result = await DBModel.execute(
 static query<T extends typeof DBModel>(this: T, sql: string, params?: unknown[]): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:3100](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3100)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Execute raw SQL and return model instances.
 The SQL should return columns matching the model's properties.
-
-#### Example
-
-```typescript
-const users = await User.query(
-  'SELECT * FROM users WHERE is_active = $1',
-  [true]
-);
-
-// Complex join query
-const posts = await Post.query(`
-  SELECT p.* FROM posts p
-  JOIN users u ON p.user_id = u.id
-  WHERE u.email = $1
-`, ['admin@example.com']);
-```
 
 #### Type Parameters
 
@@ -1882,7 +1529,7 @@ Model instances
 static inTransaction(): boolean;
 ```
 
-Defined in: [DBModel.ts:3132](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3132)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Check if currently in a transaction
 
@@ -1898,37 +1545,15 @@ Check if currently in a transaction
 static transaction<R>(func: () => Promise<R>, options?: TransactionOptions): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3170](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3170)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Execute a function within a transaction
 All model operations inside the callback will use the same database connection.
 Supports automatic retry on deadlock/serialization errors.
 
-#### Example
-
-```typescript
-// Basic transaction
-await DBModel.transaction(async () => {
-  const user = await User.findFirst({ [User.def.id]: 1 });
-  await Account.updateAll(
-    { [Account.def.user_id]: user.id },
-    { [Account.def.balance]: user.balance - 100 }
-  );
-  await Transaction.create({ user_id: user.id, amount: -100 });
-});
-
-// Transaction with return value
-const result = await DBModel.transaction(async () => {
-  const user = await User.create({ name: 'Alice' });
-  return user;
-});
-
-// Transaction with options
-await DBModel.transaction(
-  async () => { ... },
-  { retryLimit: 5, retryDuration: 100 }
-);
-```
+A `transaction()` inside a transaction of the same class joins it (there are no savepoints). SQLite has
+one connection: overlapping transactions run one after the other and statements outside them wait, and
+waiting longer than `DBConfig.timeout` (30 seconds by default) is an error.
 
 #### Type Parameters
 
@@ -1957,17 +1582,23 @@ Result of the function
 static acquireConnection(): Promise<DBConnection>;
 ```
 
-Defined in: [DBModel.ts:3310](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3310)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Acquire a writer connection (the one `transaction()` takes) and return it. Pass it as
 `TransactionOptions.connection` to open transactions on it, so that connections can be taken in the
 same order by every process. The caller releases it with `release()`, which is safe to call twice;
-`release(error)` destroys the connection instead of returning it to the pool. On the SCP route it is
-the SCP writer pool's connection (`withTransactionAsync` runs on it); on the v1 branch the handler's.
+`release(error)` destroys the connection instead of returning it to the pool.
+
+Inside a request scope it is the request's writer connection: its statements wait for the request's
+statements ahead of them, and a transaction given it runs as a transaction given no connection — on
+that same connection. `release()` does nothing (the connection is given back at the end of the
+request). `release(error)` destroys the connection, after the request's statements ahead of it; the
+request's later statements run on a connection taken anew. After the end of the request it is a
+connection of its own, as described above. Outside any request scope it is an `SqlOutsideScopeError`.
 
 #### Returns
 
-`Promise<DBConnection>`
+`Promise<`[`DBConnection`](../interfaces/DBConnection.md)`>`
 
 ***
 
@@ -1977,43 +1608,16 @@ the SCP writer pool's connection (`withTransactionAsync` runs on it); on the v1 
 static getCurrentConnection(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3364](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3364)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get current transaction connection
 Use this to execute raw SQL queries within a transaction
 
-#### Example
-
-```typescript
-await DBModel.transaction(async () => {
-  const conn = DBModel.getCurrentConnection();
-  if (conn) {
-    await conn.query('SELECT * FROM some_table WHERE ...');
-  }
-});
-```
-
 #### Returns
 
-`DBConnection | null`
+[`DBConnection`](../interfaces/DBConnection.md)`| null`
 
 Current DBConnection if in a transaction, null otherwise
-
-***
-
-### getCurrentClient()
-
-```ts
-static getCurrentClient(): DBConnection | null;
-```
-
-Defined in: [DBModel.ts:3372](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3372)
-
-> **Deprecated** Use getCurrentConnection() instead
-
-#### Returns
-
-`DBConnection | null`
 
 ***
 
@@ -2023,25 +1627,11 @@ Defined in: [DBModel.ts:3372](https://github.com/foo-ogawa/litedbmodel/blob/main
 static withWriter<R>(func: () => Promise<R>): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3397](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3397)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Execute a function with explicit writer connection access.
 Use this when you need to read from writer to avoid replication lag.
 Write operations are NOT allowed in this context - use transaction() instead.
-
-#### Example
-
-```typescript
-// Read from writer to avoid replication lag
-const user = await DBModel.withWriter(async () => {
-  return await User.findOne([[User.id, 1]]);
-});
-
-// Write operations throw an error
-await DBModel.withWriter(async () => {
-  await User.create([[User.name, 'Error']]);  // Throws WriteInReadOnlyContextError
-});
-```
 
 #### Type Parameters
 
@@ -2069,43 +1659,11 @@ Result of the function
 static createDBBase(config: DBConfig, options?: DBConfigOptions): typeof DBModel;
 ```
 
-Defined in: [DBModel.ts:3461](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3461)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Create an independent database base class.
 Use this to connect to multiple databases with isolated configurations.
-
-#### Example
-
-```typescript
-// Create separate base classes for different databases
-const BaseDB = DBModel.createDBBase({
-  host: 'base-db.example.com',
-  database: 'base_db',
-}, {
-  writerConfig: { host: 'base-db-writer.example.com', database: 'base_db' },
-});
-
-const CmsDB = DBModel.createDBBase({
-  host: 'cms-db.example.com',
-  database: 'cms_db',
-});
-
-// Define models using appropriate base class
-@model('users')
-class UserModel extends BaseDB {
-  @column.number() id?: number;
-}
-
-@model('articles')
-class ArticleModel extends CmsDB {
-  @column.number() id?: number;
-}
-
-// Each base class has independent transactions
-await BaseDB.transaction(async () => {
-  await User.create([[User.name, 'John']]);
-});
-```
+The connections, limits and writer settings are the class's own; middlewares are shared by every class.
 
 #### Parameters
 
@@ -2128,15 +1686,9 @@ A new DBModel subclass with its own connection pool
 reload(forUpdate?: boolean): Promise<this | null>;
 ```
 
-Defined in: [DBModel.ts:3538](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3538)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Reload this instance from the database
-
-#### Example
-
-```typescript
-await user.reload();
-```
 
 #### Parameters
 
@@ -2150,3 +1702,282 @@ await user.reload();
 
 Reloaded instance or null if not found
 
+
+<!--@embedoc:api_examples name="DBModel"-->
+## Examples
+
+### DBModel.create
+
+```ts
+const created = await User.create(
+  [[User.name, 'John'], [User.email, 'john@example.com'], [User.age, 30n]],
+  { returning: true },
+);
+// Upsert: update the name when the email is already there
+await User.create(
+  [[User.name, 'Johnny'], [User.email, 'john@example.com']],
+  { onConflict: User.email, onConflictUpdate: [User.name] },
+);
+```
+
+### DBModel.createMany
+
+```ts
+await User.createMany([
+  [[User.name, 'Jane'], [User.email, 'jane@example.com'], [User.age, 25n]],
+  // A SKIP value leaves the column to the database default
+  [[User.name, 'Bob'], [User.email, 'bob@example.com'], [User.age, SKIP]],
+]);
+```
+
+### DBModel.update
+
+```ts
+const age: bigint | undefined = undefined;
+// `?? SKIP` writes the column only when there is a value
+await User.update([[User.id, 1n]], [[User.name, 'A'], [User.age, age ?? SKIP]]);
+```
+
+### DBModel.updateMany
+
+```ts
+// Each row carries its key columns and the columns to change
+await User.updateMany(
+  [
+    [[User.id, 2n], [User.age, 20n]],
+    [[User.id, 3n], [User.age, 30n]],
+  ],
+  { keyColumns: [User.id] },
+);
+```
+
+### DBModel.delete
+
+```ts
+const deleted = await User.delete([[User.id, 3n]], { returning: true });
+```
+
+### DBModel.find
+
+```ts
+const users = await User.find([[User.age, [20n, 40n]]], { order: User.age.desc(), limit: 10 });
+```
+
+### DBModel.find
+
+```ts
+// A SKIP condition is left out: every row
+const everyone = await User.find([[User.name, name ?? SKIP]]);
+```
+
+### DBModel.findOne
+
+```ts
+const one = await User.findOne([[User.email, 'a@example.com']]);
+```
+
+### DBModel.findById
+
+```ts
+const [first] = await User.findById({ values: [[1n]] });
+```
+
+### DBModel.count
+
+```ts
+const adults = await User.count([[`${User.age} >= ?`, 18n]]);
+```
+
+### DBModel.transaction
+
+```ts
+// The writes commit together when the function returns; its value is returned
+const total = await DBModel.transaction(async () => {
+  await User.create([[User.name, 'a'], [User.email, 'a@example.com']]);
+  await User.create([[User.name, 'b'], [User.email, 'b@example.com']]);
+  return User.count([]);
+});
+```
+
+### DBModel.transaction
+
+```ts
+// A function that throws rolls its writes back
+const failure = await DBModel.transaction(async () => {
+  await User.create([[User.name, 'x'], [User.email, 'x@example.com']]);
+  throw new Error('undone');
+}).catch((e: Error) => e.message);
+```
+
+### DBModel.createMany
+
+```ts
+// createMany and updateMany do not split a large list: split it yourself, inside one transaction
+const CHUNK = 1000;
+await DBModel.transaction(async () => {
+  for (let i = 0; i < input.length; i += CHUNK) {
+    await User.createMany(input.slice(i, i + CHUNK).map((r) => [[User.name, r.name], [User.email, r.email], [User.age, r.age]]));
+  }
+});
+const users = await User.find([], { order: User.id.asc() });
+await DBModel.transaction(async () => {
+  for (let i = 0; i < users.length; i += CHUNK) {
+    await User.updateMany(users.slice(i, i + CHUNK).map((u) => [[User.id, u.id!], [User.age, 2n]]), { keyColumns: User.id });
+  }
+});
+```
+
+### DBModel.createMiddleware
+
+```ts
+// One copy of `state` per request
+const Tenant = createMiddleware({
+  state: { tenantId: 0n },
+  async find(model, next, conditions, options) {
+    if (model.getTableName() !== 'docs') return next(conditions, options);
+    return next([[Doc.tenant_id, this.tenantId], ...conditions], options);
+  },
+});
+DBModel.use(Tenant);
+```
+
+### DBModel.createMiddleware
+
+```ts
+// At the request entry
+Tenant.getCurrentContext().tenantId = 1n;
+const docs = await Doc.find([]); // only the rows of tenant 1
+```
+
+### DBModel.transaction
+
+```ts
+// One copy of `state` per request
+const StopAbortedCommit = createMiddleware({
+  state: { signal: undefined as AbortSignal | undefined },
+  async execute(next: NextExecute, sql: string, params?: unknown[]) {
+    if (sql === 'COMMIT' && this.signal?.aborted) throw new Error('The request was aborted');
+    return next(sql, params);
+  },
+});
+const remove = DBModel.use(StopAbortedCommit);
+```
+
+```ts
+import { DBModel, Middleware, model, column } from 'litedbmodel';
+
+@model('users')
+class UserModel extends DBModel {
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.text() name?: string;
+}
+const User = UserModel.asModel();
+
+DBModel.setConfig({ driver: 'sqlite', database: ':memory:' });
+
+async function main(): Promise<string[]> {
+  return Middleware.run(async () => {
+    // Writes run inside a transaction
+    await DBModel.transaction(async () => {
+      await User.create([[User.name, 'John']]);
+      await User.create([[User.name, 'Alice']]);
+    });
+    const users = await User.find([[User.name, 'Alice']]);
+    return users.map((u) => `${u.id}:${u.name}`);
+  });
+}
+```
+
+### DBModel.inSubquery
+
+```ts
+const buyers = await User.find([
+  User.inSubquery([User.id, Order.user_id], [[Order.status, 'paid']]),
+]);
+const others = await User.find([
+  User.notInSubquery([User.id, Order.user_id], [[Order.status, 'paid']]),
+]);
+```
+
+### DBModel.exists
+
+```ts
+const withOrders = await User.find([
+  User.exists([[Order.user_id, parentRef(User.id)]]),
+]);
+const withoutOrders = await User.find([
+  User.notExists([[Order.user_id, parentRef(User.id)]]),
+]);
+```
+
+### DBModel.query
+
+```ts
+const found = await User.query('SELECT * FROM users WHERE status = ?', ['pending']);
+```
+
+### DBModel.execute
+
+```ts
+const result = await DBModel.execute(sql`SELECT COUNT(*) AS n FROM ${User}`);
+```
+
+### DBModel.withQuery
+
+```ts
+// The query becomes the source the model reads from, under the model's table name
+const Active = ActiveUser.withQuery(sql`SELECT ${User.id}, ${User.name} FROM ${User} WHERE ${User.status} = ${'active'}`);
+const active = await Active.find([]);
+```
+
+### DBModel.find
+
+```ts
+// A view holds the query of an aggregate with no argument; the column types are those of the model
+@model('user_order_counts')
+class UserOrderCountModel extends DBModel {
+  @column.bigint({ primaryKey: true }) user_id?: bigint;
+  @column.bigint() order_count?: bigint;
+}
+const UserOrderCount = UserOrderCountModel.asModel();
+```
+
+### DBModel.withQuery
+
+```ts
+// A query with an argument is filtered inside the query
+@model('status_totals')
+class StatusTotalModel extends DBModel {
+  @column.bigint({ primaryKey: true }) user_id?: bigint;
+  @column.bigint() total?: bigint;
+  @column.decimal() average?: string;
+
+  static ofStatus(status: string) {
+    return this.withQuery(sql`
+      SELECT ${Order.user_id}, SUM(${Order.id}) AS total, AVG(${Order.id}) AS average
+      FROM ${Order} WHERE ${Order.status} = ${status}
+      GROUP BY ${Order.user_id}`);
+  }
+}
+const StatusTotal = StatusTotalModel.asModel();
+```
+
+### DBModel.find
+
+```ts
+// CREATE VIEW user_order_counts AS SELECT user_id, COUNT(*) AS order_count FROM orders GROUP BY user_id
+const busy = await UserOrderCount.find([[`${UserOrderCount.order_count} >= ?`, 1n]], { order: UserOrderCount.order_count.desc(), limit: 10 });
+```
+
+### DBModel.withQuery
+
+```ts
+const paid = await StatusTotal.ofStatus('paid').find([[`${StatusTotal.total} > ?`, 0n]]);
+```
+
+### DBModel.query
+
+```ts
+const rows = await User.query('SELECT u.* FROM users u JOIN orders o ON o.user_id = u.id WHERE o.status = ?', ['paid']);
+```
+<!--@embedoc:end-->

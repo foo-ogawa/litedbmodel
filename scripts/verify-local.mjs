@@ -35,9 +35,13 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// @implements CI-5
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// @implements CI-5
 const argv = process.argv.slice(2);
+// @implements CI-5
 const NO_DB = argv.includes('--no-db');
+// @implements CI-5
 const LIST_ONLY = argv.includes('--list');
 
 /**
@@ -46,6 +50,7 @@ const LIST_ONLY = argv.includes('--list');
  * PG+MySQL (`npm run docker:livedb:up`).
  * `args` on an npm step are passed to the script after `--`, the way CI invokes it.
  */
+// @implements CI-5
 const STEPS = [
   { npm: 'deps:installed', db: false },
   { npm: 'deps:check', db: false },
@@ -56,14 +61,13 @@ const STEPS = [
   { npm: 'sync:versions:check', db: false },
   { npm: 'tracked:check', db: false },
   { npm: 'pkg:check', db: false },
-  { npm: 'spec:check', db: false },
   { npm: 'gates:check', db: false },
   { npm: 'types:check', db: false },
   { npm: 'lint', db: false },
   { npm: 'build', db: false },
   { npm: 'build:scp', db: false },
   { npm: 'docs', db: false },
-  { npm: 'docs:bench:check', db: false },
+  { npm: 'docs:check', db: false },
   { npm: 'go:fmt:check', db: false },
   { npm: 'bench:codegen:drift', db: false },
   { cmd: ['bash', 'scripts/verify-rust-lints.sh'], label: 'rust fmt + clippy (all 5 crates, as CI runs them)', db: false },
@@ -93,22 +97,31 @@ const STEPS = [
 ];
 
 /** The `npm run` arguments of an npm step: the script, then its `args` after `--`. */
+// @implements CI-5
 const npmRun = (s) => [s.npm, ...(s.args ? ['--', ...s.args] : [])];
 
 // ── the list cannot drift from CI ───────────────────────────────────────────────────────────────
+// @implements CI-5
 const WORKFLOWS = join(ROOT, '.github/workflows');
+// @implements CI-5
 const prWorkflows = readdirSync(WORKFLOWS)
   .filter((f) => /\.ya?ml$/.test(f))
   .map((f) => ({ f, text: readFileSync(join(WORKFLOWS, f), 'utf8') }))
   .filter((w) => /^on:[\s\S]*?pull_request/m.test(w.text.slice(0, w.text.search(/^jobs:/m) >>> 0)));
+// @implements CI-5
 const ciScripts = new Set();
+// @implements CI-5
 for (const w of prWorkflows) {
   for (const m of w.text.matchAll(/npm run ([a-z0-9:._-]+)/g)) ciScripts.add(m[1]);
 }
 // `prisma:generate` lives in benchmark/package.json, not this manifest — it is not a gate of this tree.
+// @implements CI-5
 const ours = new Set(Object.keys(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts));
+// @implements CI-5
 const planned = new Set(STEPS.filter((s) => s.npm).map((s) => s.npm));
+// @implements CI-5
 const missing = [...ciScripts].filter((s) => ours.has(s) && !planned.has(s)).sort();
+// @implements CI-5
 if (missing.length > 0) {
   console.error(
     `❌ verify: ${missing.length} npm script(s) a PR workflow runs are NOT in this plan, so \`npm run verify\`\n` +
@@ -119,6 +132,7 @@ if (missing.length > 0) {
 }
 
 // ── the toolchain this is allowed to speak for ──────────────────────────────────────────────────
+// @implements CI-5
 const need = (label, got, want) => {
   if (got !== want) {
     console.error(
@@ -129,7 +143,9 @@ const need = (label, got, want) => {
     process.exit(1);
   }
 };
+// @implements CI-5
 const out = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' }).stdout?.trim() ?? '';
+// @implements CI-5
 need('node process.arch', process.arch, 'arm64');
 need('go GOARCH', out('go', ['env', 'GOARCH']), 'arm64');
 need('php php_uname("m")', out('php', ['-r', 'echo php_uname("m");']), 'arm64');
@@ -140,13 +156,16 @@ need('php php_uname("m")', out('php', ['-r', 'echo php_uname("m");']), 'arm64');
 // that is perfectly fine. `arch -arm64` IS honoured as a direct parent, which is the fix
 // `benchmark/crosslang/run-cells.sh` already applies for the same reason; it is only reached when the
 // plain invocation is not already arm64, so a real x86 python still fails.
+// @implements CI-5
 const pyArch = out('python3', ['-c', 'import platform;print(platform.machine())']);
+// @implements CI-5
 need(
   'python platform.machine()',
   pyArch === 'arm64' ? pyArch : out('arch', ['-arm64', 'python3', '-c', 'import platform;print(platform.machine())']),
   'arm64',
 );
 
+// @implements CI-5
 if (LIST_ONLY) {
   for (const s of STEPS) console.log(`${s.db ? 'db  ' : '    '}${s.npm ? `npm run ${npmRun(s).join(' ')}` : s.cmd.join(' ')}`);
   process.exit(0);
@@ -169,6 +188,7 @@ if (LIST_ONLY) {
 // is not — which is what makes them gateable rather than guesswork. `require('better-sqlite3')` alone
 // is NOT such a question: it succeeds without a binding, because the binding is resolved inside
 // `new Database()`.
+// @implements CI-5
 const PROVISIONING = [
   {
     what: 'better-sqlite3 (root node_modules) can open a database',
@@ -189,7 +209,9 @@ const PROVISIONING = [
     needs: 'php:test',
   },
 ];
+// @implements CI-5
 const unprovisioned = PROVISIONING.filter((p) => !p.ok());
+// @implements CI-5
 if (unprovisioned.length > 0) {
   console.error(
     `❌ verify: this tree is not provisioned — ${unprovisioned.length} precondition(s) missing. These are NOT\n` +
@@ -203,7 +225,9 @@ if (unprovisioned.length > 0) {
 
 // The live-DB gates each suite reads (`livedb-gates.env` is the SSoT) must be OPEN in this process, or
 // the run gates refuse to start — the same thing CI's "Open the live-DB test gates" step does.
+// @implements CI-5
 const gateEnv = {};
+// @implements CI-5
 if (!NO_DB) {
   for (const line of readFileSync(join(ROOT, 'livedb-gates.env'), 'utf8').split('\n')) {
     const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
@@ -211,7 +235,9 @@ if (!NO_DB) {
   }
 }
 
+// @implements CI-5
 const results = [];
+// @implements CI-5
 for (const step of STEPS) {
   if (step.db && NO_DB) {
     results.push({ label: step.npm ?? step.label, state: 'skipped (--no-db)', ms: 0 });
@@ -231,13 +257,16 @@ for (const step of STEPS) {
   }
 }
 report();
+// @implements CI-5
 const failed = results.filter((r) => r.state.startsWith('FAILED'));
+// @implements CI-5
 if (failed.length > 0) {
   console.error(`\n❌ verify: ${failed.length} step(s) failed.`);
   process.exit(1);
 }
 console.error(`\n✅ verify: all ${results.filter((r) => r.state === 'ok').length} step(s) green on ${process.arch}.`);
 
+// @implements CI-5
 function report() {
   console.error('\n──────── verify summary ────────');
   for (const r of results) {

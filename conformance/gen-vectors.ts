@@ -26,15 +26,19 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { generateCorpus, type Suite } from './harness';
 
+// @implements GEN-2
 const HERE = dirname(fileURLToPath(import.meta.url));
+// @implements GEN-2, GEN-15
 export const VECTORS_DIR = join(HERE, 'vectors');
 
 /** Stable, pretty JSON (2-space) so the corpus diffs cleanly and freezes deterministically. */
+// @implements GEN-2, GEN-15
 function serialize(suite: Suite): string {
   return JSON.stringify(suite, null, 2) + '\n';
 }
 
 /** Write every suite to `conformance/vectors/<suite>.json`. Returns the files written. */
+// @implements GEN-2, GEN-15
 export async function writeCorpus(): Promise<string[]> {
   if (!existsSync(VECTORS_DIR)) mkdirSync(VECTORS_DIR, { recursive: true });
   const written: string[] = [];
@@ -47,6 +51,7 @@ export async function writeCorpus(): Promise<string[]> {
 }
 
 /** Compare the freshly generated corpus to the on-disk files. Returns the drifted suite names. */
+// @implements GEN-2, GEN-15
 export async function checkCorpus(): Promise<string[]> {
   const drift: string[] = [];
   for (const suite of await generateCorpus()) {

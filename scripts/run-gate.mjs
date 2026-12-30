@@ -59,6 +59,7 @@ import { GATES_ENV, readGateDeclarations } from './livedb-gates.mjs';
  * tests and exited 0, and the declaration file's own promise that "a CI run can never be talked out
  * of the live legs by an inherited environment" held only for a path that READ the file.
  */
+// @implements CI-1
 export function assertGatesOpen(suite) {
   const declarations = readGateDeclarations();
   const shut = [...declarations].filter(([name, value]) => process.env[name] !== value);
@@ -103,11 +104,14 @@ export function assertGatesOpen(suite) {
  * Postgres needs no entry — `deadpool`/`tokio-postgres` surfaces the refusal in ~1.5s instead of
  * retrying — and python bounds its hand-rolled pool itself (#225).
  */
+// @implements CI-1
 export const UNREACHABLE = {
   TEST_DB_HOST: '127.0.0.1',
   TEST_DB_PORT: '1',
   TEST_MYSQL_HOST: '127.0.0.1',
   TEST_MYSQL_PORT: '1',
+  TEST_TLS_PG_PORT: '1',
+  TEST_TLS_MYSQL_PORT: '1',
   LITEDBMODEL_ACQUIRE_TIMEOUT_SECS: '2',
 };
 
@@ -126,6 +130,7 @@ export const UNREACHABLE = {
  * and swallowing it would leave a CI log with nothing in it for the minutes the suite takes. `'pipe'`
  * is for the ones whose stdout IS the data (`go test -json`, libtest). stderr is always inherited.
  */
+// @implements CI-1
 export async function runOwned(program, args, { cwd, env = {}, stdout = 'pipe', timeoutMs } = {}) {
   const child = spawn(program, args, { cwd, stdio: ['ignore', stdout, 'inherit'], env: { ...process.env, ...env } });
   let spawnError = null;
@@ -153,6 +158,7 @@ export async function runOwned(program, args, { cwd, env = {}, stdout = 'pipe', 
 }
 
 /** A runner that could not be STARTED proves nothing at all, so this ends the gate on the spot. */
+// @implements CI-1
 export function mustHaveStarted(run, label) {
   if (!run.spawnError) return run;
   console.error(`\n❌ could not run \`${label}\`: ${run.spawnError.message}\n      (${run.argv.join(' ')})`);
@@ -164,6 +170,7 @@ export function mustHaveStarted(run, label) {
  * process died, so everything after that point was never reported) and an exit code nothing else
  * here explains. Unmodelled ⇒ red, never green.
  */
+// @implements CI-1
 export function exitProblem(run, label, problems) {
   if (run.signal) {
     problems.push(
@@ -190,6 +197,7 @@ export function exitProblem(run, label, problems) {
  * neither of these writers emits would be read as a pass. That is why every caller also checks the
  * runner's own exit code ({@link exitProblem}): unmodelled ⇒ red.
  */
+// @implements CI-1
 export function junitTestcases(xml) {
   const cases = [];
   for (const [, attrs, , inner = ''] of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
@@ -207,6 +215,7 @@ export function junitTestcases(xml) {
 }
 
 /** Every problem, NAMED, then exit 1 — or the green line, which is printed only when there are none. */
+// @implements CI-1
 export function report(problems, green) {
   if (problems.length > 0) {
     console.error('\n' + problems.map((p) => `❌ ${p}`).join('\n\n'));

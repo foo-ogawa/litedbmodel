@@ -32,11 +32,14 @@ import { fileURLToPath } from 'node:url';
  * Entry shape: `{ advisory: 'GHSA-…', viaPackages: [...], expires: 'YYYY-MM-DD' (exclusive, UTC),
  * issue: '<url of the issue that removes it>' }`.
  */
+// @implements DEP-1
 export const EXCEPTIONS = [];
 
+// @implements DEP-1
 const GATED = new Set(['moderate', 'high', 'critical']);
 
 /** The GHSA id of an advisory `via` object (`url` is https://github.com/advisories/GHSA-…). */
+// @implements DEP-1
 function advisoryId(via) {
   return typeof via.url === 'string' ? via.url.split('/').pop() : undefined;
 }
@@ -48,6 +51,7 @@ function advisoryId(via) {
  * @param {typeof EXCEPTIONS} exceptions the exceptions to apply (EXCEPTIONS; a test passes its own)
  * @returns {{ failures: string[], excepted: string[] }} package names that fail / are excepted
  */
+// @implements DEP-1, DEP-4
 export function evaluateAudit(report, today, exceptions = EXCEPTIONS) {
   const vulns = report?.vulnerabilities;
   if (!vulns || typeof vulns !== 'object') {
@@ -92,6 +96,7 @@ export function evaluateAudit(report, today, exceptions = EXCEPTIONS) {
   return { failures, excepted };
 }
 
+// @implements DEP-1
 function main() {
   const today = new Date().toISOString().slice(0, 10);
   // npm audit exits 1 when it finds anything; the verdict here comes from the JSON, not the exit code.
@@ -139,4 +144,5 @@ function main() {
 }
 
 // Run only when invoked as a script (the unit test imports evaluateAudit).
+// @implements DEP-1
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();

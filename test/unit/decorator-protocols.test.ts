@@ -110,7 +110,7 @@ function runTsc(p: Protocol): string {
 /** The model the fixture declares, spelled out: `prop:column:cast:sqlCast:baseSqlType:pk:autoIncrement`. */
 const EXPECTED = {
   userColumns: [
-    'id:id:cast:-:-:pk:ai',
+    'id:id:cast:bigint:-:pk:ai',
     'name:name:cast:-:TEXT:-:-',
     'email:mail_addr:cast:-:TEXT:-:-',
     'is_active:is_active:cast:boolean:-:-:-',
@@ -122,7 +122,7 @@ const EXPECTED = {
   relations: ['posts:hasMany'],
   relationGetterOnPrototype: true,
   // `@model` without parentheses must register the same model as `@model('t')`.
-  bareColumns: ['id:id:cast:-:-:pk:-', 'flag:flag:cast:boolean:-:-:-'],
+  bareColumns: ['id:id:cast:bigint:-:pk:-', 'flag:flag:cast:boolean:-:-:-'],
   bareStatics: ['id->id', 'flag->flag'],
   bareTableName: 'proto_bare',
   // A subclass must not see its sibling's columns through the base they share.
@@ -131,6 +131,7 @@ const EXPECTED = {
   tableNames: ['proto_users', 'proto_a'],
 };
 
+// @verifies COL-1-02, COL-1-01, REL-4
 describe('one model source, every decorator protocol (#287)', () => {
   const runs = new Map<string, Record<string, unknown>>();
 

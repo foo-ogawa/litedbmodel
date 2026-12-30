@@ -15,9 +15,11 @@
  * explicitly: `"litedbmodel/require-declare-for-relations": ["error", { "decorators": "standard" }]`.
  */
 
+// @implements REL-4
 "use strict";
 
 /** @type {import('eslint').Rule.RuleModule} */
+// @implements REL-4
 module.exports = {
   meta: {
     type: "problem",

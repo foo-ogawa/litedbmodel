@@ -1,2 +1,6 @@
-{{!-- One API page (docs/api/<kindDir>/<name>.md), for the `api` datasource generator in embedoc.config.yaml. --}}
-{{api_page this index_file="README.md"}}
+{{!-- One API page (docs/api/<kindDir>/<name>.md), for the `api` datasource generator in embedoc.config.yaml.
+      Source links name the file only: line numbers would change every page whenever a source file moves. --}}
+{{{replace (api_page this index_file="README.md") "\.ts:\d+\]" ".ts]"}}}
+
+<!--@embedoc:api_examples name="{{name}}"-->
+<!--@embedoc:end-->

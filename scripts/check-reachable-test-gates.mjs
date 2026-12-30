@@ -101,17 +101,23 @@ import { join, relative, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GATES_ENV, GATE_PATTERN, NOT_A_GATE, readGateDeclarations } from './livedb-gates.mjs';
 
+// @implements CI-1
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// @implements CI-1
 const WORKFLOWS = join(ROOT, '.github', 'workflows');
 /** Where a language's tests live. A gate read here is a gate CI must be able to open. */
+// @implements CI-1
 const TEST_DIRS = ['python/tests', 'php/tests', 'go', 'rust/litedbmodel_runtime/tests', 'test', 'conformance'];
+// @implements CI-1
 const TEST_FILE = /\.(py|php|go|rs|ts|mts)$/;
 /**
  * The repository's default branch — the base every merge goes through, so a `pull_request` narrowed
  * to it still gates every change. Also written in `release.yml`'s `push: branches:` trigger.
  */
+// @implements CI-1
 const DEFAULT_BRANCH = 'main';
 /** The `pull_request` activity types GitHub triggers by default; a `types:` must keep all of them. */
+// @implements CI-1
 const PR_TYPES = ['opened', 'synchronize', 'reopened'];
 
 /**
@@ -153,6 +159,7 @@ const PR_TYPES = ['opened', 'synchronize', 'reopened'];
  * workflow INVOKES the gate, with npm aliases expanded — so rebinding `go:test` to a bare
  * `cd go && go test ./...` is red, as it has been since #219.
  */
+// @implements CI-1
 const runGate = (script) => (a) =>
   /(?:^|\/)node$/.test(a[0] ?? '') && (a[1] ?? '').replace(/^\.\//, '') === `scripts/${script}`;
 
@@ -176,6 +183,7 @@ const runGate = (script) => (a) =>
  * Both are gone, and the steps with them: a DB-less duplicate of a suite conformance.yml already runs
  * through the run gates against a real PG + MySQL adds no coverage, and its green says something untrue.
  */
+// @implements CI-1
 const RUNNERS = [
   [
     'TypeScript',
@@ -221,6 +229,7 @@ const RUNNERS = [
  * BIDIRECTIONAL: an entry that matches no command in any workflow is stale and red, so this cannot
  * quietly become a licence for a narrowing nobody runs any more.
  */
+// @implements CI-1
 const NOT_A_SUITE_RUN = [
   'vitest run --config conformance/vitest.livedb.config.ts',
   'vitest run test/scp/conformance-vectors.test.ts',
@@ -239,6 +248,7 @@ const NOT_A_SUITE_RUN = [
  *   . ./livedb-gates.env                                            the shell sources it into the
  *     current one.
  */
+// @implements CI-1
 const GATE_LOADER = {
   how: `grep -E '^[A-Z][A-Z0-9_]*=' ${GATES_ENV} >> "$GITHUB_ENV"   (or \`. ./${GATES_ENV}\`)`,
   is: (a) => {
@@ -248,6 +258,7 @@ const GATE_LOADER = {
   },
 };
 
+// @implements CI-1
 function walk(dir) {
   const out = [];
   let entries;
@@ -266,7 +277,9 @@ function walk(dir) {
 }
 
 /** gate → the test files that read it. */
+// @implements CI-1
 const gates = new Map();
+// @implements CI-1
 for (const d of TEST_DIRS) {
   for (const file of walk(join(ROOT, d))) {
     for (const m of readFileSync(file, 'utf8').match(GATE_PATTERN) ?? []) {
@@ -277,10 +290,13 @@ for (const d of TEST_DIRS) {
   }
 }
 
+// @implements CI-1
 const declared = new Set(readGateDeclarations().keys());
 
+// @implements CI-1
 const PKG_SCRIPTS = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts ?? {};
 /** `<workflow>: npm run <name>` for a script `package.json` does not declare — that step cannot run. */
+// @implements CI-1
 const unresolved = new Set();
 
 /**
@@ -300,6 +316,7 @@ const unresolved = new Set();
  *                       and a `python`/`pwsh` body is not a list of shell commands at all.
  *   defaults:           the same `shell:`, set once for every step of a job or of a whole workflow.
  */
+// @implements CI-1
 function notGatingKey(key, value) {
   if (key === 'if') return true;
   if (key === 'continue-on-error') return value.trim() !== 'false';
@@ -334,6 +351,7 @@ function notGatingKey(key, value) {
  * same shape the trigger scan below reads. A `run:` this shape does not place inside a job belongs
  * to no job and is dropped — the same RED direction as everything else here.
  */
+// @implements CI-1
 function runBodies(text, { gatingOnly = true } = {}) {
   const lines = text.split('\n');
   const bodies = [];
@@ -410,6 +428,7 @@ function runBodies(text, { gatingOnly = true } = {}) {
  * before pushing"` became the command `vitest run` — `npm test` matched mid-string and the alias
  * body replaced the WHOLE command, `echo` and all.
  */
+// @implements CI-1
 function argvOf(cmd) {
   const argv = cmd.replace(/^\(+\s*/, '').split(/\s+/).filter(Boolean);
   while (argv.length > 0 && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[0]) || argv[0] === 'npx')) argv.shift();
@@ -417,6 +436,7 @@ function argvOf(cmd) {
 }
 
 /** The `package.json` script this command INVOKES, if it invokes one — the program must be `npm`. */
+// @implements CI-1
 function npmScriptOf(argv) {
   if (argv[0] !== 'npm') return undefined;
   if (argv[1] === 'run' || argv[1] === 'run-script') return argv[2];
@@ -425,6 +445,7 @@ function npmScriptOf(argv) {
 }
 
 /** A `'`, `"`, backtick, `$(` or `${` — the constructs inside which an operator is TEXT. */
+// @implements CI-1
 const opensRegion = (text, i) => /['"`]/.test(text[i]) || ['$(', '${'].includes(text.slice(i, i + 2));
 
 /**
@@ -436,6 +457,7 @@ const opensRegion = (text, i) => /['"`]/.test(text[i]) || ['$(', '${'].includes(
  * `(`/`{` inside one is counted. Inside a double quote only `$(`, `${` and a backtick nest, because
  * a `'` there is an ordinary character.
  */
+// @implements CI-1
 function regionEnd(text, i) {
   const open = text[i];
   if (open === "'") {
@@ -457,7 +479,9 @@ function regionEnd(text, i) {
 }
 
 /** The shell keywords that open a compound whose body runs only if the compound's head says so. */
+// @implements CI-1
 const OPENS_COMPOUND = new Set(['if', 'for', 'while', 'until', 'case', 'select']);
+// @implements CI-1
 const CLOSES_COMPOUND = new Set(['fi', 'done', 'esac']);
 
 /**
@@ -487,6 +511,7 @@ const CLOSES_COMPOUND = new Set(['fi', 'done', 'esac']);
  *     Unbalanced keywords or parens leave the compound open and the rest of the body dropped, which
  *     is RED, as everywhere here.
  */
+// @implements CI-1
 function shellCommands(text) {
   /** Each command, the operator that ENDS it (`;` for a newline, `''` at end of text), and how many
    *  groups it opens (a `( … )` / `{ …; }` closed on the same command nets out to none). */
@@ -584,6 +609,7 @@ function shellCommands(text) {
  * flag) is dropped with it — which is why the alias is recognised from argv[0] and not from the
  * name appearing anywhere in the command. That can only remove a match, never invent one.
  */
+// @implements CI-1
 function commandsOf(text, where, chain = []) {
   const out = [];
   for (const cmd of shellCommands(text)) {
@@ -610,6 +636,7 @@ function commandsOf(text, where, chain = []) {
 }
 
 /** A YAML scalar, inline sequence or block sequence, as the list of words it holds. */
+// @implements CI-1
 function yamlList(raw) {
   return raw
     .replace(/#.*$/gm, '')
@@ -632,6 +659,7 @@ function yamlList(raw) {
  * yield `{}` — everything gated. Anything else this does not recognise yields null, and a workflow
  * that yields null gates nothing here: RED, as everywhere in this file.
  */
+// @implements CI-1
 function pullRequestFilters(text) {
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -677,6 +705,7 @@ function pullRequestFilters(text) {
  * any key added to GitHub's schema after this was written — disqualifies the workflow, which is the
  * RED direction: it can only refuse to count a workflow that in fact gates.
  */
+// @implements CI-1
 function gatesEveryChange(filters) {
   if (filters === null) return false;
   return Object.entries(filters).every(([key, values]) =>
@@ -694,6 +723,7 @@ function gatesEveryChange(filters) {
  * is scoped to — clause E has to know which directory `cargo fmt --manifest-path orm_bench/…` names,
  * and that is the body's `cd rust`, not the file's.
  */
+// @implements CI-1
 const workflows = readdirSync(WORKFLOWS)
   .filter((f) => /\.ya?ml$/.test(f))
   .map((f) => {
@@ -709,6 +739,7 @@ const workflows = readdirSync(WORKFLOWS)
   });
 
 /** Workflows a pull_request triggers on ANY change — the only ones that gate a change. */
+// @implements CI-1
 const onChange = workflows.filter((w) => gatesEveryChange(pullRequestFilters(w.text.slice(0, w.text.search(/^jobs:/m) >>> 0))));
 
 /**
@@ -724,6 +755,7 @@ const onChange = workflows.filter((w) => gatesEveryChange(pullRequestFilters(w.t
  * declared, so nothing is claimed for it here and a crate that is only reachable that way is reported
  * as uncovered. RED, as everywhere in this file.
  */
+// @implements CI-4
 function manifestFacts(text) {
   let section = '';
   let pkg;
@@ -766,6 +798,7 @@ function manifestFacts(text) {
  * WORKSPACE and not a crate, so it is something a command can be aimed AT but never something that
  * needs covering.
  */
+// @implements CI-4
 const rustCrates = new Map(
   globSync('rust/**/Cargo.toml', { cwd: ROOT })
     .filter((p) => !p.split(/[/\\]/).includes('target'))
@@ -775,6 +808,7 @@ const rustCrates = new Map(
     ]),
 );
 /** package name → its crate, for the `-p <name>` that is how a workspace member is named. */
+// @implements CI-4
 const rustByName = new Map([...rustCrates.values()].filter((c) => c.pkg).map((c) => [c.pkg, c]));
 
 /**
@@ -798,6 +832,7 @@ const rustByName = new Map([...rustCrates.values()].filter((c) => c.pkg).map((c)
  *                   `cargo clippy` without `-D warnings` prints its lints and exits 0. Neither is a
  *                   check, so neither counts as one.
  */
+// @implements CI-4
 function rustLintCoverage() {
   const reached = new Map();
   const cover = (crate, sub) => {
@@ -840,8 +875,10 @@ function rustLintCoverage() {
   return reached;
 }
 
+// @implements CI-1
 const problems = [];
 
+// @implements CI-1
 for (const g of [...gates.keys()].sort()) {
   if (declared.has(g)) continue;
   problems.push(
@@ -881,7 +918,9 @@ for (const [lang, how, isRunner] of RUNNERS) {
 // skipped, shrank or was never compiled as a success, so a step that runs one is a step whose green
 // means nothing — and this is asked of every workflow because the two that were doing it gated a
 // crates.io PUBLISH and a pull_request, neither of which any other clause here looks at.
+// @implements CI-1
 const matchedAllowance = new Set();
+// @implements CI-1
 for (const w of workflows) {
   for (const cmd of w.allCommands) {
     const argv = argvOf(cmd);
@@ -918,7 +957,9 @@ for (const a of NOT_A_SUITE_RUN) {
 // was red on two of them the first time it ran. Nothing made that visible — a workflow that says
 // `--workspace` READS as if it covered everything, and the crates it silently excludes are named
 // nowhere.
+// @implements CI-4
 const reachedByLint = rustLintCoverage();
+// @implements CI-4
 for (const crate of [...rustCrates.values()].filter((c) => c.pkg).sort((a, b) => a.dir.localeCompare(b.dir))) {
   const reached = reachedByLint.get(crate.dir) ?? new Set();
   const missing = ['fmt', 'clippy'].filter((s) => !reached.has(s));
@@ -938,6 +979,7 @@ for (const u of [...unresolved].sort()) {
   problems.push(`${u} — package.json declares no such script, so that step cannot run at all.`);
 }
 
+// @implements CI-1
 if (problems.length === 0) {
   console.log(
     `✅ ${gates.size} test gates: each is declared in ${GATES_ENV}, and each declaration gates a test.\n` +

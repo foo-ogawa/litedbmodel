@@ -1,13 +1,10 @@
 /**
  * Phase F-2 (#105) — the option-B LIVE read-contract proof.
  *
- * The README `User` shape declares each column with a `@column.*` family (`name`/`email`: string, `id`: number,
- * `is_active`: boolean, `created_at`: Date). F1's blanket-INTEGER default typed a bare string column as
- * INTEGER, so the SCP typed-read de-box threw `materialize int32` on a live string value. Option B
- * (the family's declared `baseSqlType`, + the DBModel path's passthrough pin for ambiguous
- * numbers) fixes that: name/email read back as STRINGS, id as a NUMBER, is_active as a BOOLEAN — the
- * v1 read contract, unchanged — through the SCP compile + Phase A-E runtime (no `materialize int32`
- * throw). This test drives the PUBLIC `User.find`/`findOne`/`count` API (README code unchanged) on
+ * The README `User` shape declares each column with a `@column.*` family (`name`/`email`: string, `id`: bigint,
+ * `is_active`: boolean, `created_at`: datetime). Each family states the SQL type of its column, so
+ * name/email read back as STRINGS, id as a BIGINT, is_active as a BOOLEAN through the SCP compile +
+ * Phase A-E runtime (no `materialize int32` throw). This test drives the PUBLIC `User.find`/`findOne`/`count` API (README code unchanged) on
  * live PG, proving the decorated ActiveRecord surface now runs on SCP end-to-end.
  *
  * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`.
@@ -22,7 +19,7 @@ import { skipIntegrationTests, pgConfig } from '../helpers/setup';
 // The README `User` shape — every column declares its family (the shape option B must handle).
 @model('f2_users')
 class F2UserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.boolean() is_active?: boolean;
@@ -30,6 +27,7 @@ class F2UserModel extends DBModel {
 }
 const F2User = F2UserModel as typeof F2UserModel & ColumnsOf<F2UserModel>;
 
+// @verifies COL-2-01, CRUD-1-01
 describe.skipIf(skipIntegrationTests)('Phase F-2 option-B read contract (LIVE PG)', () => {
   beforeAll(async () => {
     DBModel.setConfig(pgConfig);
@@ -47,7 +45,7 @@ describe.skipIf(skipIntegrationTests)('Phase F-2 option-B read contract (LIVE PG
     await DBModel.execute('DROP TABLE IF EXISTS f2_users');
   });
 
-  it('find returns bare string columns as STRINGS and the id as a NUMBER (no materialize int32 throw)', async () => {
+  it('find returns bare string columns as STRINGS and the id as a BIGINT (no materialize int32 throw)', async () => {
     const users = await F2User.find([[F2User.is_active, true]]);
     expect(users.length).toBe(1);
     const u = users[0];
@@ -55,7 +53,7 @@ describe.skipIf(skipIntegrationTests)('Phase F-2 option-B read contract (LIVE PG
     expect(u.name).toBe('Alice');
     expect(typeof u.email).toBe('string');
     expect(u.email).toBe('alice@example.com');
-    expect(typeof u.id).toBe('number');
+    expect(typeof u.id).toBe('bigint');
     expect(typeof u.is_active).toBe('boolean');
     expect(u.is_active).toBe(true);
     // v2 read contract: a TIMESTAMP column materializes to a TZ-attached STRING (not a JS Date) —

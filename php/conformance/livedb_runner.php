@@ -6,8 +6,8 @@ declare(strict_types=1);
  * litedbmodel SCP LIVE-DB conformance — the PHP leg (#36 WS7g; leaf/emitter cutover #144).
  *
  * What runs here is the module bc GENERATED for this language from the SAME declaration the TS leg
- * runs (`conformance/harness.ts` → `emitBehaviorModule` → `bc generate --lang php-native`, one module
- * per live dialect, written by `conformance/gen-livedb.ts`). The module is native: it calls the runtime's
+ * runs (`conformance/declarations.ts` → `lowerBehaviors` → `bc generate --lang php-native`, one module
+ * per dialect, written by `conformance/gen-livedb.ts`). The module is native: it calls the runtime's
  * op-agnostic leaf transports ({@see Leaves}) directly. Nothing is replayed from a serialized bundle.
  *
  * The only hand-wiring is what makes the generated entry callable — bind the leaf transport to a live PDO
@@ -16,108 +16,35 @@ declare(strict_types=1);
  *
  *     Leaves::withTransport($pdo, $dialect, fn () => callEntry($mod, $vector['entry'], (array) $vector['input']));
  *
- * Every vector is compared against what the TS leg observed on the SAME server for the SAME dialect
+ * Every vector is compared against what the TS leg observed on the SAME database for the SAME dialect
  * (`conformance/vectors-livedb/livedb.json`): the ORDERED statements the leaf handed the driver, the
  * FULL nested result (relation children and their field values included — a row count is not a
  * check, #150), and the resulting DB state for a write.
  *
- * REAL DBs, no mock, NO silent skip: if PG/MySQL is unreachable it ERRORS OUT (exit 3). Emits the
+ * REAL DBs, no mock, NO silent skip: if PG/MySQL is unreachable it ERRORS OUT (exit 3). SQLite is a database
+ * file in the temporary directory, removed when the runner ends. Emits the
  * machine JSON summary as its LAST stdout line:
- *   {"lang":"php-livedb","suites":{"livedb-pg":{..},"livedb-mysql":{..}},"total_pass",...}
+ *   {"lang":"php-livedb","suites":{"livedb-sqlite":{..},"livedb-pg":{..},"livedb-mysql":{..}},"total_pass",...}
  * exit 0 all pass / 1 any fail / 2 corpus-version mismatch / 3 DB unreachable.
  */
 
+// @implements GEN-15
 $root = dirname(__DIR__, 2); // php/conformance -> php -> repo root
 require $root . '/php/vendor/autoload.php';
+require $root . '/php/conformance/corpus.php';
 
 use LiteDbModel\Runtime\Leaves;
+use LiteDbModel\Runtime\LimitExceededError;
 use LiteDbModel\Runtime\LiveDb;
 
 /** The corpus schema version this leg supports (harness CORPUS_VERSION — fail-closed). */
+// @implements GEN-15
 const SUPPORTED_CORPUS_VERSION = 5;
 
+// @implements GEN-15
 $corpusPath = getenv('LITEDBMODEL_LIVEDB_VECTORS');
 if ($corpusPath === false || $corpusPath === '') {
     $corpusPath = $root . '/conformance/vectors-livedb/livedb.json';
-}
-
-// ── canonical comparison ──────────────────────────────────────────────────────
-//
-// Two NUMERIC REPRESENTATIONS of one declared type are folded, and nothing else — a differing VALUE
-// still compares unequal:
-//   - {"$bigint": "N"} is how the TS reference encodes an `int` cell for JSON.
-//   - an INTEGRAL float is the integer it denotes: an int32 column's declared read type IS bc
-//     `float` (src/scp/coltype.ts — "an int32 column materializes to a JS number → bc float"), and
-//     each language renders that ONE declared type in its own numeric model. 10.5 still differs
-//     from 10.
-
-function canonical(mixed $v): mixed
-{
-    if ($v instanceof \stdClass) {
-        $props = get_object_vars($v);
-        if (count($props) === 1 && array_key_exists('$bigint', $props) && is_string($props['$bigint'])) {
-            return (int) $props['$bigint'];
-        }
-        $out = [];
-        foreach ($props as $k => $val) {
-            $out[$k] = canonical($val);
-        }
-        ksort($out);
-        return ['__obj__' => $out];
-    }
-    if (is_array($v)) {
-        $isList = array_is_list($v);
-        $out = [];
-        foreach ($v as $k => $val) {
-            $out[$k] = canonical($val);
-        }
-        if ($isList) {
-            return $out;
-        }
-        ksort($out);
-        return ['__obj__' => $out];
-    }
-    if (is_float($v) && is_finite($v) && floor($v) === $v) {
-        return (int) $v;
-    }
-    return $v;
-}
-
-function canonJson(mixed $v): string
-{
-    return (string) json_encode(canonical($v), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-}
-
-function valuesEqual(mixed $a, mixed $b): bool
-{
-    return canonJson($a) === canonJson($b);
-}
-
-/**
- * The JSON-DOCUMENT string a batch-record / IN-list array binds as on MySQL, parsed to its value, so the
- * comparison reads its CONTENT and the key ORDER of a record does not matter — the go leg's
- * `normalizeJSONParam` twin. The generated module rebuilds an input record in the order of its declared
- * type, the TS leg keeps the order of the input, and JSON_TABLE extracts by `$.name`, so both are the
- * SAME param. A wrong value, a missing/extra key, or a non-JSON param still fails.
- */
-function normalizeJsonParam(mixed $p): mixed
-{
-    if (!is_string($p) || !in_array(ltrim($p)[0] ?? '', ['[', '{'], true)) {
-        return $p;
-    }
-    $parsed = json_decode($p);
-    return json_last_error() === JSON_ERROR_NONE ? $parsed : $p;
-}
-
-/**
- * A statement log with each param JSON-normalized (the observed and the expected log both pass here).
- *
- * @param list<array{sql: string, params: list<mixed>}> $statements
- * @return list<array{sql: string, params: list<mixed>}>
- */
-function normalizedStatements(array $statements): array
-{
-    return array_map(static fn (array $s): array => ['sql' => $s['sql'], 'params' => array_map(normalizeJsonParam(...), $s['params'])], $statements);
 }
 
 // ── the statement TAP: what the leaf transport actually handed the driver ─────
@@ -130,8 +57,12 @@ function normalizedStatements(array $statements): array
 // contract, and would displace the RETURNING-emulating statement class MySQL needs.
 
 /** @var list<array{sql: string, params: list<mixed>}> */
+// @implements GEN-2
+date_default_timezone_set('UTC'); // the zone the corpus is recorded in
+// @implements GEN-2
 $GLOBALS['STATEMENT_LOG'] = [];
 
+// @implements GEN-2
 LiteDbModel\Runtime\registerMiddleware(LiteDbModel\Runtime\createMiddleware([
     'execute' => function (callable $next, string $sql, array $params): mixed {
         $GLOBALS['STATEMENT_LOG'][] = ['sql' => $sql, 'params' => array_values($params)];
@@ -139,37 +70,10 @@ LiteDbModel\Runtime\registerMiddleware(LiteDbModel\Runtime\createMiddleware([
     },
 ]));
 
-/**
- * The expected statements AS THIS DRIVER MUST BIND THEM.
- *
- * The SQL text is byte-compared verbatim. Only one param form is driver-specific: PDO binds SCALARS
- * only, so a PostgreSQL array param rides as the `{…}` array-literal TEXT, where node-postgres (the
- * reference) binds a real array. This is not a looser comparison — the expected array is pushed
- * through the runtime's OWN encoder ({@see StaticBundle::pgArrayLiteral}, the same SSoT the leaf
- * binds with), so the assertion is "the leaf bound EXACTLY pgArrayLiteral(expected)". A different
- * array still fails.
- *
- * @param list<object> $statements
- * @return list<array{sql: string, params: list<mixed>}>
- */
-function expectedStatementsFor(string $dialect, array $statements): array
-{
-    return array_map(static function (object $s) use ($dialect): array {
-        $params = array_map(static function ($p) use ($dialect) {
-            if (!is_array($p)) {
-                return $p;
-            }
-            return $dialect === 'postgres'
-                ? \LiteDbModel\Runtime\StaticBundle::pgArrayLiteral(canonical($p))
-                : $p;
-        }, $s->params);
-        return ['sql' => $s->sql, 'params' => $params];
-    }, $statements);
-}
-
 // ── the generated modules ─────────────────────────────────────────────────────
 
 /** Load `php/conformance/behaviors_<dialect>.php` — `bc generate --lang php-native` for this dialect. */
+// @implements GEN-1, GEN-15
 function loadGenerated(string $root, string $dialect): object
 {
     $path = $root . "/php/conformance/behaviors_{$dialect}.php";
@@ -180,42 +84,75 @@ function loadGenerated(string $root, string $dialect): object
     return require $path;
 }
 
+/** An input with its integers past 2^53, which a JSON number of the corpus cannot hold, as integers. */
+// @implements GEN-2, GEN-15
+function untagged(mixed $v): mixed
+{
+    if ($v instanceof \stdClass) {
+        $props = get_object_vars($v);
+        return array_keys($props) === ['$bigint'] ? (int) $props['$bigint'] : (object) array_map(untagged(...), $props);
+    }
+    return is_array($v) ? array_map(untagged(...), $v) : $v;
+}
+
 // ── one leg ───────────────────────────────────────────────────────────────────
 
-/**
- * The entry `$name` of `$mod` called with the vector's input bound to its parameters by name. The corpus
- * writes no value for a null argument, so a parameter the input leaves out is passed as null — as the go
- * runner reads it (`optI64` / `optStr`). Input the entry does not declare is an error.
- *
- * @param array<string, mixed> $input
- */
-function callEntry(object $mod, string $name, array $input): mixed
+/** The fields of the `LimitExceededError` that `$failure` is, or is raised from; null when there is none. */
+// @implements GEN-2, GEN-15, LIMIT-1
+function limitError(?\Throwable $failure): ?object
 {
-    $params = array_map(static fn (\ReflectionParameter $p): string => $p->getName(), (new \ReflectionMethod($mod, $name))->getParameters());
-    $extra = array_values(array_diff(array_keys($input), $params));
-    if ($extra !== []) {
-        throw new \TypeError("{$name}() does not declare the input " . json_encode($extra));
+    while ($failure !== null && !$failure instanceof LimitExceededError) {
+        $failure = $failure->getPrevious();
     }
-    $args = [];
-    foreach ($params as $param) {
-        $args[$param] = $input[$param] ?? null;
+    if ($failure === null) {
+        return null;
     }
-    return [$mod, $name](...$args);
+    $fields = ['name' => LimitExceededError::NAME, 'limit' => $failure->limit, 'count' => $failure->count, 'context' => $failure->context, 'model' => $failure->model, 'relation' => $failure->relation];
+    return (object) array_filter($fields, static fn (mixed $v): bool => $v !== null);
 }
 
 /**
  * @param array<string, mixed> $vector
  * @return array{0: bool, 1: string}
  */
+// @implements GEN-2, GEN-15
 function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): array
 {
-    $GLOBALS['STATEMENT_LOG'] = [];
     $name = (string) $vector['entry'];
-    $input = (array) $vector['input'];
-    $result = Leaves::withTransport($pdo, $dialect, static fn (): mixed => callEntry($mod, $name, $input));
+    $input = (array) untagged($vector['input']);
+    $log = [];
+    $want = $vector['expectedResult'];
+    $call = static function () use ($mod, $name, $input, $want, &$log): mixed {
+        $GLOBALS['STATEMENT_LOG'] = [];
+        try {
+            $given = callEntry($mod, $name, $input);
+            $read = withRelations($given, $want);
+            if (!valuesEqual(withRelations($given, $want), $read)) {
+                throw new \UnexpectedValueException('the relations read again are others');
+            }
+            return $read;
+        } finally {
+            $log = $GLOBALS['STATEMENT_LOG']; // before COMMIT, which runs through the same seam
+        }
+    };
+    $ctx = LiteDbModel\Runtime\Context::of($pdo);
+    $writes = isset($vector['expectedDbState']);
+    $failure = null;
+    try {
+        $result = Leaves::withTransport($ctx, $dialect, $writes ? static fn (): mixed => LiteDbModel\Runtime\transaction($ctx, $call, null, $dialect) : $call);
+    } catch (\Throwable $e) {
+        $failure = $e;
+        $result = (object) ['$fails' => true]; // with the error of its own language
+        if (!valuesEqual($result, $vector['expectedResult'])) {
+            throw $e;
+        }
+    }
     $problems = [];
-    $statements = normalizedStatements($GLOBALS['STATEMENT_LOG']);
-    $expectedStatements = normalizedStatements(expectedStatementsFor((string) $vector['dialect'], $vector['expectedStatements']));
+    if (isset($vector['expectedError']) && !valuesEqual(limitError($failure), $vector['expectedError'])) {
+        $problems[] = 'error ' . canonJson(limitError($failure)) . ' from ' . ($failure === null ? 'no failure' : $failure::class . ': ' . $failure->getMessage()) . ' != ' . canonJson($vector['expectedError']);
+    }
+    $statements = normalizedStatements($log);
+    $expectedStatements = isset($vector['expectedStatements']) ? normalizedStatements(expectedStatementsFor((string) $vector['dialect'], $vector['expectedStatements'])) : $statements;
     if (!valuesEqual($statements, $expectedStatements)) {
         $problems[] = 'statements ' . canonJson($statements) . ' != ' . canonJson($expectedStatements);
     }
@@ -225,6 +162,13 @@ function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): arra
     foreach ($vector['expectedDbState'] ?? [] as $state) {
         $stmt = $pdo->query($state->query);
         $got = $stmt === false ? [] : $stmt->fetchAll(\PDO::FETCH_OBJ);
+        // Before PHP 8.4, PDO gives a float of PostgreSQL as its text (Leaves::cast): this reads the table without the library.
+        for ($i = 0; \PHP_VERSION_ID < 80400 && $dialect === 'postgres' && $stmt !== false && $i < $stmt->columnCount(); $i++) {
+            $column = $stmt->getColumnMeta($i);
+            foreach (($column['native_type'] ?? '') === 'float8' ? $got : [] as $row) {
+                $row->{$column['name']} = $row->{$column['name']} === null ? null : (float) $row->{$column['name']};
+            }
+        }
         if (!valuesEqual($got, $state->rows)) {
             $problems[] = "db-state '{$state->query}': " . canonJson($got) . ' != ' . canonJson($state->rows);
         }
@@ -237,6 +181,7 @@ function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): arra
  * @param list<string> $schema
  * @return array{pass: int, fail: int}
  */
+// @implements GEN-15
 function runLeg(string $root, string $dialect, \PDO $pdo, array $vectors, array $schema): array
 {
     $tally = ['pass' => 0, 'fail' => 0];
@@ -245,8 +190,13 @@ function runLeg(string $root, string $dialect, \PDO $pdo, array $vectors, array 
     foreach ($vectors as $v) {
         try {
             // Every vector starts from the SAME seeded state the TS leg captured from.
-            foreach ($schema as $stmt) {
-                $pdo->exec($stmt);
+            if ($dialect === 'sqlite') {
+                // One transaction: a commit of a database file is a sync to disk.
+                $pdo->exec(implode(';', ['BEGIN', ...$schema, 'COMMIT']));
+            } else {
+                foreach ($schema as $stmt) {
+                    $pdo->exec($stmt);
+                }
             }
             [$ok, $detail] = runVector($mod, $dialect, $pdo, (array) $v);
         } catch (\Throwable $e) { // a live-DB failure is a vector FAILURE, never a fake pass
@@ -266,7 +216,8 @@ function runLeg(string $root, string $dialect, \PDO $pdo, array $vectors, array 
 
 // ── main ──────────────────────────────────────────────────────────────────────
 
-fwrite(STDERR, "litedbmodel SCP LIVE-DB conformance — PHP runner (bc-generated modules, real PG + MySQL)\n");
+// @implements GEN-15
+fwrite(STDERR, "litedbmodel SCP LIVE-DB conformance — PHP runner (bc-generated modules, SQLite file + real PG + MySQL)\n");
 $corpus = json_decode((string) file_get_contents($corpusPath));
 if (($corpus->corpusVersion ?? null) !== SUPPORTED_CORPUS_VERSION) {
     fwrite(STDERR, 'FAIL-CLOSED: corpusVersion ' . json_encode($corpus->corpusVersion ?? null) . ' != ' . SUPPORTED_CORPUS_VERSION . "\n");
@@ -275,6 +226,7 @@ if (($corpus->corpusVersion ?? null) !== SUPPORTED_CORPUS_VERSION) {
 }
 $schema = array_map('strval', $corpus->schema);
 
+// @implements CI-1, GEN-15
 $pdos = [];
 try {
     $pdos['postgres'] = LiveDb::postgres(
@@ -301,13 +253,20 @@ try {
     exit(3);
 }
 
+// @implements CI-1, GEN-15
+$sqliteFile = (string) tempnam(sys_get_temp_dir(), 'livedb');
+register_shutdown_function(static fn (): bool => unlink($sqliteFile));
+$pdos['sqlite'] = new \PDO('sqlite:' . $sqliteFile);
+
+// @implements CI-1, GEN-15
 $suites = [];
-foreach (['postgres' => 'livedb-pg', 'mysql' => 'livedb-mysql'] as $dialect => $suite) {
+foreach (['sqlite' => 'livedb-sqlite', 'postgres' => 'livedb-pg', 'mysql' => 'livedb-mysql'] as $dialect => $suite) {
     $pdo = $pdos[$dialect];
     $vectors = array_values(array_filter($corpus->vectors, static fn ($v) => $v->dialect === $dialect));
-    $suites[$suite] = runLeg($root, $dialect, $pdo, $vectors, $schema);
+    $suites[$suite] = runLeg($root, $dialect, $pdo, $vectors, [...$schema, ...$corpus->ownSchema->{$dialect}]);
 }
 
+// @implements GEN-15
 $totalPass = array_sum(array_column($suites, 'pass'));
 $totalFail = array_sum(array_column($suites, 'fail'));
 fwrite(STDERR, "\n{$totalPass} passed, {$totalFail} failed / " . ($totalPass + $totalFail) . " live-DB vectors\n");

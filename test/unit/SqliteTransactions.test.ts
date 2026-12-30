@@ -15,6 +15,7 @@ const add = (id: number, label: string) => Base.execute('INSERT INTO sq_row (id,
 const labels = async () => (await Base.execute('SELECT label FROM sq_row ORDER BY id')).rows.map((r) => r.label);
 const failingAfter = (work: () => Promise<unknown>) => Base.transaction(async () => { await work(); await pause(); throw new Error('undone'); });
 
+// @verifies TX-12-01
 describe('overlapping transactions', () => {
   it('run one after the other and all commit', async () => {
     const order: string[] = [];
@@ -60,6 +61,7 @@ describe('overlapping transactions', () => {
   });
 });
 
+// @verifies TX-12
 it('a BEGIN that fails does not undo the transaction already open on the connection', async () => {
   const connection = await Base.acquireConnection();
   await connection.query('BEGIN');
@@ -70,6 +72,7 @@ it('a BEGIN that fails does not undo the transaction already open on the connect
   expect(await labels()).toEqual(['kept']);
 });
 
+// @verifies RAW-2-01, SQL-3
 describe('inside and outside a transaction', () => {
   it.each([
     ['WITH r AS (SELECT id, updated_at FROM sq_row) SELECT id FROM r ORDER BY updated_at'],

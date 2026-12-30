@@ -12,72 +12,52 @@
 // a handful of microtasks per op, and it is paid identically across all three dialects.
 
 import Database from 'better-sqlite3';
-import { Pool as PgPool } from 'pg';
+import { Pool as PgPool, types as pgTypes, type CustomTypesConfig } from 'pg';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
-import type { Cell, Dialect, Recovery, RecoveryBind, Setup } from './cell.js';
-import { keyedSelectSql, MYSQL_CONFIG, PG_CONFIG, resolveInput, setupFor } from './cell.js';
+import type { Cell, Dialect, Recovery, Setup } from './cell.js';
+import { digest, MYSQL_CONFIG, PG_CONFIG, setupFor } from './cell.js';
+import { TX_OPS } from './expectations.js';
 
+// @implements BENCH-1
 type Row = Record<string, unknown>;
-
-/** What a driver reports about a write. `insertId` is MySQL's/SQLite's; PostgreSQL has no such thing. */
-interface WriteResult {
-  readonly insertId?: number;
-  readonly affected: number;
-}
-
-/**
- * The recovering SELECT's params, resolved from the write's own params and what the driver reported —
- * the `bindReselect` of `src/scp/makesql/mysql-returning.ts`, which is where these three kinds are
- * defined. A kind whose input the driver did not supply is a HARD failure: recovering the wrong rows
- * silently is the defect this whole path exists to remove.
- */
-function bindRecovery(binds: readonly RecoveryBind[], params: readonly unknown[], wrote: WriteResult): unknown[] {
-  return binds.map((b) => {
-    if (b.kind === 'param') return params[b.index];
-    if (wrote.insertId === undefined) {
-      throw new Error(`the recovery binds '${b.kind}', but this driver reported no insert id for the write`);
-    }
-    return b.kind === 'lastId' ? wrote.insertId : wrote.insertId + Math.max(1, wrote.affected);
-  });
-}
 
 /**
  * The ONE exec seam. Every statement rides these methods, so the counter (the safety proof) and the
  * dialect divergences each live in exactly one place: placeholder render, upsert tail, composite
  * key-set operand, and insert-id recovery.
  */
+// @implements BENCH-1
 abstract class Db {
   count = 0;
   /** Rows this driver handed back — the per-row normalization denominator + the fairness proof (#170). */
   rows = 0;
+  // @implements BENCH-1
   constructor(readonly dialect: Dialect) {}
-
-  /** `?` → this driver's placeholder. pg binds `$N` positionally; better-sqlite3 and mysql2 take `?`. */
-  render(sql: string): string {
-    if (this.dialect !== 'postgres') return sql;
-    let n = 0;
-    return sql.replace(/\?/g, () => `$${++n}`);
-  }
 
   /**
    * The ONE counted read seam — every SELECT (and every RETURNING write) rides it, so statements and
    * rows are each counted in exactly one place. Subclasses supply only the driver call ({@link fetch}).
    */
+  // @implements BENCH-1
   async query(sql: string, params: readonly unknown[] = []): Promise<Row[]> {
     this.count++;
     const out = await this.fetch(sql, params);
     this.rows += out.length;
     return out;
   }
+  // @implements BENCH-1
   protected abstract fetch(sql: string, params: readonly unknown[]): Promise<Row[]>;
-  /** The ONE counted write seam, the twin of {@link query}. Subclasses supply only the driver call ({@link run}). */
-  async exec(sql: string, params: readonly unknown[] = []): Promise<WriteResult> {
+  /** The ONE counted write seam, the twin of {@link query}: the insert id, where the driver reports one. Subclasses supply only the driver call ({@link run}). */
+  // @implements BENCH-1
+  async exec(sql: string, params: readonly unknown[] = []): Promise<number | undefined> {
     this.count++;
     return this.run(sql, params);
   }
-  protected abstract run(sql: string, params: readonly unknown[]): Promise<WriteResult>;
+  // @implements BENCH-1
+  protected abstract run(sql: string, params: readonly unknown[]): Promise<number | undefined>;
+  // @implements BENCH-1
   abstract close(): Promise<void>;
 
   /**
@@ -86,48 +66,29 @@ abstract class Db {
    * last-insert-id off the driver's result metadata.
    *
    * `recovery` is the artifact's entry for this statement: null wherever the database executes the
-   * RETURNING itself, and on MySQL — which cannot parse it — the write with the clause stripped plus
-   * the keyed SELECT that recovers the written rows. Both come from the library's own
-   * `buildMysqlReselect` (`derive-ops.ts`), so the baseline issues exactly what the runtime issues
-   * instead of a hand-copied guess at it. The recovery belongs to the SAME logical statement — the
+   * RETURNING itself, and on MySQL — which has none — the read beside the write, or the insert id. It is
+   * the plan the generated code gives its leaf (`derive-ops.ts`), so the baseline issues exactly what the
+   * runtime issues instead of a hand-copied guess at it. The recovery belongs to the SAME logical statement — the
    * runtime's seam counts a MySQL RETURNING write as one and issues the recovery below itself — so its
    * rows are tallied and the statement count is not bumped a second time.
-   *
-   * Outside a transaction (`inTx` false) the runtime runs the recovery's steps in a BEGIN … COMMIT of their
-   * own (`src/scp/makesql/pool-executor.ts`), below its seam: so does the baseline, uncounted.
    */
-  async writeReturningId(sql: string, params: readonly unknown[], recovery: Recovery | null, inTx: boolean): Promise<number> {
+  // @implements BENCH-1
+  async writeReturningId(sql: string, params: readonly unknown[], recovery: Recovery | null): Promise<number> {
     if (recovery === null) {
       const rows = await this.query(sql, params);
       return Number(rows[0].id);
     }
-    if (!inTx) await this.run('BEGIN', []);
-    const id = await this.recoveredId(params, recovery);
-    if (!inTx) await this.run('COMMIT', []);
-    return id;
-  }
-
-  /** The steps of a MySQL RETURNING recovery ({@link writeReturningId}), on the current transaction. */
-  private async recoveredId(params: readonly unknown[], recovery: Recovery): Promise<number> {
-    if (recovery.lockSql !== '') {
-      // An UPDATE (#361): lock and key its rows BEFORE the write, then recover the written rows by those
-      // keys. The lock read is below the runtime's seam, so it is neither counted nor tallied.
-      const locked = await this.fetch(recovery.lockSql, bindRecovery(recovery.lockBinds, params, { affected: 0 }));
-      await this.exec(recovery.writeSql, params);
-      if (locked.length === 0) throw new Error(`the UPDATE locked no row, so there is no id to return ('${recovery.writeSql.slice(0, 60)}…')`);
-      const keys = locked.flatMap((k) => recovery.keyCols.map((c) => k[c]));
-      const rows = await this.recoverRows(keyedSelectSql(recovery, locked.length), keys);
-      if (rows.length !== locked.length) {
-        throw new Error(`the UPDATE locked ${locked.length} row(s) but its recovery found ${rows.length} ('${recovery.writeSql.slice(0, 60)}…')`);
-      }
-      return Number(rows[0].id);
+    const insertId = await this.exec(recovery.writeSql, params);
+    if (recovery.idColumn !== '') {
+      this.rows++;
+      return insertId!;
     }
-    const wrote = await this.exec(recovery.writeSql, params);
-    const rows = await this.recoverRows(recovery.selectSql, bindRecovery(recovery.binds, params, wrote));
+    const rows = await this.recoverRows(recovery.selectSql, recovery.binds.map((i) => params[i]));
     return Number(rows[0].id);
   }
 
   /** A fetch belonging to the logical statement just issued: rows are tallied, the statement count is not. */
+  // @implements BENCH-1
   private async recoverRows(sql: string, params: readonly unknown[]): Promise<Row[]> {
     const out = await this.fetch(sql, params);
     this.rows += out.length;
@@ -135,117 +96,119 @@ abstract class Db {
   }
 }
 
+// @implements BENCH-1
 class SqliteDb extends Db {
   private readonly stmts = new Map<string, Database.Statement>();
+  // @implements BENCH-1
   constructor(readonly db: Database.Database) {
     super('sqlite');
   }
+  // @implements BENCH-1
   private prep(sql: string): Database.Statement {
     let s = this.stmts.get(sql);
     if (!s) this.stmts.set(sql, (s = this.db.prepare(sql)));
     return s;
   }
+  // @implements BENCH-1
   protected async fetch(sql: string, params: readonly unknown[]): Promise<Row[]> {
     return this.prep(sql).all(...(params as unknown[])) as Row[];
   }
-  protected async run(sql: string, params: readonly unknown[]): Promise<WriteResult> {
+  // @implements BENCH-1
+  protected async run(sql: string, params: readonly unknown[]): Promise<number | undefined> {
     if (params.length === 0 && /^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) {
       this.db.exec(sql);
-      return { affected: 0 };
+      return undefined;
     }
     const info = this.prep(sql).run(...(params as unknown[]));
-    return { insertId: Number(info.lastInsertRowid), affected: info.changes };
+    return Number(info.lastInsertRowid);
   }
+  // @implements BENCH-1
   async close(): Promise<void> {
     this.db.close();
   }
 }
 
+// @implements BENCH-1
 class PgDb extends Db {
+  // @implements BENCH-1
   constructor(readonly pool: PgPool) {
     super('postgres');
   }
+  // @implements BENCH-1
   protected async fetch(sql: string, params: readonly unknown[]): Promise<Row[]> {
     // A named statement is prepared once per connection and reused — the pg twin of a statement
     // cache, so the baseline is not re-parsing every SQL the way an unprepared query would.
-    const r = await this.pool.query({ text: this.render(sql), values: params as unknown[], name: cacheName(sql) });
+    const r = await this.pool.query({ ...statementOf(sql), values: params as unknown[] });
     return r.rows as Row[];
   }
-  protected async run(sql: string, params: readonly unknown[]): Promise<WriteResult> {
-    const r = await this.pool.query({ text: this.render(sql), values: params as unknown[], name: cacheName(sql) });
-    // No `insertId`: PostgreSQL has no last-insert-id, and it never needs one — it executes the
-    // declared RETURNING itself, so no statement of its artifact carries a recovery.
-    return { affected: r.rowCount ?? 0 };
+  // @implements BENCH-1
+  protected async run(sql: string, params: readonly unknown[]): Promise<number | undefined> {
+    await this.pool.query({ ...statementOf(sql), values: params as unknown[] });
+    // PostgreSQL has no last-insert-id, and it never needs one — it executes the declared RETURNING itself, so no
+    // statement of its artifact carries a recovery.
+    return undefined;
   }
+  // @implements BENCH-1
   async close(): Promise<void> {
     await this.pool.end();
   }
 }
 
+// @implements BENCH-1
 class MysqlDb extends Db {
+  // @implements BENCH-1
   constructor(readonly pool: mysql.Pool) {
     super('mysql');
   }
+  // @implements BENCH-1
   protected async fetch(sql: string, params: readonly unknown[]): Promise<Row[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(sql, params as never[]); // `execute` = server-side prepared + cached
     return rows as Row[];
   }
-  protected async run(sql: string, params: readonly unknown[]): Promise<WriteResult> {
+  // @implements BENCH-1
+  protected async run(sql: string, params: readonly unknown[]): Promise<number | undefined> {
     const [header] =
       params.length === 0
         ? await this.pool.query<ResultSetHeader>(sql)
         : await this.pool.execute<ResultSetHeader>(sql, params as never[]);
-    return { insertId: header.insertId, affected: header.affectedRows };
+    return header.insertId;
   }
+  // @implements BENCH-1
   async close(): Promise<void> {
     await this.pool.end();
   }
 }
 
-/** A stable per-SQL name so pg prepares each statement once per connection. */
-const names = new Map<string, string>();
-function cacheName(sql: string): string {
-  let n = names.get(sql);
-  if (!n) names.set(sql, (n = `s${names.size}`));
-  return n;
-}
-
-// ── the nested typed graph the codegen mode also builds (children MOVED into their parent) ─────────
-interface SdkUser extends Row {
-  posts?: SdkPost[];
-}
-interface SdkPost extends Row {
-  comments?: Row[];
-}
-
-/** Group `rows` by the value of `cols`, so a parent can take its slice by move. */
-function groupBy(rows: Row[], cols: readonly string[]): Map<string, Row[]> {
-  const m = new Map<string, Row[]>();
-  for (const r of rows) {
-    const k = cols.map((c) => String(r[c])).join('');
-    const bucket = m.get(k);
-    if (bucket) bucket.push(r);
-    else m.set(k, [r]);
+/** A statement as pg takes it: `$N` for each `?`, and a name of its own, by which pg prepares it once per connection. */
+// @implements BENCH-1
+const statements = new Map<string, { readonly text: string; readonly name: string }>();
+// @implements BENCH-1
+function statementOf(sql: string): { readonly text: string; readonly name: string } {
+  let statement = statements.get(sql);
+  if (statement === undefined) {
+    let n = 0;
+    statements.set(sql, (statement = { text: sql.replace(/\?/g, () => `$${++n}`), name: `s${statements.size}` }));
   }
-  return m;
+  return statement;
 }
 
 /**
- * The key set of one relation level as the ONE param the captured SQL expects. The generated module binds
- * a batched child read's key set as a single JSON array (`json_each(?)` / `JSON_TABLE(?)` /
- * `UNNEST(?::t[])`), never as N placeholders — so the baseline binds it the same way, or it would be
- * running different SQL. Composite keys are an array of tuples; a single key an array of scalars.
+ * The key set of one relation level as the params the captured SQL expects: on PostgreSQL an array per key
+ * column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on MySQL and SQLite one JSON array (`JSON_TABLE(?)` /
+ * `json_each(?)`), of tuples for a composite key; never N placeholders. The children of one parent, read by
+ * `= ?`, take the key itself.
  */
-function keyParam(rows: readonly Row[], cols: readonly string[], sql: string): string {
-  const keys = rows.map((r) => (cols.length === 1 ? r[cols[0]] : cols.map((c) => r[c])));
-  // The statement says which encoding it wants: an ARRAY cast (`$1::int[]`, PostgreSQL's single-key
-  // predicate) takes a PostgreSQL array literal, a `::json` cast and MySQL/SQLite's json_each /
-  // JSON_TABLE take JSON. Reading it off the SQL keeps the encoding tied to the statement rather than to
-  // a second table that could disagree with it.
-  return pgArrayCast(sql) ? pgArrayLiteral(keys as unknown[]) : JSON.stringify(keys);
+// @implements BENCH-1
+function keyParams(rows: readonly Row[], cols: readonly string[], sql: string): unknown[] {
+  if (/ = \?/.test(sql)) return [rows[0][cols[0]]];
+  // The statement says which encoding it wants: an array cast (`?::int[]`) takes PostgreSQL array literals, the
+  // json_each and JSON_TABLE of SQLite and MySQL take JSON.
+  if (pgArrayCast(sql)) return cols.map((c) => pgArrayLiteral(rows.map((r) => r[c])));
+  return [JSON.stringify(rows.map((r) => (cols.length === 1 ? r[cols[0]] : cols.map((c) => r[c]))))];
 }
 
 /** True when the statement casts its param to a PostgreSQL array (`::int[]` / `::text[]`). */
+// @implements BENCH-1
 function pgArrayCast(sql: string): boolean {
   return /::\w+\[\]/.test(sql);
 }
@@ -254,48 +217,126 @@ function pgArrayCast(sql: string): boolean {
  * A PostgreSQL array literal (`{1,2,3}`). Bound as TEXT and cast by the statement's own `::int[]` /
  * `::text[]`, so it needs no driver-specific array support — the same text every language's cell can send.
  */
+// @implements BENCH-1
 function pgArrayLiteral(values: readonly unknown[]): string {
   const one = (v: unknown): string =>
     typeof v === 'number' || typeof v === 'bigint' ? String(v) : `"${String(v).replace(/(["\\])/g, '\\$1')}"`;
   return `{${values.map(one).join(',')}}`;
 }
 
-/** users → ONE batched posts read, moved into their author. `sql` = the op's [parent, child] statements. */
-async function attachPosts(db: Db, users: SdkUser[], childSql: string): Promise<SdkUser[]> {
-  if (users.length === 0) return users;
-  const posts = (await db.query(childSql, [keyParam(users, ['id'], childSql)])) as SdkPost[];
-  const byAuthor = groupBy(posts, ['author_id']);
-  for (const u of users) u.posts = (byAuthor.get(String(u.id)) as SdkPost[]) ?? [];
-  return users;
+/** An integer a call gives: the `bigint` litedbmodel gives, or with `integers: 'number'` the `number` of the driver. */
+// @implements BENCH-1
+type Integer = bigint | number;
+// @implements BENCH-1
+let integer: (v: number) => Integer = BigInt;
+
+// What a call gives: the rows in objects of their own, their INTEGER columns as `integer` makes them, children in
+// their parent.
+// @implements BENCH-1
+class User {
+  // @implements BENCH-1
+  constructor(readonly id: Integer, readonly email: unknown, readonly name: unknown) {}
+}
+// @implements BENCH-1
+class Post {
+  // @implements BENCH-1
+  constructor(readonly id: Integer, readonly title: unknown, readonly content: unknown, readonly published: Integer | null, readonly author_id: Integer | null, readonly created_at: unknown) {}
+}
+// @implements BENCH-1
+class Comment {
+  // @implements BENCH-1
+  constructor(readonly id: Integer, readonly body: unknown, readonly post_id: Integer | null) {}
+}
+// @implements BENCH-1
+class UserWithPosts {
+  // @implements BENCH-1
+  constructor(readonly id: Integer, readonly email: unknown, readonly name: unknown, readonly posts: readonly unknown[]) {}
+}
+// @implements BENCH-1
+class PostWithComments {
+  // @implements BENCH-1
+  constructor(readonly id: Integer, readonly title: unknown, readonly content: unknown, readonly published: Integer | null, readonly author_id: Integer | null, readonly created_at: unknown, readonly comments: readonly Comment[]) {}
+}
+// @implements BENCH-1
+class TenantComment {
+  // @implements BENCH-1
+  constructor(readonly tenant_id: Integer, readonly comment_id: Integer, readonly post_id: Integer | null, readonly body: unknown) {}
+}
+// @implements BENCH-1
+class TenantPost {
+  // @implements BENCH-1
+  constructor(readonly tenant_id: Integer, readonly post_id: Integer, readonly user_id: Integer | null, readonly title: unknown, readonly comments: readonly TenantComment[]) {}
+}
+// @implements BENCH-1
+class TenantUser {
+  // @implements BENCH-1
+  constructor(readonly tenant_id: Integer, readonly user_id: Integer, readonly name: unknown, readonly posts: readonly TenantPost[]) {}
 }
 
-/** users → batched posts → batched comments, assembled into the full three-level graph. */
-async function attachPostsAndComments(db: Db, users: SdkUser[], postSql: string, commentSql: string): Promise<SdkUser[]> {
-  if (users.length === 0) return users;
-  const posts = (await db.query(postSql, [keyParam(users, ['id'], postSql)])) as SdkPost[];
-  if (posts.length > 0) {
-    const comments = await db.query(commentSql, [keyParam(posts, ['id'], commentSql)]);
-    const byPost = groupBy(comments, ['post_id']);
-    for (const p of posts) p.comments = byPost.get(String(p.id)) ?? [];
-  }
-  const byAuthor = groupBy(posts, ['author_id']);
-  for (const u of users) u.posts = (byAuthor.get(String(u.id)) as SdkPost[]) ?? [];
-  return users;
+/** The value of a column that holds no null, which `Number` would read as 0: it fails, as in the generated code. */
+// @implements BENCH-1
+function id(v: unknown): Integer {
+  if (v == null) throw new TypeError('the key is null');
+  return integer(v as number);
+}
+// @implements BENCH-1
+const int = (v: unknown): Integer | null => (v === null ? null : integer(v as number));
+// @implements BENCH-1
+const userOf = (r: Row): User => new User(id(r.id), r.email, r.name);
+// @implements BENCH-1
+const postOf = (r: Row): Post => new Post(id(r.id), r.title, r.content, int(r.published), int(r.author_id), r.created_at);
+
+// @implements BENCH-1
+function push<K, T>(into: Map<K, T[]>, key: K, value: T): void {
+  const list = into.get(key);
+  if (list === undefined) into.set(key, [value]);
+  else list.push(value);
+}
+
+/** The groups of the first column of a key: a map of each holds those of the second. */
+// @implements BENCH-1
+function within<T>(into: Map<unknown, Map<unknown, T[]>>, key: unknown): Map<unknown, T[]> {
+  let groups = into.get(key);
+  if (groups === undefined) into.set(key, (groups = new Map()));
+  return groups;
+}
+
+/** users → ONE batched posts read, put in their author. */
+// @implements BENCH-1
+async function attachPosts(db: Db, users: Row[], childSql: string): Promise<UserWithPosts[]> {
+  if (users.length === 0) return [];
+  const byAuthor = new Map<unknown, Post[]>();
+  for (const p of await db.query(childSql, keyParams(users, ['id'], childSql))) push(byAuthor, p.author_id, postOf(p));
+  return users.map((u) => new UserWithPosts(id(u.id), u.email, u.name, byAuthor.get(u.id) ?? []));
+}
+
+/** users → batched posts → batched comments. */
+// @implements BENCH-1
+async function attachPostsAndComments(db: Db, users: Row[], postSql: string, commentSql: string): Promise<UserWithPosts[]> {
+  if (users.length === 0) return [];
+  const posts = await db.query(postSql, keyParams(users, ['id'], postSql));
+  const byPost = new Map<unknown, Comment[]>();
+  if (posts.length > 0) for (const c of await db.query(commentSql, keyParams(posts, ['id'], commentSql))) push(byPost, c.post_id, new Comment(id(c.id), c.body, int(c.post_id)));
+  const byAuthor = new Map<unknown, PostWithComments[]>();
+  for (const p of posts) push(byAuthor, p.author_id, new PostWithComments(id(p.id), p.title, p.content, int(p.published), int(p.author_id), p.created_at, byPost.get(p.id) ?? []));
+  return users.map((u) => new UserWithPosts(id(u.id), u.email, u.name, byAuthor.get(u.id) ?? []));
 }
 
 /** tenant_users → batched tenant_posts → batched tenant_comments, on the FULL key tuple. */
-async function compositeGraph(db: Db, sql: readonly string[]): Promise<Row[]> {
-  const tusers = await db.query(sql[0]);
-  if (tusers.length === 0) return tusers;
-  const tposts = await db.query(sql[1], [keyParam(tusers, ['tenant_id', 'user_id'], sql[1])]);
-  if (tposts.length > 0) {
-    const tcomments = await db.query(sql[2], [keyParam(tposts, ['tenant_id', 'post_id'], sql[2])]);
-    const byPost = groupBy(tcomments, ['tenant_id', 'post_id']);
-    for (const p of tposts) (p as SdkPost).comments = byPost.get(`${p.tenant_id}${p.post_id}`) ?? [];
+// @implements BENCH-1
+async function compositeGraph(db: Db, sql: readonly string[], parents: number): Promise<TenantUser[]> {
+  const users = await db.query(sql[0], [parents]);
+  if (users.length === 0) return [];
+  const posts = await db.query(sql[1], keyParams(users, ['tenant_id', 'user_id'], sql[1]));
+  const byPost = new Map<unknown, Map<unknown, TenantComment[]>>();
+  if (posts.length > 0) {
+    for (const c of await db.query(sql[2], keyParams(posts, ['tenant_id', 'post_id'], sql[2]))) {
+      push(within(byPost, c.tenant_id), c.post_id, new TenantComment(id(c.tenant_id), id(c.comment_id), int(c.post_id), c.body));
+    }
   }
-  const byUser = groupBy(tposts, ['tenant_id', 'user_id']);
-  for (const u of tusers) (u as SdkUser).posts = (byUser.get(`${u.tenant_id}${u.user_id}`) as SdkPost[]) ?? [];
-  return tusers;
+  const byUser = new Map<unknown, Map<unknown, TenantPost[]>>();
+  for (const p of posts) push(within(byUser, p.tenant_id), p.user_id, new TenantPost(id(p.tenant_id), id(p.post_id), int(p.user_id), p.title, byPost.get(p.tenant_id)?.get(p.post_id) ?? []));
+  return users.map((u) => new TenantUser(id(u.tenant_id), id(u.user_id), u.name, byUser.get(u.tenant_id)?.get(u.user_id) ?? []));
 }
 
 /**
@@ -304,6 +345,7 @@ async function compositeGraph(db: Db, sql: readonly string[]): Promise<Row[]> {
  * `UNNEST(?::text[], ?::text[])` form takes column arrays rather than a record array. `updateMany` binds
  * the same payload once per `?` (its SET subquery and its WHERE each read it).
  */
+// @implements BENCH-1
 function batchParams(db: Db, rows: readonly Row[], sql: string, columns: readonly string[]): unknown[] {
   const one =
     db.dialect === 'postgres'
@@ -318,33 +360,6 @@ function batchParams(db: Db, rows: readonly Row[], sql: string, columns: readonl
   return Array.from({ length: Math.max(1, Math.round(arity)) }, () => one).flat();
 }
 
-/** `UserRow` — the row type the native module declares for the user projections. */
-function userRow(r: Row): { id: number; email: unknown; name: unknown } {
-  return { id: Number(r.id), email: r.email, name: r.name };
-}
-
-/** `PostFullRow` — `filterPaginateSort`'s full projection. */
-function postFullRow(r: Row): {
-  id: number;
-  title: unknown;
-  content: unknown;
-  published: number;
-  author_id: number;
-  created_at: unknown;
-} {
-  return {
-    id: Number(r.id),
-    title: r.title,
-    content: r.content,
-    published: Number(r.published),
-    author_id: Number(r.author_id),
-    created_at: r.created_at,
-  };
-}
-
-/** The result of the last materialization, held so the engine cannot elide the assembly work. */
-let sink: unknown;
-
 /**
  * Run ONE op, issuing the statements the GENERATED module issues for this dialect (`setup.ops[op]`,
  * captured at the runtime seam). The baseline hand-writes no SQL: the ratio the report publishes is
@@ -353,9 +368,24 @@ let sink: unknown;
  * What stays hand-written here is what a raw-driver user actually writes: the param binding, the decode,
  * the grouping of children into parents, and the transaction bracket.
  */
-async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void> {
+// @implements BENCH-1
+async function runOp(db: Db, setup: Setup, op: string, input: Record<string, never>): Promise<unknown> {
+  if (!TX_OPS.has(op)) return runStatements(db, setup, op, input);
+  await db.exec('BEGIN');
+  try {
+    const given = await runStatements(db, setup, op, input);
+    await db.exec('COMMIT');
+    return given;
+  } catch (e) {
+    await db.exec('ROLLBACK').catch(() => {}); // the failure is what the call gives
+    throw e;
+  }
+}
+
+/** The op's statements, without the transaction every write runs in. */
+// @implements BENCH-1
+async function runStatements(db: Db, setup: Setup, op: string, input: Record<string, never>): Promise<unknown> {
   const sql = setup.ops[op];
-  const input = resolveInput(setup.inputs, op, it) as Record<string, never>;
   /** This statement's MySQL RETURNING recovery — null wherever the database executes RETURNING itself. */
   const recovery = (i: number): Recovery | null => setup.recover?.[op]?.[i] ?? null;
   /** The columns this batch statement reads, in its own order (PostgreSQL binds one array per column). */
@@ -369,32 +399,23 @@ async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void
     // same row objects the native cell de-boxes into; stopping at the driver's row would compare a decode
     // against no decode.
     case 'findAll':
-      sink = (await db.query(sql[0])).map(userRow);
-      return;
+      return (await db.query(sql[0])).map(userOf);
     case 'filterPaginateSort':
-      sink = (await db.query(sql[0], [input.published])).map(postFullRow);
-      return;
+      return (await db.query(sql[0], [input.published])).map(postOf);
     case 'findFirst':
-      sink = (await db.query(sql[0], [input.name])).map(userRow);
-      return;
+      return (await db.query(sql[0], [input.name])).map(userOf);
     case 'findUnique':
-      sink = (await db.query(sql[0], [input.email])).map(userRow);
-      return;
+      return (await db.query(sql[0], [input.email])).map(userOf);
     case 'nestedFindAll':
-      sink = await attachPosts(db, await db.query(sql[0]), sql[1]);
-      return;
+      return await attachPosts(db, await db.query(sql[0], [input.parents]), sql[1]);
     case 'nestedFindFirst':
-      sink = await attachPosts(db, await db.query(sql[0], [input.name]), sql[1]);
-      return;
+      return await attachPosts(db, await db.query(sql[0], [input.name]), sql[1]);
     case 'nestedFindUnique':
-      sink = await attachPosts(db, await db.query(sql[0], [input.email]), sql[1]);
-      return;
+      return await attachPosts(db, await db.query(sql[0], [input.email]), sql[1]);
     case 'nestedRelations':
-      sink = await attachPostsAndComments(db, await db.query(sql[0]), sql[1], sql[2]);
-      return;
+      return await attachPostsAndComments(db, await db.query(sql[0], [input.parents]), sql[1], sql[2]);
     case 'compositeRelations':
-      sink = await compositeGraph(db, sql);
-      return;
+      return await compositeGraph(db, sql, input.parents);
     case 'create':
       await db.exec(sql[0], [input.email, input.name]);
       return;
@@ -403,8 +424,7 @@ async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void
       return;
     case 'upsert':
       // The generated statement declares ` RETURNING id`, so the baseline reads the id back too.
-      sink = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), false);
-      return;
+      return await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
     case 'createMany':
     case 'upsertMany':
     case 'updateMany':
@@ -412,34 +432,19 @@ async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void
       // generated module uses (json_each / JSON_TABLE / UNNEST), not a multi-row VALUES list.
       await db.exec(sql[0], batchParams(db, input.rows as readonly Row[], sql[0], columns()));
       return;
-    case 'nestedCreate': {
-      await db.exec('BEGIN');
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), true);
-      await db.exec(sql[1], [uid, input.title]);
-      await db.exec('COMMIT');
-      return;
-    }
+    case 'nestedCreate':
     case 'nestedUpsert': {
-      await db.exec('BEGIN');
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), true);
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
       await db.exec(sql[1], [uid, input.title]);
-      await db.exec('COMMIT');
       return;
     }
-    case 'nestedUpdate': {
-      await db.exec('BEGIN');
-      // The generated runner chains the dependent UPDATE off the id the first UPDATE returned; taking the
-      // id from the input instead would skip a statement's worth of work.
-      const uid = await db.writeReturningId(sql[0], [input.name, input.id], recovery(0), true);
-      await db.exec(sql[1], [input.title, uid]);
-      await db.exec('COMMIT');
+    case 'nestedUpdate':
+      await db.exec(sql[0], [input.name, input.id]);
+      await db.exec(sql[1], [input.title, input.id]);
       return;
-    }
     case 'delete': {
-      await db.exec('BEGIN');
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), true);
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
       await db.exec(sql[1], [uid]);
-      await db.exec('COMMIT');
       return;
     }
     default:
@@ -447,7 +452,14 @@ async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void
   }
 }
 
-export async function openSdk(dialect: Dialect): Promise<Cell> {
+/** A timestamp stays the text the database sent, as litedbmodel gives it (OID 1114). */
+// @implements BENCH-1
+const TIMESTAMP_AS_TEXT: CustomTypesConfig = { getTypeParser: ((oid: number, format?: 'text') => (oid === 1114 ? (text: string) => text : pgTypes.getTypeParser(oid, format))) as CustomTypesConfig['getTypeParser'] };
+
+/** `pool`: the pool of `pg` to use in place of its own. `note`: called with each statement SQLite runs. `integers`: see {@link Integer}. */
+// @implements BENCH-1
+export async function openSdk(dialect: Dialect, given: { pool?: PgPool; note?: (sql: unknown) => void; integers?: 'number' } = {}): Promise<Cell> {
+  if (given.integers === 'number') integer = Number;
   const setup = setupFor(dialect);
   let db: Db;
   // ONE connection per dialect, not a pool of four. `exec` sends BEGIN/COMMIT through the pool with no
@@ -462,22 +474,25 @@ export async function openSdk(dialect: Dialect): Promise<Cell> {
   // what the other three SDK cells already do (rust one `postgres::Client`, python one connection, php one
   // PDO). A serial workload occupies one connection either way.
   if (dialect === 'sqlite') {
-    const conn = new Database(':memory:');
+    const conn = new Database(':memory:', given.note === undefined ? {} : { verbose: given.note });
     for (const stmt of setup.schema) conn.exec(stmt);
     db = new SqliteDb(conn);
   } else if (dialect === 'postgres') {
-    const pool = new PgPool({ ...PG_CONFIG, max: 1 });
+    const pool = given.pool ?? new PgPool({ ...PG_CONFIG, max: 1, types: TIMESTAMP_AS_TEXT });
     for (const stmt of setup.schema) await pool.query(stmt);
     db = new PgDb(pool);
   } else {
+    const { driver: _litedbmodel, ...config } = MYSQL_CONFIG;
     const pool = mysql.createPool({
-      ...MYSQL_CONFIG,
+      ...config,
       connectionLimit: 1,
+      dateStrings: true,
       multipleStatements: false,
     });
     for (const stmt of setup.schema) await pool.query(stmt);
     db = new MysqlDb(pool);
   }
+  let last: unknown;
   return {
     dialect,
     sync: false,
@@ -489,10 +504,12 @@ export async function openSdk(dialect: Dialect): Promise<Cell> {
         else await (db as MysqlDb).pool.query(stmt);
       }
     },
-    run: (op, it) => runOp(db, setup, op, it),
+    run: async (op, input) => (last = await runOp(db, setup, op, input as Record<string, never>)),
     close: () => db.close(),
     statements: () => db.count,
     rows: () => db.rows,
+    returned: () => digest(last),
+    written: async () => (await db.query(setup.written)).map((row) => row.line as string),
     resetCounters: () => {
       db.count = 0;
       db.rows = 0;

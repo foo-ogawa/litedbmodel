@@ -1,0 +1,126 @@
+id: NFR-001
+level: L1
+name: Values converted once
+description: Values read from the database are checked and converted once, when placed into the user's class.
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-001-01, description: The values of a read pass one conversion step., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 11:35', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 11:44', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 11:52', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:17', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:43', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:56', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:58', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-23 17:06', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 08:07', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-002
+level: L1
+name: No needless copies
+description: Rows are not copied after reading, and values are not rebuilt in batch writes.
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-002-01, description: The benchmark shows no copy of rows and no rebuild of values., verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-23 10:17', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-27 08:32', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-23 17:07', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-003
+level: L1
+name: Zero-cost abstraction
+description: 'The abstraction provided by contracts exists only at development time, and litedbmodel incurs no unnecessary runtime cost (zero-cost abstraction).'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-003-01, description: 'Layer 1 of the benchmark shows no cost of the abstraction over the hand-written code.', verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-004
+level: L1
+name: Nothing resolved at run time that is known at build time
+description: 'Code generated for litedbmodel does not resolve at run time any information that can be determined at build time.'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-004-01, description: 'The generated code holds no run-time lookup of what the declaration fixes.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-005
+level: L1
+name: No generic values for static types
+description: 'Code generated for litedbmodel does not convert statically typed values into a generic value type.'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-005-01, description: 'Statically typed values stay in their types in the generated code.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-006
+level: L1
+name: No needless allocation, copy or serialization
+description: 'Code generated for litedbmodel performs no unnecessary allocations, copies or serialization.'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-006-01, description: 'Layer 1 shows no allocation, copy or serialization beyond the hand-written code.', verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-007
+level: L1
+name: No code of unused features
+description: 'Code generated for litedbmodel contains no code for features that are not used.'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-007-01, description: 'A generated module contains only the code its declarations use.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-008
+level: L1
+name: Efficiency of hand-written code
+description: 'Code generated for litedbmodel aims for efficiency equivalent to optimal hand-written code performing the same processing.'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-008-01, description: 'The benchmark shows the generated code against the hand-written code in each layer.', verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: NFR-009
+level: L1
+name: No needless intermediate structures
+description: 'No unnecessary intermediate data structures or conversions are introduced.'
+type: non-functional
+priority: must
+acceptanceCriteria:
+- {id: NFR-009-01, description: 'The generated code and the leaves hold no intermediate structure that the result does not need.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 21:15', note: statement of the owner}
+confirmation: confirmed

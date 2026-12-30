@@ -17,16 +17,17 @@
 #[path = "gen/mod.rs"]
 mod gen;
 
+use litedbmodel_runtime::internal::{register_middleware, MiddlewareDescriptor, WireValue};
 use litedbmodel_runtime::{
-    clear_middlewares, for_driver, register_middleware, with_ambient_context,
-    with_ambient_transaction, Driver, ExecutionContext, MiddlewareDescriptor, SeamResult,
-    SqlHookFn, SqliteDriver,
+    clear_middlewares, for_driver, with_ambient_context, with_ambient_transaction, Driver,
+    ExecutionContext, SeamResult, SqlHookFn, SqliteDriver,
 };
 #[cfg(feature = "livedb")]
 use litedbmodel_runtime::{MysqlDriver, PostgresDriver};
-use orm_bench_common::{load_setup as load_setup_at, Setup};
+use orm_bench_common::{digest, load_setup as load_setup_at, rows, written_digest, Rows, Setup};
 #[cfg(feature = "livedb")]
 use orm_bench_common::{mysql_url, postgres_conn};
+use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -45,19 +46,20 @@ use gen::active as bg;
 // per statement — BEGIN would land on a connection that is then returned to the pool still holding an
 // open transaction. Connection ownership belongs to the driver (`MysqlDriver`/`PostgresDriver`
 // `acquire_tx` pin one connection for the whole tx); the bench only observes.
+// @implements BENCH-1
 static STMT_COUNT: AtomicUsize = AtomicUsize::new(0);
+// @implements BENCH-1
 static ROW_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// Run ONE op once, UN-TIMED, with the counting hook registered, and report its `(statements, rows)` —
+/// Run ONE op once, UN-TIMED, with the counting hook registered, and report its `(statements, rows, digest of what it read)` —
 /// the safety assertion's input and the report's per-row denominator, measured in one place. The hook is
 /// unregistered on the way out, so the published latencies never pay to observe it. The caller seeds
 /// first; the seed runs on the driver directly (off-seam) and is never counted.
-fn probe(d: &dyn Driver, setup: &Setup, op: &str) -> (usize, usize) {
+// @implements BENCH-1
+fn probe(d: &dyn Driver, setup: &Setup, op: &str) -> (usize, usize, String) {
     clear_middlewares();
     register_middleware(MiddlewareDescriptor::sql_only(Box::new(SqlHookFn(
-        |sql: &str,
-         params: &[behavior_contracts::Value],
-         next: &litedbmodel_runtime::middleware::SqlNext| {
+        |sql: &str, params: &[litedbmodel_runtime::Value], next: &litedbmodel_runtime::SqlNext| {
             STMT_COUNT.fetch_add(1, Ordering::Relaxed);
             let out = next(sql, params)?;
             if let SeamResult::Rows(rows) = &out {
@@ -69,21 +71,47 @@ fn probe(d: &dyn Driver, setup: &Setup, op: &str) -> (usize, usize) {
     STMT_COUNT.store(0, Ordering::SeqCst);
     ROW_COUNT.store(0, Ordering::SeqCst);
     let ctx = for_driver(d);
-    with_ambient_context(&ctx, || run_op(&ctx, setup, op, 0));
+    let mut result = String::new();
+    with_ambient_context(&ctx, || {
+        run_op(&ctx, op, input_of(setup, op, 0), &mut |rows| {
+            result = digest(rows, levels(op))
+        })
+    });
     let tally = (
         STMT_COUNT.load(Ordering::SeqCst),
         ROW_COUNT.load(Ordering::SeqCst),
+        result,
     );
     clear_middlewares();
+    if TX_OPS.contains(&op) {
+        let lines = d
+            .prepare(&setup.written)
+            .all(&[])
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        let line = |row| match row {
+            WireValue::Row(row) => match row.entries.into_iter().next() {
+                Some((_, WireValue::Str(line))) => line.to_string(),
+                _ => panic!("not a line"),
+            },
+            _ => panic!("not a row"),
+        };
+        return (
+            tally.0,
+            tally.1,
+            written_digest(lines.into_iter().map(line).collect()),
+        );
+    }
     tally
 }
 
 // The seed SSoT loader + connection targets are SHARED with the SDK cell (rust/orm_bench_common) —
 // both used to carry a verbatim copy.
+// @implements BENCH-1
 fn load_setup(dialect: &str) -> Setup {
     load_setup_at(dialect, env!("CARGO_MANIFEST_DIR"))
 }
 
+// @implements BENCH-1
 fn open_driver(dialect: &str, setup: &Setup) -> Box<dyn Driver> {
     match dialect {
         "sqlite" => {}
@@ -100,6 +128,7 @@ fn open_driver(dialect: &str, setup: &Setup) -> Box<dyn Driver> {
 }
 
 /// Apply this dialect's schema to a freshly connected live driver and hand it back boxed.
+// @implements BENCH-1
 #[cfg(feature = "livedb")]
 fn open_live<D: Driver + 'static>(d: D, setup: &Setup) -> Box<dyn Driver> {
     for s in &setup.schema {
@@ -114,6 +143,7 @@ fn open_live<D: Driver + 'static>(d: D, setup: &Setup) -> Box<dyn Driver> {
 // Re-run before each op so reads see a stable seed and writes start clean. Real nested data (users →
 // posts → comments; tenant users → tenant posts) so the N+1 proof is meaningful (2/3 queries returning
 // real children, not 1+N). Runs on the driver directly (not through the leaves) — no ambient needed.
+// @implements BENCH-1
 fn seed(d: &dyn Driver, setup: &Setup) {
     for s in setup.delete.iter().chain(setup.insert.iter()) {
         d.prepare(s)
@@ -123,12 +153,59 @@ fn seed(d: &dyn Driver, setup: &Setup) {
 }
 
 // ── the covered ops. Each runs ONE logical op for iteration `it` (mutating ops vary their UNIQUE
-//    column). Reads/single-writes/batches resolve the AMBIENT context (bracketed by the caller). The
-//    RETURNING-chained TRANSACTIONS run through the runtime `with_ambient_transaction(ctx, …)` scope
+//    column). Reads resolve the AMBIENT context (bracketed by the caller). The WRITES run through the runtime `with_ambient_transaction(ctx, …)` scope
 //    (begin_tx → runner → COMMIT on Ok / ROLLBACK on Err) — the consumer's tx-boundary responsibility;
 //    the generated runner emits NO BEGIN/COMMIT, so `ctx` is threaded here to open/close the tx. ──
-fn run_op(ctx: &ExecutionContext, setup: &Setup, op: &str, it: u64) {
-    let inp = setup.op_input(op, it);
+// @implements BENCH-1
+fn run_op(ctx: &ExecutionContext, op: &str, input: Input, keep: &mut dyn FnMut(&dyn Rows)) {
+    if TX_OPS.contains(&op) {
+        with_ambient_transaction(ctx, || {
+            call_op(op, input, keep);
+            Ok(())
+        })
+        .unwrap();
+    } else {
+        call_op(op, input, keep);
+    }
+}
+
+rows!(bg::User: id, email, name; row => row.posts().unwrap());
+rows!(bg::Post: id, title, content, published, author_id, created_at; row => row.comments().unwrap());
+rows!(bg::Comment: id, post_id, body);
+rows!(bg::TenantComment: tenant_id, comment_id, post_id, body);
+rows!(bg::TenantPost: tenant_id, post_id, user_id, title; row => row.comments().unwrap());
+rows!(bg::TenantUser: tenant_id, user_id, name; row => row.posts().unwrap());
+
+/// How many relations, one in another, an op reads.
+// @implements BENCH-1
+fn levels(op: &str) -> usize {
+    match op {
+        "nestedFindAll" | "nestedFindFirst" | "nestedFindUnique" => 1,
+        "nestedRelations" | "compositeRelations" => 2,
+        _ => 0,
+    }
+}
+
+/// The writes: each runs in a transaction, BEGIN + body + COMMIT.
+// @implements BENCH-1
+const TX_OPS: &[&str] = &[
+    "create",
+    "update",
+    "upsert",
+    "createMany",
+    "upsertMany",
+    "updateMany",
+    "nestedCreate",
+    "nestedUpsert",
+    "nestedUpdate",
+    "delete",
+];
+
+// @implements BENCH-1
+/// `keep` is handed what a read returned. The relations of every row are read, as the application that asked for them does.
+// @implements BENCH-1
+fn call_op(op: &str, input: Input, keep: &mut dyn FnMut(&dyn Rows)) {
+    let inp = &input.values;
     let text = |k: &str| {
         inp[k]
             .as_str()
@@ -142,32 +219,52 @@ fn run_op(ctx: &ExecutionContext, setup: &Setup, op: &str, it: u64) {
     };
     match op {
         "findAll" => {
-            bg::findAll().unwrap();
+            keep(&bg::findAll().unwrap());
         }
         "filterPaginateSort" => {
             // `published` is INTEGER (native port `int`); the generated parameter is `i64`.
-            bg::filterPaginateSort(int("published")).unwrap();
+            keep(&bg::filterPaginateSort(int("published")).unwrap());
         }
         "findFirst" => {
-            bg::findFirst(text("name")).unwrap();
+            keep(&bg::findFirst(text("name")).unwrap());
         }
         "findUnique" => {
-            bg::findUnique(text("email")).unwrap();
+            keep(&bg::findUnique(text("email")).unwrap());
         }
         "nestedFindAll" => {
-            bg::nestedFindAll().unwrap();
+            let users = bg::nestedFindAll(int("parents")).unwrap();
+            for user in &users {
+                black_box(user.posts().unwrap());
+            }
+            keep(&users);
         }
         "nestedFindFirst" => {
-            bg::nestedFindFirst(text("name")).unwrap();
+            let user = bg::nestedFindFirst(text("name")).unwrap();
+            if let Some(user) = &user {
+                black_box(user.posts().unwrap());
+            }
+            keep(&user);
         }
         "nestedFindUnique" => {
-            bg::nestedFindUnique(text("email")).unwrap();
+            let user = bg::nestedFindUnique(text("email")).unwrap();
+            if let Some(user) = &user {
+                black_box(user.posts().unwrap());
+            }
+            keep(&user);
         }
         "nestedRelations" => {
-            bg::nestedRelations().unwrap();
+            let users = bg::nestedRelations(int("parents")).unwrap();
+            for post in users.iter().flat_map(|user| user.posts().unwrap()) {
+                black_box(post.comments().unwrap());
+            }
+            keep(&users);
         }
         "compositeRelations" => {
-            bg::compositeRelations().unwrap();
+            let users = bg::compositeRelations(int("parents")).unwrap();
+            for post in users.iter().flat_map(|user| user.posts().unwrap()) {
+                black_box(post.comments().unwrap());
+            }
+            keep(&users);
         }
         "create" => {
             bg::create(text("email"), text("name")).unwrap();
@@ -180,53 +277,68 @@ fn run_op(ctx: &ExecutionContext, setup: &Setup, op: &str, it: u64) {
         }
         "createMany" => {
             // 10 fresh rows — email is UNIQUE NOT NULL, so vary per iteration to stay insertable.
-            bg::createMany(new_users(&inp)).unwrap();
+            bg::createMany(input.users).unwrap();
         }
         "upsertMany" => {
             // 10 rows keyed on email (ON CONFLICT DO UPDATE) — idempotent across iterations.
-            bg::upsertMany(new_users(&inp)).unwrap();
+            bg::upsertMany(input.users).unwrap();
         }
         "updateMany" => {
             // 10 rows keyed on id (1..=10) — updates the seeded users, no-op for absent ids.
-            bg::updateMany(user_patches(&inp)).unwrap();
+            bg::updateMany(input.names).unwrap();
         }
-        // ── RETURNING-chained transactions (#142): each runs THROUGH the runtime tx scope. The runner
-        //    executes its 2 body statements via `execute_sql`; `with_ambient_transaction` brackets them
-        //    with BEGIN…COMMIT (ROLLBACK on any Err) — the atomicity guarantee. Measurement only here. ──
         "nestedCreate" => {
             // Fresh user per iteration (email is UNIQUE), then INSERT its post — INSERT user RETURNING id
             // → INSERT post (author_id = that id).
-            with_ambient_transaction(ctx, || {
-                bg::nestedCreate(text("email"), text("name"), text("title"))
-            })
-            .unwrap();
+            bg::nestedCreate(text("email"), text("name"), text("title")).unwrap();
         }
         "nestedUpsert" => {
             // Existing email (ON CONFLICT DO UPDATE) → INSERT post keyed on the upserted user's id.
-            with_ambient_transaction(ctx, || {
-                bg::nestedUpsert(text("email"), text("name"), text("title"))
-            })
-            .unwrap();
+            bg::nestedUpsert(text("email"), text("name"), text("title")).unwrap();
         }
         "nestedUpdate" => {
             // UPDATE seeded user 1 RETURNING id → UPDATE that user's posts (author_id = 1 exists in seed).
-            with_ambient_transaction(ctx, || {
-                bg::nestedUpdate(int("id"), text("name"), text("title"))
-            })
-            .unwrap();
+            bg::nestedUpdate(int("id"), text("name"), text("title")).unwrap();
         }
         "delete" => {
             // Create-then-delete: INSERT a fresh user RETURNING id → DELETE the exact created row
             // (its RETURNING id + inserted email). Fresh email per iteration (UNIQUE).
-            with_ambient_transaction(ctx, || bg::delete(text("email"), text("name"))).unwrap();
+            bg::delete(text("email"), text("name")).unwrap();
         }
         other => panic!("unknown op '{other}'"),
     }
 }
 
-/// `new_users` / `user_patches` map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the
+/// What an op is called with, made before the clock starts: an application has it.
+// @implements BENCH-1
+struct Input {
+    values: serde_json::Value,
+    users: Vec<bg::NewUser>,
+    names: Vec<bg::UserName>,
+}
+
+// @implements BENCH-1
+fn input_of(setup: &Setup, op: &str, it: u64) -> Input {
+    let values = setup.op_input(op, it);
+    let users = match op {
+        "createMany" | "upsertMany" => new_users(&values),
+        _ => Vec::new(),
+    };
+    let names = match op {
+        "updateMany" => user_names(&values),
+        _ => Vec::new(),
+    };
+    Input {
+        values,
+        users,
+        names,
+    }
+}
+
+/// `new_users` / `user_names` map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the
 /// axis SSoT) onto the record types the generated signatures take — the only thing this harness
 /// contributes. bc boxes them to the json_each/JSON_TABLE/UNNEST batch param at the leaf boundary.
+// @implements BENCH-1
 fn new_users(inp: &serde_json::Value) -> Vec<bg::NewUser> {
     records(inp)
         .iter()
@@ -237,21 +349,24 @@ fn new_users(inp: &serde_json::Value) -> Vec<bg::NewUser> {
         .collect()
 }
 
-fn user_patches(inp: &serde_json::Value) -> Vec<bg::UserPatch> {
+// @implements BENCH-1
+fn user_names(inp: &serde_json::Value) -> Vec<bg::UserName> {
     records(inp)
         .iter()
-        .map(|r| bg::UserPatch {
+        .map(|r| bg::UserName {
             id: r["id"].as_i64().expect("record.id"),
             name: r["name"].as_str().expect("record.name").to_string(),
         })
         .collect()
 }
 
+// @implements BENCH-1
 fn records(inp: &serde_json::Value) -> &Vec<serde_json::Value> {
     inp["rows"].as_array().expect("`rows` is a record array")
 }
 
 // The covered ops exposed on the combined struct-native path (bg::COMPONENT_NAMES_NATIVE_RAW).
+// @implements BENCH-1
 const OPS: &[&str] = &[
     "findAll",
     "filterPaginateSort",
@@ -274,6 +389,7 @@ const OPS: &[&str] = &[
     "delete",
 ];
 
+// @implements BENCH-1
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("safety") {
@@ -326,19 +442,19 @@ fn main() {
         // driver installed (the covered runner resolves it inside `execute_sql`).
         seed(d, &setup);
         // One UN-TIMED probe measures the rows this op moves — the report's per-row denominator (#170).
-        let (_stmts, rows) = probe(d, &setup, op);
+        let (_, rows, _) = probe(d, &setup, op);
         let ctx = for_driver(d);
         with_ambient_context(&ctx, || {
             for it in 0..warmup {
-                run_op(&ctx, &setup, op, it + 1);
+                run_op(&ctx, op, input_of(&setup, op, it + 1), &mut |_| {});
             }
             for it in 0..reps {
                 // Unique iteration id: the probe took 0, so warmup/timed start at 1.
-                let g = it + warmup + 1;
+                let input = input_of(&setup, op, it + warmup + 1);
                 let t = Instant::now();
-                run_op(&ctx, &setup, op, g);
-                let us = t.elapsed().as_micros();
-                println!("native,{dialect},{op},{it},{us},{rows}");
+                run_op(&ctx, op, input, &mut |_| {});
+                let us = t.elapsed().as_nanos() as f64 / 1e3;
+                println!("native,{dialect},{op},{it},{us:.3},{rows}");
             }
         });
     }
@@ -348,23 +464,27 @@ fn main() {
 // Both come from the ONE `probe` pass over the runtime SQL seam (which sees the tx-control BEGIN/COMMIT
 // too). Covering all 19 ops — not just the guarded ones — is what lets this cell's row yield be compared
 // against every other language's, the fairness check #170 had no surface for.
+// @implements BENCH-1
 fn run_safety() {
     let dialect = gen::TARGET;
     let setup = load_setup(dialect);
     let driver = open_driver(dialect, &setup);
     let d: &dyn Driver = driver.as_ref();
     // The guarded expectations: a relation op is 1 parent + 1 batched child PER LEVEL (N+1-free,
-    // independent of the row count); a batch write is ONE statement for N records (the whole record set
-    // rides as one param); a RETURNING-chained tx is BEGIN + 2 body + COMMIT = 4.
+    // independent of the row count); a write is BEGIN + its ONE statement (for N records too: the whole
+    // record set rides as one param) + COMMIT = 3; a RETURNING-chained one is BEGIN + 2 body + COMMIT = 4.
     let expected: &[(&str, usize)] = &[
         ("nestedFindAll", 2),
         ("nestedFindFirst", 2),
         ("nestedFindUnique", 2),
         ("nestedRelations", 3),
         ("compositeRelations", 3),
-        ("createMany", 1),
-        ("upsertMany", 1),
-        ("updateMany", 1),
+        ("create", 3),
+        ("update", 3),
+        ("upsert", 3),
+        ("createMany", 3),
+        ("upsertMany", 3),
+        ("updateMany", 3),
         ("nestedCreate", 4),
         ("nestedUpsert", 4),
         ("nestedUpdate", 4),
@@ -373,7 +493,14 @@ fn run_safety() {
     println!("op                    statements  rows");
     for op in OPS {
         seed(d, &setup); // clean fixture per op; off-seam, never counted
-        let (stmts, rows) = probe(d, &setup, op);
+        let (stmts, rows, mut result) = probe(d, &setup, op);
+        for it in setup.compared(op) {
+            with_ambient_context(&for_driver(d), || {
+                run_op(&for_driver(d), op, input_of(&setup, op, it), &mut |rows| {
+                    result += &format!("/{}", digest(rows, levels(op)))
+                })
+            });
+        }
         let want = expected
             .iter()
             .find(|(name, _)| name == op)
@@ -387,7 +514,7 @@ fn run_safety() {
         };
         // The ONE format every cell prints, so `run-cells.sh` can hold the ten cells to the same
         // statements and rows per op instead of ten human tables being eyeballed.
-        println!("proof,native,{dialect},{op},{stmts},{rows}");
+        println!("proof,native,{dialect},{op},{stmts},{rows},{result}");
         println!("{op:<20}  {stmts:<10}  {rows:<6} {mark}");
     }
 }

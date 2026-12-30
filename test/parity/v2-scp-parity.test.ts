@@ -2,16 +2,16 @@
  * #65 — v2 SCP ↔ v1 golden SQL parity (the deliverable that makes "litedbmodel vs
  * other ORMs" honest).
  *
- * For every op in the ORM-comparison bench (benchmark/benchmark.ts → testCategories,
+ * For every op in the ORM-comparison bench (the 19 of benchmark/crosslang/contract.ts,
  * captured in `benchmark/parity/v1-sql.golden.json` by #64), this asserts that the
  * litedbmodel **v2 SCP** makeSQL compile path emits the ordered `{ sql, params }`
  * statement set that satisfies the owner's DIALECT-SPECIFIC parity rule (issue #65
  * comment, 2026-07-16):
  *
- *   - postgres  → BYTE-IDENTICAL to the v1 golden (`= ANY(?::int[])`, `UNNEST(…)`,
+ *   - postgres  → BYTE-IDENTICAL to the v1 golden (`= ANY(?::bigint[])`, `UNNEST(…)`,
  *                 `JOIN unnest(…)`, `ON CONFLICT`, etc). The golden captures the portable
  *                 `?` form ABOVE the driver; the pg driver rewrites `?`→`$N` internally
- *                 (documented in benchmark/parity/README.md). We reconcile that ONE
+ *                 We reconcile that ONE
  *                 mechanical driver detail EXPLICITLY by applying `renderPlaceholders(…,
  *                 'postgres')` to BOTH sides, then assert byte-equality. Nothing else is
  *                 normalized.
@@ -24,10 +24,10 @@
  *                 which v1 and v2 emit identically) we DO byte-match the golden.
  *
  * The op→SCP mapping drives the SAME public makeSQL compile functions the language
- * runtimes replay (compileSelect / compileInsert(Many) / compileUpdateSingle /
- * compileUpdateMany / compileDelete / compileSingleKeyUnlimited /
- * compileCompositeKeyUnlimited) — the declare-via-BC / static-columns compile surface,
- * NOT a hand-built IR. All 19 ops are expressible; none is stubbed or skipped.
+ * runtimes replay (compileSelect / compileInsert(Many) / compileUpdateMany / compileSingleKeyUnlimited /
+ * compileCompositeKeyStaticUnlimited) — the declare-via-BC / static-columns compile surface,
+ * NOT a hand-built IR. Every one of the 19 ops is expressed here, or is compared by `v1-sql-golden.test.ts` with the
+ * statements `DBModel` sends (a single UPDATE or DELETE has no compile of its own).
  *
  * This test FAILS on golden drift (a changed golden statement) AND on op coverage loss
  * (an op that no longer compiles / a missing statement).
@@ -45,15 +45,13 @@ import {
   compileInsert,
   compileInsertMany,
   compileUpdateMany,
-  compileUpdateSingle,
-  compileDelete,
   compileSingleKeyUnlimited,
-  compileCompositeKeyUnlimited,
+  compileCompositeKeyStaticUnlimited,
   type Dialect,
   type MakeSQL,
 } from '../../src/scp/makesql';
-import { dbCast } from '../../src/DBValues';
-import { stripMysqlPkHint } from '../../src/scp/makesql/mysql-returning';
+import { laidOut, LIST_MARK, LIST_START } from '../../src/scp/makesql/value-lists';
+import { dbCast, dbCastIn } from '../../src/DBValues';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,12 +91,13 @@ function goldenStmts(op: string, dialect: Dialect): Rendered[] {
   if (!cell || 'error' in cell) {
     throw new Error(`golden missing/errored for op="${op}" dialect="${dialect}": ${cell && 'error' in cell ? cell.error : 'absent'}`);
   }
-  return cell.statements.map((s) => ({ sql: renderPlaceholders(s.sql, dialect), params: s.params }));
+  // The transaction around them is the connection's.
+  return cell.statements.filter((s) => s.sql !== 'BEGIN' && s.sql !== 'COMMIT').map((s) => ({ sql: renderPlaceholders(s.sql, dialect), params: s.params }));
 }
 
 /** The plain integer id list a bundling relation carries in the golden (its JSON-param values). */
 function relIdsFromGolden(op: string, stmtIdx: number): number[] {
-  // PG golden bundles the ids as ONE array param on `= ANY(?::int[])` / the first unnest col.
+  // PG golden bundles the ids as ONE array param on `= ANY(?::bigint[])` / the first unnest col.
   const pg = golden.ops[op].postgres as { statements: GoldenStmt[] };
   const p0 = pg.statements[stmtIdx].params[0];
   return p0 as number[];
@@ -112,11 +111,14 @@ function relIdsFromGolden(op: string, stmtIdx: number): number[] {
 
 type OpBuilder = (dialect: Dialect) => Rendered[];
 
+/** The integer columns, as `@column.bigint()` declares them. */
+const sqlCastMap = new Map(['id', 'author_id', 'post_id', 'tenant_id', 'user_id'].map((c) => [c, 'bigint']));
+
 const opBuilders: Record<string, OpBuilder> = {
   // 1. Find all (limit 100): SELECT * FROM benchmark_users LIMIT 100
   'Find all (limit 100)': (d) => [render(compileSelect({ dialect: d, tableName: 'benchmark_users', select: '*', limit: 100 }), d)],
 
-  // 2. Filter, paginate & sort: WHERE published = ? [::boolean on pg] ORDER BY created_at DESC LIMIT 20 OFFSET 10
+  // 2. Filter, paginate & sort: WHERE published = ? [::boolean on pg] ORDER BY created_at DESC LIMIT 20 OFFSET ?
   // The `published` column is declared `@column.boolean()` → sqlCast 'boolean'
   // (decorators.ts `Boolean` → `sqlCast: 'boolean'`), so the value is a BOUND param with a
   // `::boolean` pg cast — NOT the `= TRUE` boolean-literal path. The v2 SCP threads the same
@@ -132,7 +134,7 @@ const opBuilders: Record<string, OpBuilder> = {
         conditions: { published: dbCast(true, 'boolean') },
         order: 'created_at DESC',
         limit: 20,
-        offset: 10,
+        offset: { bind: 10 },
       }),
       d
     ),
@@ -146,6 +148,7 @@ const opBuilders: Record<string, OpBuilder> = {
         dialect: d,
         tableName: 'benchmark_posts',
         select: '*',
+        sqlCastMap,
         targetKey: 'author_id',
         values: relIdsFromGolden('Nested find all (include posts)', 1),
       }),
@@ -172,6 +175,7 @@ const opBuilders: Record<string, OpBuilder> = {
         dialect: d,
         tableName: 'benchmark_posts',
         select: '*',
+        sqlCastMap,
         targetKey: 'author_id',
         values: relIdsFromGolden('Nested find first (include posts)', 1),
       }),
@@ -198,6 +202,7 @@ const opBuilders: Record<string, OpBuilder> = {
         dialect: d,
         tableName: 'benchmark_posts',
         select: '*',
+        sqlCastMap,
         targetKey: 'author_id',
         values: relIdsFromGolden('Nested find unique (include posts)', 1),
       }),
@@ -233,44 +238,10 @@ const opBuilders: Record<string, OpBuilder> = {
     render(
       compileInsert(d, {
         tableName: 'benchmark_posts',
+        sqlCastMap,
         columns: ['author_id', 'content', 'title'],
         records: [{ author_id: 502, content: 'Content', title: 'Nested Post' }],
         rawRecords: [{ author_id: 502, content: 'Content', title: 'Nested Post' }],
-      }),
-      d
-    ),
-  ],
-
-  // 10. Update: UPDATE benchmark_users SET name = ? WHERE id = ?
-  Update: (d) => [
-    render(
-      compileUpdateSingle({
-        dialect: d,
-        tableName: 'benchmark_users',
-        serializedValues: { name: 'Updated User' },
-        conditions: { id: 100 },
-      }),
-      d
-    ),
-  ],
-
-  // 11. Nested update (update user + post): UPDATE user, then UPDATE posts by author_id.
-  'Nested update (update user + post)': (d) => [
-    render(
-      compileUpdateSingle({
-        dialect: d,
-        tableName: 'benchmark_users',
-        serializedValues: { name: 'Nested Updated' },
-        conditions: { id: 100 },
-      }),
-      d
-    ),
-    render(
-      compileUpdateSingle({
-        dialect: d,
-        tableName: 'benchmark_posts',
-        serializedValues: { title: 'Updated Post' },
-        conditions: { author_id: 100 },
       }),
       d
     ),
@@ -309,27 +280,13 @@ const opBuilders: Record<string, OpBuilder> = {
     render(
       compileInsert(d, {
         tableName: 'benchmark_posts',
+        sqlCastMap,
         columns: ['author_id', 'title'],
         records: [{ author_id: 504, title: 'Upsert Post' }],
         rawRecords: [{ author_id: 504, title: 'Upsert Post' }],
       }),
       d
     ),
-  ],
-
-  // 14. Delete: INSERT user RETURNING id, then DELETE FROM benchmark_users WHERE id = ?
-  Delete: (d) => [
-    render(
-      compileInsert(d, {
-        tableName: 'benchmark_users',
-        columns: ['email', 'name'],
-        records: [{ email: 'del10002@example.com', name: 'Delete User' }],
-        rawRecords: [{ email: 'del10002@example.com', name: 'Delete User' }],
-        returning: 'id',
-      }),
-      d
-    ),
-    render(compileDelete({ dialect: d, tableName: 'benchmark_users', conditions: { id: 505 } }), d),
   ],
 
   // 15. Create Many (10): PG UNNEST batch / MySQL+SQLite ONE JSON-array param.
@@ -366,6 +323,7 @@ const opBuilders: Record<string, OpBuilder> = {
       render(
         compileUpdateMany(d, {
           tableName: 'benchmark_users',
+          sqlCastMap,
           keyColumns: ['id'],
           updateColumns: ['name'],
           records,
@@ -384,6 +342,7 @@ const opBuilders: Record<string, OpBuilder> = {
         dialect: d,
         tableName: 'benchmark_posts',
         select: '*',
+        sqlCastMap,
         targetKey: 'author_id',
         values: relIdsFromGolden('Nested relations (100->1000->10000)', 1),
       }),
@@ -394,6 +353,7 @@ const opBuilders: Record<string, OpBuilder> = {
         dialect: d,
         tableName: 'benchmark_comments',
         select: '*',
+        sqlCastMap,
         targetKey: 'post_id',
         values: relIdsFromGolden('Nested relations (100->1000->10000)', 2),
       }),
@@ -404,40 +364,26 @@ const opBuilders: Record<string, OpBuilder> = {
   // 19. Nested relations (composite key, 5 tenants): tenant_users SELECT (IN tenants) +
   //     composite (tenant_id,user_id) posts relation + composite (tenant_id,post_id) comments relation.
   'Nested relations (composite key, 5 tenants)': (d) => {
+    // The key tuples are a list for each column, ONE param on SQLite, bound at the call.
+    const byTuples = (tableName: string, targetKeys: string[], tuples: number[][]): Rendered => ({
+      sql: render(compileCompositeKeyStaticUnlimited({ dialect: d, tableName, select: '*', targetKeys, keyTypes: ['BIGINT', 'BIGINT'] }), d).sql,
+      params: d === 'sqlite' ? [JSON.stringify(tuples)] : targetKeys.map((_, i) => tuples.map((tuple) => tuple[i])),
+    });
     // The composite-tuple lists are read from the golden pg first array param per stmt.
-    const postTuples = compositeTuplesFromGolden('Nested relations (composite key, 5 tenants)', 1);
-    const commentTuples = compositeTuplesFromGolden('Nested relations (composite key, 5 tenants)', 2);
+    const [postTuples, commentTuples] = [1, 2].map((stmt) => compositeTuplesFromGolden('Nested relations (composite key, 5 tenants)', stmt));
     return [
       render(
         compileSelect({
           dialect: d,
           tableName: 'benchmark_tenant_users',
           select: '*',
-          conditions: { tenant_id: [1, 2, 3, 4, 5] },
+          conditions: { tenant_id: dbCastIn([1, 2, 3, 4, 5], 'bigint') },
           limit: 100,
         }),
         d
       ),
-      render(
-        compileCompositeKeyUnlimited({
-          dialect: d,
-          tableName: 'benchmark_tenant_posts',
-          select: '*',
-          targetKeys: ['tenant_id', 'user_id'],
-          tuples: postTuples,
-        }),
-        d
-      ),
-      render(
-        compileCompositeKeyUnlimited({
-          dialect: d,
-          tableName: 'benchmark_tenant_comments',
-          select: '*',
-          targetKeys: ['tenant_id', 'post_id'],
-          tuples: commentTuples,
-        }),
-        d
-      ),
+      byTuples('benchmark_tenant_posts', ['tenant_id', 'user_id'], postTuples),
+      byTuples('benchmark_tenant_comments', ['tenant_id', 'post_id'], commentTuples),
     ];
   },
 };
@@ -451,7 +397,9 @@ function compositeTuplesFromGolden(op: string, stmtIdx: number): number[][] {
   return col0.map((v, i) => [v, col1[i]]);
 }
 
-const ALL_OPS = Object.keys(golden.ops);
+/** The ops of a single UPDATE or DELETE: `v1-sql-golden.test.ts` compares the statements of `DBModel` with the golden. */
+const BY_DBMODEL = ['Update', 'Nested update (update user + post)', 'Delete'];
+const ALL_OPS = Object.keys(golden.ops).filter((op) => !BY_DBMODEL.includes(op));
 
 // A v2 MySQL/SQLite statement is in the "bundled JSON" form (the owner-authoritative
 // deviation) iff it carries the server-side JSON-expansion marker. Detected structurally
@@ -464,10 +412,12 @@ function placeholderCount(sql: string): number {
   return (sql.match(/\?/g) ?? []).length;
 }
 
-describe('#65 v2 SCP ↔ v1 golden parity — all 19 ORM-bench ops × 3 dialects', () => {
+// @verifies GEN-2, SQL-2
+describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', () => {
   it('golden has exactly the 19 bench ops (coverage guard — no op silently dropped)', () => {
-    expect(ALL_OPS.length).toBe(19);
-    // Every golden op MUST have a v2 SCP builder (no subset / skip).
+    expect(Object.keys(golden.ops)).toEqual(expect.arrayContaining(BY_DBMODEL));
+    expect(Object.keys(golden.ops).length).toBe(19);
+    // Every other golden op MUST have a v2 SCP builder (no subset / skip).
     for (const op of ALL_OPS) {
       expect(opBuilders[op], `v2 SCP builder missing for op "${op}"`).toBeTypeOf('function');
     }
@@ -515,7 +465,7 @@ describe('#65 v2 SCP ↔ v1 golden parity — all 19 ORM-bench ops × 3 dialects
     describe(`[${dialect}] v2 SCP SQL — non-bundling byte-matches golden; bundling ops = v2 JSON-array (authoritative)`, () => {
       for (const op of ALL_OPS) {
         it(op, () => {
-          const got = opBuilders[op](dialect);
+          const got = opBuilders[op](dialect).map(({ sql, params }) => (sql.includes(LIST_START) ? laidOut(LIST_MARK + sql, params) : { sql, params }));
           const want = goldenStmts(op, dialect);
           expect(got.length, `stmt count for "${op}"`).toBe(want.length);
           for (let i = 0; i < got.length; i++) {
@@ -547,11 +497,10 @@ describe('#65 v2 SCP ↔ v1 golden parity — all 19 ORM-bench ops × 3 dialects
               }
             } else {
               // Non-bundling statement (plain SELECT / single write / composite tuple-IN, which
-              // v1 and v2 emit identically): byte-match the golden. The golden is what reaches the
-              // driver, so a MySQL write…RETURNING carries the strip-before-execute PK hint the driver's
-              // RETURNING emulation reads (`mysqlPkHint`, added beside the builder by the write path);
-              // the builder's SQL is the statement without it.
-              expect(got[i].sql, `${op} stmt#${i} sql`).toBe(stripMysqlPkHint(want[i].sql));
+              // v1 and v2 emit identically): byte-match the golden.
+              // MySQL reads the tuples of composite keys out of a JSON array of the same parameters.
+              const sql = got[i].sql.replace(/IN \(SELECT .* FROM JSON_TABLE\(JSON_ARRAY\((.*)\), '\$\[\*\]' .*\) _lm_keys\)/, (_, rows: string) => `IN (${rows.replaceAll('JSON_ARRAY(', '(')})`);
+              expect(sql, `${op} stmt#${i} sql`).toBe(want[i].sql);
               expect(got[i].params, `${op} stmt#${i} params`).toEqual(want[i].params);
             }
           }

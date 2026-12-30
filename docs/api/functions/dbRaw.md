@@ -6,7 +6,7 @@
 function dbRaw(sql: string): DBRawValue;
 ```
 
-Defined in: [DBValues.ts:581](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L581)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create a raw SQL expression
 
@@ -18,5 +18,9 @@ Create a raw SQL expression
 
 ## Returns
 
-`DBRawValue`
+[`DBRawValue`](../classes/DBRawValue.md)
 
+
+<!--@embedoc:api_examples name="dbRaw"-->
+<!-- no example -->
+<!--@embedoc:end-->

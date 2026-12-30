@@ -1,27 +1,12 @@
 /**
- * litedbmodel v2 SCP — the `makeSQL` HANDLER + dialect placeholder render.
- *
- * The handler is the ONE consumer implementation point behind the `makeSQL` catalog
- * leaf (spec §11 item 4): it receives the evaluated `{ sql, params, skip }` port
- * bundle from bc's `runBehavior`, assembles it (drop-on-skip, splice nested makeSQL),
- * renders the dialect placeholder form, binds params, and executes the SQL. Side
- * effects / driver / connection live entirely here (C4 — the IR carries no
- * implementation).
- *
- * bc supplies composition / value-eval / envelope / plan; litedbmodel supplies only
- * this handler + the compile that emits the SQL text.
+ * litedbmodel v2 SCP — the dialect placeholder render.
  */
 
-import type { Handler, HandlerCtx, Value } from 'behavior-contracts/runtime';
 import { toDollarPlaceholders } from '../dialect';
-import { assembleMakeSQL, type MakeSQL, type AssembledSql } from './makesql';
-
-/** A driver seam: run an already-rendered `{ sql, params }` and return result rows. */
-export type SqlExecutor = (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]>;
-/** Synchronous driver seam (e.g. better-sqlite3) for the sync `runBehavior` path. */
-export type SqlExecutorSync = (sql: string, params: unknown[]) => Record<string, unknown>[];
+import { textMemo } from './text-memo';
 
 /** The dialect placeholder form: PostgreSQL uses `$N`, MySQL/SQLite keep `?`. */
+// @implements CONF-1
 export type Dialect = 'postgres' | 'mysql' | 'sqlite';
 
 /**
@@ -32,62 +17,14 @@ export type Dialect = 'postgres' | 'mysql' | 'sqlite';
  *   (`src/drivers/postgres.ts`) renders with it too.
  * - MySQL / SQLite: `?` unchanged.
  *
- * There is NO array placeholder-count-expansion for ANY dialect (epic #43/#45): every
- * array/batch surface now binds the whole array/rows as ONE param against STATIC SQL
- * text — PG via `= ANY(?::t[])` / `UNNEST`, MySQL/SQLite via a single JSON param expanded
- * server-side (`MEMBER OF` / `JSON_TABLE` / `json_each`; see `json-array.ts`/`json-batch.ts`).
- * So `renderPlaceholders` is a pure `?`→`$N` mapping with a fixed placeholder count.
+ * The text it takes is final: the lists of MySQL, a `?` for each value, are written before it (`value-lists.ts`), and on
+ * PostgreSQL and SQLite an array is ONE param (`json-array.ts` / `json-batch.ts`).
  */
+// @implements SQL-1, GEN-15
 export function renderPlaceholders(sql: string, dialect: Dialect): string {
-  return dialect === 'postgres' ? toDollarPlaceholders(sql) : sql;
+  return dialect === 'postgres' ? dollarText(sql) : sql;
 }
 
-/**
- * Coerce the evaluated `params` port back to a `MakeSQL['params']` list. bc evaluates
- * each port value to a plain value, so every evaluated param is a BOUND value — an
- * object `{ sql, params }` included: only a {@link nestedMakeSQL}-marked node splices
- * (#345), and an evaluated port value carries no mark.
- */
-function toMakeSQL(ports: Record<string, Value>): MakeSQL {
-  return {
-    sql: ports.sql as unknown as string,
-    params: (ports.params as unknown as MakeSQL['params']) ?? [],
-    skip: ports.skip === true,
-  };
-}
-
-/** Assemble the evaluated ports (drop-on-skip, splice nested) and render the dialect form. */
-export function renderPorts(ports: Record<string, Value>, dialect: Dialect): AssembledSql {
-  const node = toMakeSQL(ports);
-  const assembled = assembleMakeSQL(node);
-  return { sql: renderPlaceholders(assembled.sql, dialect), params: assembled.params };
-}
-
-/**
- * Build the async `makeSQL` handler bound to a driver + dialect. This is what a
- * consumer registers under the catalog name `makeSQL` for `runBehaviorAsync`.
- *
- * A skipped component contributes nothing and never touches the driver — it returns
- * the empty result (`[]`) so downstream wiring reading its result sees "no rows".
- */
-export function makeSqlHandler(exec: SqlExecutor, dialect: Dialect) {
-  return async (ports: Record<string, Value>, _ctx: HandlerCtx) => {
-    if (ports.skip === true) return { ok: [] as unknown as Value };
-    const { sql, params } = renderPorts(ports, dialect);
-    const rows = await exec(sql, params);
-    return { ok: rows as unknown as Value };
-  };
-}
-
-/**
- * Build the synchronous `makeSQL` handler (for `runBehavior` + a sync driver such as
- * better-sqlite3). Returns a bc {@link Handler}.
- */
-export function makeSqlHandlerSync(exec: SqlExecutorSync, dialect: Dialect): Handler {
-  return (ports: Record<string, Value>, _ctx: HandlerCtx) => {
-    if (ports.skip === true) return { ok: [] as unknown as Value };
-    const { sql, params } = renderPorts(ports, dialect);
-    const rows = exec(sql, params);
-    return { ok: rows as unknown as Value };
-  };
-}
+/** A statement's PostgreSQL text. */
+// @implements SQL-1
+const dollarText = textMemo(toDollarPlaceholders);

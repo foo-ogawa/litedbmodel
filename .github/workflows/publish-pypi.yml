@@ -1,3 +1,4 @@
+# @implements PUB-1
 name: Publish Runtime to PyPI
 
 # Publishes the Python SCP runtime (`litedbmodel-runtime`) to PyPI. Mirrors graphddb's
@@ -7,8 +8,8 @@ name: Publish Runtime to PyPI
 # double-publishes).
 #
 # The owner gate is the PR approval into `main`, which only the owner can give — not the `release`
-# Environment this job targets, which carries no protection rules on purpose (RELEASING.md, "Where the
-# owner signs off"). Requires the repo secret PYPI_API_TOKEN.
+# Environment this job targets, which carries no protection rules on purpose (the approval of the pull request is
+# the release decision). Requires the repo secret PYPI_API_TOKEN.
 
 on:
   # The GitHub Release is created by the "GitHub Release" workflow using the default GITHUB_TOKEN,

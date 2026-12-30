@@ -3,24 +3,21 @@
 Each language runs the SAME 19 ORM-comparison ops through TWO surfaces against the same database:
 **native** = the litedbmodel-generated module over the shipped runtime; **sdk** = the same logical
 operation hand-written against the raw driver, litedbmodel not in the path. Both bind params for reads
-and writes alike, and every SDK cell reuses its prepared statements — so does every native runtime
-EXCEPT php, which prepares each statement afresh. Read the php native column knowing it pays a parse
-its own SDK column does not.
+and writes alike and reuse their prepared statements. The native modules of all five languages are
+generated from one TypeScript model declaration.
 
-What the codegen buys is **cross-language**: ONE TypeScript model declaration generates the native module
-for go, rust, python and php too — that is the differentiator this table exists to measure. Within
-TypeScript, `native` (codegen) versus the imperative `runtime` DBModel path is only an execution-mode
-choice, not a differentiator, since the authoring language is already TypeScript.
+Only the hand-written driver columns (`sdk`) contain SQL. Every other column is written with its library's own
+calls, relations included; an op a library has no call for is written with the calls it has, and says so.
 
-The fixture is the one `benchmark/setup.ts` seeds for the ORM-vs-ORM bench — 1,000 users, 5,500 posts,
+The fixture is that of `orm-domain.ts` — 1,000 users, 5,500 posts,
 10,000 comments, plus the composite-key tenant graph (10 tenants, 1,000 tenant_users, 10,000 tenant_posts,
 100,000 tenant_comments), 127,510 rows in all. It is re-applied before every op. The relation ops therefore
 traverse 100 parents → 1,000 children → 10,000 grandchildren, the same window that bench measures.
 
 **rows/op is measured, per cell, at that cell's own exec seam** — the total rows the op moved across the
-DB→client boundary, summed over its statements. Every cell of every language runs byte-identical SQL over
-the one shared fixture, so cells that disagree on rows/op are doing different work; the fairness section
-reports that rather than averaging it away. A cell with no row-observing seam reports a dash, never a zero.
+DB→client boundary, summed over its statements. Every cell runs over the one shared fixture, so cells that
+disagree on rows/op are doing different work; the fairness section reports that rather than averaging it
+away. A cell with no row-observing seam reports a dash, never a zero.
 Latency is p50 over the timed iterations; the row count comes from one un-timed probe per op, so the
 published latencies do not pay for the observation.
 
@@ -28,16 +25,10 @@ Each language uses its own real driver per dialect (TypeScript: better-sqlite3 /
 sqlite3 / psycopg 3 / PyMySQL; PHP: PDO; Rust: rusqlite / tokio-postgres / sqlx, its sdk cell rusqlite /
 postgres / mysql; Go: modernc.org/sqlite / pgx / go-sql-driver). Cross-language absolute times therefore carry
 a driver caveat; within a language the native and sdk columns run the same driver, except Rust on PostgreSQL
-and MySQL. PostgreSQL and MySQL are network round-trips and converge
-across languages — the client-side cost is the larger fraction on SQLite in-proc.
+and MySQL.
 
-Reproduce:
-
-```bash
-npx tsx benchmark/crosslang/emit-setup.ts
-./benchmark/crosslang/run-cells.sh sqlite
-node benchmark/crosslang/results/aggregate.mjs
-```
+Reproduce: run `benchmark/crosslang/emit-setup.ts`, then `benchmark/crosslang/run-cells.sh <dialect>`, then
+`benchmark/crosslang/results/aggregate.mjs`.
 
 ### sqlite — native_p50µs / sdk_p50µs (native÷sdk)
 
@@ -114,7 +105,7 @@ node benchmark/crosslang/results/aggregate.mjs
 ### sqlite — per-row cost, native / sdk (ns per row)
 
 > Only ops that move rows. A write that returns nothing has no per-row cost and reads `—`;
-> its cost is entirely the fixed per-call overhead in ①.
+> its cost is entirely the fixed per-call overhead of the latency table.
 
 | op | rows/op | go | rust | python | php |
 |----|--------:|----|----|----|----|
@@ -136,7 +127,7 @@ node benchmark/crosslang/results/aggregate.mjs
 ### postgres — per-row cost, native / sdk (ns per row)
 
 > Only ops that move rows. A write that returns nothing has no per-row cost and reads `—`;
-> its cost is entirely the fixed per-call overhead in ①.
+> its cost is entirely the fixed per-call overhead of the latency table.
 
 | op | rows/op | typescript | go | rust | python | php |
 |----|--------:|----|----|----|----|----|
@@ -158,7 +149,7 @@ node benchmark/crosslang/results/aggregate.mjs
 ### mysql — per-row cost, native / sdk (ns per row)
 
 > Only ops that move rows. A write that returns nothing has no per-row cost and reads `—`;
-> its cost is entirely the fixed per-call overhead in ①.
+> its cost is entirely the fixed per-call overhead of the latency table.
 
 | op | rows/op | typescript | go | rust | python | php |
 |----|--------:|----|----|----|----|----|
@@ -180,11 +171,7 @@ node benchmark/crosslang/results/aggregate.mjs
 ### fixed overhead vs per-row cost
 
 Not separable from ONE scale (1). Re-emit the fixture at another scale and
-re-run the cells into `results/scale-<factor>/`:
-
-```bash
-npx tsx benchmark/crosslang/emit-setup.ts 0.1   # then re-run the cells → results/scale-0.1/
-```
+re-run the cells into `results/scale-<factor>/` (`emit-setup.ts 0.1`, then the cells).
 
 ### fairness — rows/op agreement across cells
 

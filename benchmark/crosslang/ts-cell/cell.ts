@@ -3,19 +3,25 @@
 // The cell has three modes (#162) because TypeScript is the only language with three real execution
 // paths: `codegen` (the bc-generated module over litedbmodel's leaf transport — the twin of the other
 // languages' native cells), `runtime` (the imperative DBModel path, which builds its SQL at run time), and
-// `sdk` (raw better-sqlite3 / pg / mysql2 — the baseline). One `Cell` shape lets the runner time all
-// three identically.
+// `sdk` (raw better-sqlite3 / pg / mysql2 — the baseline). `sdk-number` is `sdk` with the integers left as the `number` of the
+// driver, where `sdk` makes the `bigint` litedbmodel gives. One `Cell` shape lets the runner time all identically.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 
+// @implements BENCH-1
 export type Dialect = 'sqlite' | 'postgres' | 'mysql';
+// @implements BENCH-1
 export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', 'mysql'];
 
-export type Mode = 'codegen' | 'runtime' | 'sdk';
-export const MODES: readonly Mode[] = ['codegen', 'runtime', 'sdk'];
+// @implements BENCH-1
+export type Mode = 'codegen' | 'runtime' | 'sdk' | 'sdk-number';
+// @implements BENCH-1
+export const MODES: readonly Mode[] = ['codegen', 'runtime', 'sdk', 'sdk-number'];
 
+// @implements BENCH-1
 export interface Cell {
   readonly dialect: Dialect;
   /**
@@ -26,7 +32,8 @@ export interface Cell {
   readonly sync: boolean;
   /** Re-apply the canonical fixture. Runs OFF the counted seam, before each op. */
   seed(): void | Promise<void>;
-  run(op: string, it: number): void | Promise<void>;
+  /** Run an op with its inputs ({@link resolveInput}), which are made before the clock starts: an application has them. */
+  run(op: string, input: Record<string, unknown>): unknown;
   close(): void | Promise<void>;
   /** Statements issued since the last {@link resetCounters} — the N+1 / atomic-tx safety proof. */
   statements(): number;
@@ -42,16 +49,12 @@ export interface Cell {
    * zero, which would read as "moved no rows".
    */
   rows(): number | null;
+  /** The {@link digest} of what the read since the last {@link resetCounters} returned. */
+  returned(): string;
+  /** The lines the `written` statement of {@link Setup} reads: what a write left. */
+  written(): Promise<string[]>;
   /** Zero both counters (called off the timed seam, before each measured iteration). */
   resetCounters(): void;
-  /**
-   * This mode's expected statement count per op, when it differs from the shared
-   * {@link import('./expectations.js').EXPECTED_STATEMENTS}. The runtime path refuses a write outside a
-   * transaction (WriteOutsideTransactionError — its safe-operation policy), so every single-row write
-   * there really is BEGIN + statement + COMMIT. That is a property of the path, and the bench reports
-   * it rather than hiding it behind a relaxed assertion.
-   */
-  readonly expectedStatements?: Readonly<Record<string, number>>;
   /**
    * Ops this mode cannot express, with why. The runtime imperative API has no upsert, so its cell declares
    * that rather than reaching for hand-written SQL — which would make it an SDK cell wearing a runtime
@@ -68,6 +71,7 @@ export interface Cell {
  * nothing. `next` is sync on an in-proc driver and a promise on a pooled one, so both are handled here
  * rather than at each call site.
  */
+// @implements BENCH-1
 export function tallyRows(result: unknown, add: (n: number) => void): unknown {
   const rowsOf = (r: unknown): number => (Array.isArray(r) ? r.length : 0);
   if (result instanceof Promise) {
@@ -81,12 +85,15 @@ export function tallyRows(result: unknown, add: (n: number) => void): unknown {
 }
 
 /** One dialect's setup from the ONE seed SSoT (`.setup/<dialect>.json`, emitted by emit-setup.ts). */
+// @implements BENCH-1
 export interface Setup {
   readonly dialect: string;
   readonly users: number;
   readonly schema: string[];
   readonly delete: string[];
   readonly insert: string[];
+  /** Reads what a write left (emit-setup.ts). */
+  readonly written: string;
   /**
    * The statements each op issues, in order, captured from the GENERATED module at the runtime seam
    * (`lm_orm_native sql`). The SDK baseline executes THESE rather than hand-writing its own SQL: the
@@ -103,10 +110,12 @@ export interface Setup {
    * `{it}` inside a string is the iteration number ({@link resolveInput}).
    */
   readonly inputs: Record<string, Record<string, InputValue>>;
+  /** The iterations the cells compare the values of besides iteration 0, by operation. */
+  readonly compared: Record<string, readonly number[]>;
   /**
    * Per op, one entry per statement in {@link ops}: the MySQL RETURNING recovery, or null when the
    * statement needs none. Absent for PostgreSQL and SQLite, which execute the declared `RETURNING id`
-   * as written. Derived from the captured write by the library's own `buildMysqlReselect`
+   * as written. Taken from the plan the generated code gives its leaf
    * (`derive-ops.ts` → `src/scp/makesql/mysql-returning.ts`), never hand-copied.
    */
   readonly recover?: Record<string, (Recovery | null)[]>;
@@ -119,33 +128,20 @@ export interface Setup {
   readonly batchColumns?: Record<string, string[]>;
 }
 
-/** One declared input value: a scalar, or a batch write's record set. */
-export type InputValue = string | number | readonly Record<string, string | number>[];
-
-/** How ONE `?` of a recovering SELECT is bound — the vocabulary of `ReselectBind`. */
-export type RecoveryBind = { kind: 'param'; index: number } | { kind: 'lastId' } | { kind: 'highId' };
+/** One declared input value: a scalar, a batch write's record set, or a list of numbers, of which each iteration takes one. */
+// @implements BENCH-1
+export type InputValue = string | number | readonly number[] | readonly Record<string, string | number>[];
 
 /**
- * A write's MySQL RETURNING recovery: run `writeSql`, then fetch `selectSql` bound per `binds`. An
- * UPDATE's (`lockSql` non-empty) runs `lockSql` bound per `lockBinds` BEFORE the write and recovers the
- * written rows by the keys it locked ({@link keyedSelectSql}) — the `OpRecovery` of `derive-ops.ts`.
+ * How the key of the row a MySQL write wrote is got: run `writeSql`, then `selectSql` with the params of the write at
+ * `binds`. With an `idColumn` the insert id is the row — the `OpRecovery` of `derive-ops.ts`.
  */
+// @implements BENCH-1
 export interface Recovery {
   readonly writeSql: string;
   readonly selectSql: string;
-  readonly binds: readonly RecoveryBind[];
-  readonly lockSql: string;
-  readonly lockBinds: readonly RecoveryBind[];
-  readonly keyCols: readonly string[];
-}
-
-/**
- * An UPDATE recovery's `selectSql` completed for `rows` locked keys: one `(?, …)` tuple per row in
- * `keyCols` order, then ` ORDER BY <keyCols>` — the `keyedSelectSql` of `src/scp/makesql/mysql-returning.ts`.
- */
-export function keyedSelectSql(recovery: Recovery, rows: number): string {
-  const tuple = `(${recovery.keyCols.map(() => '?').join(', ')})`;
-  return `${recovery.selectSql}(${Array.from({ length: rows }, () => tuple).join(', ')}) ORDER BY ${recovery.keyCols.join(', ')}`;
+  readonly binds: readonly number[];
+  readonly idColumn: string;
 }
 
 /**
@@ -158,10 +154,12 @@ export function keyedSelectSql(recovery: Recovery, rows: number): string {
  * scalars stay numbers, which is what the typed ports take. The other four languages pass a native
  * int64 already.
  */
+// @implements BENCH-1
 export function resolveInput(
   inputs: Record<string, Record<string, InputValue>>,
   op: string,
   it: number,
+  place = it,
 ): Record<string, unknown> {
   const declared = inputs[op];
   if (declared === undefined) throw new Error(`no declared inputs for op ${op}`);
@@ -170,9 +168,10 @@ export function resolveInput(
     Object.entries(declared).map(([name, value]) => {
       if (typeof value === 'string') return [name, text(value)];
       if (typeof value === 'number') return [name, value];
+      if (typeof value[0] === 'number') return [name, value[(((place - 1) % value.length) + value.length) % value.length]];
       return [
         name,
-        value.map((record) =>
+        (value as readonly Record<string, string | number>[]).map((record) =>
           Object.fromEntries(
             Object.entries(record).map(([col, v]) => [col, typeof v === 'string' ? text(v) : BigInt(v)]),
           ),
@@ -182,6 +181,7 @@ export function resolveInput(
   );
 }
 
+// @implements BENCH-1
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // The bench's connection targets, from the same TEST_* environment the conformance live legs use —
@@ -195,6 +195,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // package name because the nearest package.json above this directory is `benchmark/`'s
 // (name: orm-benchmark), which puts a self-reference to `litedbmodel` out of reach. Loading the built
 // artifact is what surfaced #169 — until it was fixed, the root entry did not load at all.
+// @implements BENCH-1
 const env = (k: string, d: string): string => process.env[k] || d;
 
 /**
@@ -202,6 +203,7 @@ const env = (k: string, d: string): string => process.env[k] || d;
  * `postgres` (src/DBModel.ts:251), so the runtime cell was opening a PostgreSQL pool against MySQL — its
  * MySQL leg never ran (`received invalid response: 4a`, MySQL's handshake reaching the pg parser).
  */
+// @implements BENCH-1
 export const PG_CONFIG = {
   driver: 'postgres',
   host: env('TEST_DB_HOST', 'localhost'),
@@ -211,6 +213,7 @@ export const PG_CONFIG = {
   password: env('TEST_DB_PASSWORD', 'testpass'),
 } as const;
 
+// @implements BENCH-1
 export const MYSQL_CONFIG = {
   driver: 'mysql',
   host: env('TEST_MYSQL_HOST', '127.0.0.1'),
@@ -221,6 +224,7 @@ export const MYSQL_CONFIG = {
   allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local bench server only
 } as const;
 
+// @implements BENCH-1
 export const SQLITE_CONFIG = { database: ':memory:', driver: 'sqlite' } as const;
 
 /**
@@ -229,6 +233,7 @@ export const SQLITE_CONFIG = { database: ':memory:', driver: 'sqlite' } as const
  * or from the compiled sibling output, and independent of cwd. Same rule as go's `setup.Load` and
  * rust's `load_setup`.
  */
+// @implements BENCH-1
 function repoRoot(): string {
   let dir = HERE;
   while (!existsSync(join(dir, 'benchmark', 'crosslang', '.setup'))) {
@@ -240,10 +245,37 @@ function repoRoot(): string {
 }
 
 /** The one seed-SSoT path for a dialect — the ONLY place it is spelled (readers and the emitter share it). */
+// @implements BENCH-1
 export function setupPathFor(dialect: Dialect): string {
   return join(repoRoot(), 'benchmark', 'crosslang', '.setup', `${dialect}.json`);
 }
 
+// @implements BENCH-1
 export function setupFor(dialect: Dialect): Setup {
   return JSON.parse(readFileSync(setupPathFor(dialect), 'utf8')) as Setup;
 }
+
+/** Every column a read of the bench returns, in the order a row is written into its digest. */
+// @implements BENCH-1
+const DIGEST_COLUMNS = ['tenant_id', 'id', 'comment_id', 'post_id', 'user_id', 'email', 'name', 'title', 'content', 'published', 'author_id', 'body', 'created_at'];
+
+/**
+ * The CRC-32 of what a read returned: a line for each row (`name=value`, tab-separated, `\N` for a NULL), followed by those of
+ * its relations. Each list is sorted, for a read may leave the order of equal rows to the database. Every cell of every language
+ * prints it in its proof line, so run-cells.sh sees that all returned the same values, each under its parent.
+ */
+// @implements BENCH-1
+export function digest(result: unknown): string {
+  const text = (row: unknown): string => {
+    if (Array.isArray(row)) return row.map(text).sort().join('');
+    if (row === null || row === undefined) return '';
+    const own = row as Record<string, unknown>;
+    const cells = DIGEST_COLUMNS.filter((c) => c in own).map((c) => `${c.replace('_', '')}=${own[c] === null ? '\\N' : String(own[c])}`);
+    return `${cells.join('\t')}\n${text(own.posts)}${text(own.comments)}`;
+  };
+  return crc32(text(result)).toString(16).padStart(8, '0');
+}
+
+/** The CRC-32 of what a write left in the database: the lines of {@link Cell.written}, sorted. */
+// @implements BENCH-1
+export const writtenDigest = (lines: readonly string[]): string => crc32(lines.map((line) => `${line}\n`).sort().join('')).toString(16).padStart(8, '0');

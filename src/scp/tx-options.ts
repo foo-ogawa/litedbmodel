@@ -17,6 +17,8 @@
 import { WriteOutsideTransactionError, WriteInReadOnlyContextError } from '../types';
 import type { Dialect } from './makesql/handler';
 import type { AsyncConnection } from './exec-context';
+import { statementError } from '../connection-errors';
+import { dbErrorCode, failureOfCode } from './errors';
 
 export { WriteOutsideTransactionError, WriteInReadOnlyContextError };
 
@@ -28,9 +30,11 @@ export { WriteOutsideTransactionError, WriteInReadOnlyContextError };
  * READ COMMITTED) nor a correctness-minded default wants it, and omitting it keeps the 4 ports' enum
  * identical. The value maps to the canonical SQL phrase via {@link isolationSql}.
  */
+// @implements TX-10-1
 export type IsolationLevel = 'read committed' | 'repeatable read' | 'serializable';
 
 /** The canonical SQL phrase for an {@link IsolationLevel} (e.g. `SERIALIZABLE`). */
+// @implements TX-10-1
 export function isolationPhrase(level: IsolationLevel): string {
   switch (level) {
     case 'read committed':
@@ -63,6 +67,7 @@ export function isolationPhrase(level: IsolationLevel): string {
  *
  * With no `isolation`, every dialect emits a single bare `BEGIN` (the Phase A behavior, byte-identical).
  */
+// @implements TX-10-1
 export function beginStatements(dialect: Dialect, isolation?: IsolationLevel): readonly string[] {
   if (isolation === undefined) return ['BEGIN'];
   const phrase = isolationPhrase(isolation);
@@ -92,6 +97,7 @@ export function beginStatements(dialect: Dialect, isolation?: IsolationLevel): r
  * plus the new `isolation`). Every field is optional with a stable default; the 4 native ports MUST
  * expose the SAME field names + defaults.
  */
+// @implements TX-10, TX-10-1, TX-7
 export interface TransactionOptions {
   /**
    * Per-transaction isolation level. Issued via {@link beginStatements} on the tx-owned connection
@@ -112,23 +118,6 @@ export interface TransactionOptions {
    */
   readonly rollbackOnly?: boolean;
   /**
-   * Override the GLOBAL writer-after-transaction setting FOR THIS TRANSACTION (v1 parity —
-   * `TransactionOptions.useWriterAfterTransaction`, honored at `DBModel.transaction` :3103).
-   *
-   * `false` means this transaction's COMMIT does NOT arm writer-stickiness: the reads that follow it
-   * go back to the reader pool immediately instead of being pinned to the writer for
-   * `writerStickyDuration`. Use it for a transaction whose writes nobody needs to read back (a
-   * bookkeeping / audit / fire-and-forget write), so it does not cost every following read its
-   * replica.
-   *
-   * Omitted (or `true`) ⇒ the GLOBAL setting decides, exactly as before: the arming call lands on the
-   * ctx's {@link import('./connection-routing').WriterStickyClock}, which is itself disabled when the
-   * deployment configured `useWriterAfterTransaction: false`. This mirrors v1, where a per-tx `true`
-   * likewise cannot switch stickiness ON against a global `false` (`_shouldUseWriterSticky` :487
-   * re-checks the global). @default true
-   */
-  readonly useWriterAfterTransaction?: boolean;
-  /**
    * An owned connection acquired by the caller (`DBModel.acquireConnection()`). The transaction BEGINs on it
    * instead of acquiring one, and does NOT release it after COMMIT / ROLLBACK (the acquirer releases it). A
    * connection error is thrown, not retried (a new connection cannot be taken); a deadlock / serialization
@@ -138,16 +127,17 @@ export interface TransactionOptions {
 }
 
 /** The resolved (defaults-applied) options the tx runtime uses — no `undefined` holes. */
+// @implements TX-10, TX-10-1
 export interface ResolvedTxOptions {
   readonly isolation?: IsolationLevel;
   readonly retryOnError: boolean;
   readonly retryLimit: number;
   readonly retryDuration: number;
   readonly rollbackOnly: boolean;
-  readonly useWriterAfterTransaction: boolean;
 }
 
 /** Apply the Phase B defaults (v1-parity: retryOnError=true, retryLimit=3, retryDuration=200). */
+// @implements TX-10
 export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptions {
   return {
     isolation: opts.isolation,
@@ -155,7 +145,6 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
     retryLimit: opts.retryLimit ?? 3,
     retryDuration: opts.retryDuration ?? 200,
     rollbackOnly: opts.rollbackOnly ?? false,
-    useWriterAfterTransaction: opts.useWriterAfterTransaction ?? true,
   };
 }
 
@@ -163,9 +152,9 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
 
 /**
  * Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
- * connection — for which re-running the whole transaction can succeed? Classification is by the
- * driver's stable error CODE first (PG `SQLSTATE`, MySQL `errno`), with the v1 message substrings as
- * a fallback; the v1 transaction loop decides by it too. A data conflict (unique/FK/check) is NOT
+ * connection — for which re-running the whole transaction can succeed? A failure the database gave a
+ * number ({@link dbErrorCode}: PG `SQLSTATE`, MySQL `errno`) is decided by that number only; the v1
+ * message substrings decide only a failure without one. A data conflict (unique/FK/check) is NOT
  * retryable — re-running would fail identically.
  *
  * Codes (per dialect):
@@ -174,18 +163,18 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
  *   - **connection errors** (either dialect): via {@link isConnectionError} — a dropped/reset/refused
  *     connection is retryable (reconnect on the next attempt).
  */
+// @implements TX-10, TX-13, TX-14
 export function isRetryableTxError(error: unknown, isConnectionError: (e: Error) => boolean): boolean {
   if (!(error instanceof Error)) return false;
+  // The transaction was undone by the failure that is the cause: by name, as each entry point of the package has the class
+  if (error.name === 'TransactionRolledBackError') return isRetryableTxError(error.cause, isConnectionError);
   if (isConnectionError(error)) return true;
 
-  // PG: SQLSTATE on `error.code` (5-char string). MySQL: errno on `error.errno` (number) or `code`.
-  const e = error as Error & { code?: unknown; errno?: unknown; sqlState?: unknown };
-  const pgState = typeof e.code === 'string' ? e.code : typeof e.sqlState === 'string' ? e.sqlState : '';
-  if (pgState === '40001' || pgState === '40P01') return true; // serialization_failure / deadlock_detected
-  const myErrno = typeof e.errno === 'number' ? e.errno : typeof e.code === 'number' ? e.code : undefined;
-  if (myErrno === 1213 || myErrno === 1205) return true; // ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
+  const failed = statementError(error);
+  const number = dbErrorCode(failed);
+  if (number !== undefined) return failureOfCode(number) === 'retryable';
 
-  // Fallback: the v1 message substrings (driver-version-independent phrasing).
+  // A failure without a number: the v1 message substrings (driver-version-independent phrasing).
   const message = error.message || '';
   return (
     message.includes('The transaction might succeed if retried') ||
@@ -199,61 +188,46 @@ export function isRetryableTxError(error: unknown, isConnectionError: (e: Error)
 }
 
 /** Sleep `ms` (the retry backoff). */
+// @implements TX-10
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-/**
- * Ambient "inside an active transaction" marker (§ write=tx guard). Set by the tx runtime while a
- * transaction body runs — {@link isInTransaction} reads it, {@link checkWriteAllowed} enforces it.
- * This is the guard-facing mirror of the exec-context ALS connection pin: the pin proves per-
- * execution ownership; THIS marker proves the write is inside a caller-opened tx scope. The native
- * ports mark the SAME scope in their task-local / contextvar / `context.Context`.
- */
-const txActiveStore = new AsyncLocalStorage<true>();
+import { AsyncSlot } from '../AsyncSlot';
 
 /** Ambient "read-only context" marker (mirror v1 `withWriter`): a write here is REJECTED. */
-const readOnlyStore = new AsyncLocalStorage<true>();
-
-/** Run `fn` with the "inside a transaction" marker set (called by the tx runtime around the body). */
-export function runInTransactionScope<R>(fn: () => R): R {
-  return txActiveStore.run(true, fn);
-}
+// @implements RW-3
+const readOnlyStore = new AsyncSlot<true>();
 
 /**
  * Run `fn` in a READ-ONLY context (mirror v1 `DBModel.withWriter`): reads are allowed, but ANY write
  * inside `fn` throws {@link WriteInReadOnlyContextError}. Use for a read-your-writes / writer-pinned
  * read scope that must never accidentally mutate.
  */
+// @implements RW-3
 export function withReadOnly<R>(fn: () => R): R {
   return readOnlyStore.run(true, fn);
 }
 
-/** True if the current async scope is inside an active transaction (guard/nested detection). */
-export function isInTransaction(): boolean {
-  return txActiveStore.getStore() === true;
-}
-
 /** True if the current async scope is a read-only context ({@link withReadOnly}). */
+// @implements RW-3
 export function isReadOnly(): boolean {
   return readOnlyStore.getStore() === true;
 }
 
 /**
- * Enforce the write=tx guard (mirror v1 `DBModel._checkWriteAllowed`, DBModel.ts:886-896): a write
- * inside a {@link withReadOnly} scope throws {@link WriteInReadOnlyContextError}; a write with NO
- * active transaction throws {@link WriteOutsideTransactionError}. Called at every write ENTRY
- * (create/update/delete/upsert/batch) BEFORE any SQL is issued. The order matches v1: read-only is
- * checked first (a read-only scope is the more specific rejection).
+ * Enforce the write=tx guard: a write runs only inside an open transaction of `ctx` — the connections the statement
+ * itself would run on, so a transaction of another configuration does not count. Called at every write ENTRY (a write
+ * of `DBModel`, a generated write) BEFORE any SQL is issued. A {@link withReadOnly} scope is checked first: it is the
+ * more specific rejection.
  *
  * @param operation the write op name (INSERT/UPDATE/DELETE/UPSERT/BATCH) — carried in the error.
  * @param modelName optional model/table name — carried in the error for diagnosis.
  */
-export function checkWriteAllowed(operation: string, modelName?: string): void {
+// @implements TX-9, RW-3
+export function checkWriteAllowed(ctx: { inTransaction(): boolean }, operation: string, modelName?: string): void {
   if (isReadOnly()) throw new WriteInReadOnlyContextError(operation, modelName);
-  if (!isInTransaction()) throw new WriteOutsideTransactionError(operation, modelName);
+  if (!ctx.inTransaction()) throw new WriteOutsideTransactionError(operation, modelName);
 }

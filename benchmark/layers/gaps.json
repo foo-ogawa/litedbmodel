@@ -1,0 +1,10 @@
+{
+  "1,findUnique,ts": {
+    "kind": "removable",
+    "why": "The names of the columns a row has are put in a list on every call of the generated code by itself; the hand-written code looks at the row. A read of DBModel makes no list."
+  },
+  "1,findAll,ts": {
+    "kind": "removable",
+    "why": "The names of the columns a row has are put in a list on every call of the generated code by itself; the hand-written code looks at the row. A read of DBModel makes no list."
+  }
+}

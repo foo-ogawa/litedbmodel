@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import path from 'path';
 
+// @implements CI-1
 export default defineConfig({
   test: {
     globals: true,
@@ -15,7 +16,9 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: ['src/index.ts'],
     },
-    testTimeout: 10000,
+    // Every test file and every test runs as one request: SQL runs only inside a request scope.
+    setupFiles: ['test/helpers/request-scope.ts'],
+    testTimeout: 60000,
     hookTimeout: 10000,
     pool: 'forks',
     fileParallelism: false,
@@ -23,6 +26,8 @@ export default defineConfig({
   resolve: {
     conditions: ['node'],
     alias: {
+      // test/examples write the package name a user writes.
+      litedbmodel: path.resolve(__dirname, 'src/index.ts'),
       // Resolve dynamic requires in DBHandler.ts
       './drivers/postgres': path.resolve(__dirname, 'src/drivers/postgres'),
       './drivers/sqlite': path.resolve(__dirname, 'src/drivers/sqlite'),

@@ -2,7 +2,7 @@
 
 # Interface: SqlFragment
 
-Defined in: [SqlFragment.ts:21](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L21)
+Defined in: [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts)
 
 A general SQL fragment with parameterized values.
 Used for withQuery, QUERY, and execute.
@@ -11,7 +11,11 @@ Used for withQuery, QUERY, and execute.
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="_tag"></a> `_tag` (readonly) | `'SqlFragment'` |  | [SqlFragment.ts:22](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L22) |
-| <a id="sql"></a> `sql` (readonly) | `string` |  | [SqlFragment.ts:23](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L23) |
-| <a id="params"></a> `params` (readonly) | `readonly unknown[]` |  | [SqlFragment.ts:24](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L24) |
+| <a id="_tag"></a> `_tag` (readonly) | `'SqlFragment'` |  | [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts) |
+| <a id="sql"></a> `sql` (readonly) | `string` |  | [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts) |
+| <a id="params"></a> `params` (readonly) | `readonly unknown[]` |  | [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts) |
 
+
+<!--@embedoc:api_examples name="SqlFragment"-->
+<!-- no example -->
+<!--@embedoc:end-->

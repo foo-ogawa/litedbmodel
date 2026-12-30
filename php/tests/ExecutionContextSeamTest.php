@@ -40,6 +40,7 @@ final class ExecutionContextSeamTest extends TestCase
 
     // ── The seam funnels through the connection (§2 ②③) ─────────────────────────
 
+    // @verifies MW-4
     public function testExecuteFunnelsToConnection(): void
     {
         $db = self::seed();
@@ -50,7 +51,43 @@ final class ExecutionContextSeamTest extends TestCase
         $this->assertSame('a', $rows[0]->v);
     }
 
-    public function testRunReportsChanges(): void
+    /**
+     * PERF-1-2: one cache of prepared statements for the `\PDO`, in and out of a transaction, so each SQL text is prepared
+     * once; transaction control is not prepared.
+     */
+    // @verifies PERF-1-2
+    public function testEachSqlTextIsPreparedOnceInAndOutOfATransaction(): void
+    {
+        $db = new class ('sqlite::memory:') extends \PDO {
+            /** @var list<string> */
+            public array $prepared = [];
+
+            #[\ReturnTypeWillChange]
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                $this->prepared[] = $query;
+                return parent::prepare($query, $options);
+            }
+        };
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)');
+        $ctx = Context::forPdo($db);
+        $insert = 'INSERT INTO t (id, v) VALUES (?, ?)';
+        $select = 'SELECT v FROM t WHERE id = ?';
+        $twice = function (ExecutionContext $on, int $id) use ($insert, $select): void {
+            foreach ([$id, $id + 1] as $key) {
+                run($on, $insert, [$key, "v{$key}"]);
+                $this->assertSame("v{$key}", execute($on, $select, [$key])[0]->v);
+            }
+        };
+        $twice($ctx, 1);
+        withTransaction($ctx, static fn (ExecutionContext $tx) => $twice($tx, 3));
+        $twice($ctx, 5);
+        $this->assertSame([$insert, $select], $db->prepared);
+    }
+
+    // @verifies RAW-2-01, FR-022-01
+    public function testRunReportsChanges_sqlite(): void
     {
         $db = self::seed();
         $ctx = Context::forPdo($db);
@@ -63,6 +100,7 @@ final class ExecutionContextSeamTest extends TestCase
 
     // ── Empty chain = pure passthrough (byte-identity) ─────────────────────────
 
+    // @verifies MW-4
     public function testEmptyChainIsPassthrough(): void
     {
         $chain = new MiddlewareChain();
@@ -78,6 +116,7 @@ final class ExecutionContextSeamTest extends TestCase
 
     // ── Middleware fold: outermost-first ordering around next ───────────────────
 
+    // @verifies MW-4
     public function testMiddlewareFoldOrder(): void
     {
         $order = [];
@@ -104,6 +143,7 @@ final class ExecutionContextSeamTest extends TestCase
         $this->assertSame(['A-before', 'B-before', 'terminal', 'B-after', 'A-after'], $order);
     }
 
+    // @verifies GEN-13
     public function testMiddlewareCanRewriteSqlAndParams(): void
     {
         $db = self::seed();
@@ -121,6 +161,7 @@ final class ExecutionContextSeamTest extends TestCase
 
     // ── connectionFor resolution: tx-owned pinned conn serves a statement of the tx's own database ──────────────
 
+    // @verifies RW-1
     public function testConnectionForResolvesPinnedInTx(): void
     {
         $db = self::seed();
@@ -155,7 +196,8 @@ final class ExecutionContextSeamTest extends TestCase
 
     // ── Transaction commit / rollback (per-execution ownership) ────────────────
 
-    public function testWithTransactionCommits(): void
+    // @verifies FR-007-01
+    public function testWithTransactionCommits_sqlite(): void
     {
         $db = self::seed();
         $ctx = Context::forPdo($db);
@@ -169,7 +211,8 @@ final class ExecutionContextSeamTest extends TestCase
         $this->assertSame('committed', $rows[0]->v);
     }
 
-    public function testWithTransactionRollsBackOnThrow(): void
+    // @verifies FR-007-01
+    public function testWithTransactionRollsBackOnThrow_sqlite(): void
     {
         $db = self::seed();
         $ctx = Context::forPdo($db);
@@ -192,6 +235,7 @@ final class ExecutionContextSeamTest extends TestCase
         $this->assertSame(0, (int) $rows[0]->n);
     }
 
+    // @verifies TX-10
     public function testWithTransactionDecidedRollbackReturnsValue(): void
     {
         $db = self::seed();
@@ -206,7 +250,8 @@ final class ExecutionContextSeamTest extends TestCase
         $this->assertSame(0, (int) $rows[0]->n); // rolled back
     }
 
-    public function testWithTransactionDecidedCommitReturnsValue(): void
+    // @verifies FR-007-01
+    public function testWithTransactionDecidedCommitReturnsValue_sqlite(): void
     {
         $db = self::seed();
         $ctx = Context::forPdo($db);
@@ -226,6 +271,7 @@ final class ExecutionContextSeamTest extends TestCase
     // the connection is NOT left stuck in an open transaction (release cleared it), and — via a direct
     // PdoTxConnection unit — (c) release runs EXACTLY once and is idempotent.
 
+    // @verifies TX-15
     public function testThrowingCommitPropagatesAndLeavesConnectionUsable(): void
     {
         $db = new ThrowingPdo('sqlite::memory:', throwOn: 'COMMIT');
@@ -259,6 +305,7 @@ final class ExecutionContextSeamTest extends TestCase
         $this->assertSame([2], array_map(fn ($r) => (int) $r->id, $rows));
     }
 
+    // @verifies TX-15
     public function testReleaseIsIdempotentAndCountsExactlyOnce(): void
     {
         $db = self::seed();

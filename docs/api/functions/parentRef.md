@@ -6,20 +6,9 @@
 function parentRef(column: ColumnRef): DBParentRef;
 ```
 
-Defined in: [DBValues.ts:838](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L838)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create a parent table column reference for correlated subqueries.
-
-## Example
-
-```typescript
-// Reference parent's id column in subquery
-await User.find([
-  User.inSubquery([User.id], Order, [Order.user_id], [
-    [Order.user_id, parentRef(User.id)]
-  ])
-]);
-```
 
 ## Parameters
 
@@ -29,7 +18,20 @@ await User.find([
 
 ## Returns
 
-`DBParentRef`
+[`DBParentRef`](../classes/DBParentRef.md)
 
 DBParentRef instance
 
+
+<!--@embedoc:api_examples name="parentRef"-->
+## Examples
+
+```ts
+const withOrders = await User.find([
+  User.exists([[Order.user_id, parentRef(User.id)]]),
+]);
+const withoutOrders = await User.find([
+  User.notExists([[Order.user_id, parentRef(User.id)]]),
+]);
+```
+<!--@embedoc:end-->

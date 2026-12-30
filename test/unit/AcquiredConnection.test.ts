@@ -6,7 +6,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it, expect, vi } from 'vitest';
 import { DBModel } from '../../src/DBModel';
-import { PooledAsyncContext, executeAsync, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
+import { PooledAsyncContext, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
+import { executeAsync } from '../../src/scp/exec-context';
 import { transaction as scpTransaction } from '../../src/scp/exec-context';
 import { TransactionClosedError } from '../../src/types';
 
@@ -86,6 +87,7 @@ function makeScp(): Harness {
   return { Model: ScpModel, log, taken: () => taken, released, failOn: (sql, errors) => failures.set(sql, errors) };
 }
 
+// @verifies TX-7-2
 describe('two SCP runtimes nested in opposite directions (#329)', () => {
   it('runs each transaction on its own runtime\'s connection, the given one for A inside B', async () => {
     const a = makeScp();
@@ -107,6 +109,7 @@ describe('two SCP runtimes nested in opposite directions (#329)', () => {
   });
 });
 
+// @verifies TX-7-1
 describe('scp transaction(ctx, fn, { connection }) nested in a transaction of the same ctx (#329)', () => {
   function makeCtx() {
     const log: string[] = [];
@@ -143,11 +146,17 @@ describe('scp transaction(ctx, fn, { connection }) nested in a transaction of th
   });
 });
 
+// @verifies TX-7, TX-7-1, TX-7-2
 describe.each([
   { route: 'v1 branch', make: makeV1 },
   { route: 'SCP route', make: makeScp },
-])('acquireConnection / TransactionOptions.connection ($route)', ({ make }) => {
-  it('runs BEGIN, the statement and COMMIT on the given connection without taking a new one, and does not release it', async () => {
+])('acquireConnection / TransactionOptions.connection ($route)', ({ route, make }) => {
+  // Inside a request scope the acquired connection is the request's: release() does nothing, release(error)
+  // destroys it, and the transaction takes the connection through the handler (the v1 fake counts each take
+  // and release).
+  const v1 = route === 'v1 branch';
+  // #region spec-TX-7
+  it('[TX-7] runs BEGIN, the statement and COMMIT on the given connection without taking a new one, and does not release it', async () => {
     const h = make();
     const conn = await h.Model.acquireConnection();
     expect(h.taken()).toBe(1);
@@ -157,50 +166,53 @@ describe.each([
     }, { connection: conn });
 
     expect(h.log).toEqual(['BEGIN', 'SELECT 1', 'COMMIT']);
-    expect(h.taken()).toBe(1);
-    expect(h.released).toEqual([]);
+    expect(h.taken()).toBe(v1 ? 2 : 1);
+    expect(h.released).toEqual(v1 ? [false, false] : []);
 
     conn.release();
-    expect(h.released).toEqual([false]);
+    expect(h.released).toEqual(v1 ? [false, false] : []);
   });
+  // #endregion
 
-  it('does not release the given connection after ROLLBACK either', async () => {
+  it('[TX-7] does not release the given connection after ROLLBACK either', async () => {
     const h = make();
     const conn = await h.Model.acquireConnection();
     const failure = new Error('body failed');
 
     await expect(h.Model.transaction(async () => { throw failure; }, { connection: conn, retryOnError: false })).rejects.toBe(failure);
     expect(h.log).toEqual(['BEGIN', 'ROLLBACK']);
-    expect(h.released).toEqual([]);
+    expect(h.released).toEqual(v1 ? [false, false] : []);
     conn.release();
-    expect(h.released).toHaveLength(1);
+    expect(h.released).toHaveLength(v1 ? 2 : 0);
   });
 
+  // @verifies TX-7-2
   it('release() is safe to call twice and release(error) destroys the connection', async () => {
     const h = make();
     const first = await h.Model.acquireConnection();
     first.release();
     first.release();
-    expect(h.released).toEqual([false]);
+    expect(h.released).toEqual(v1 ? [false] : []);
 
     const second = await h.Model.acquireConnection();
     second.release(new Error('broken'));
     second.release();
-    expect(h.released).toEqual([false, true]);
+    await vi.waitFor(() => expect(h.released).toEqual(v1 ? [false, false, true] : [true]));
   });
 
-  it('does not retry a connection error in the body on a given connection', async () => {
+  it('[TX-7] does not retry a connection error in the body on a given connection', async () => {
     const h = make();
     const conn = await h.Model.acquireConnection();
     const func = vi.fn(async () => { throw connError(); });
 
     await expect(h.Model.transaction(func, { connection: conn, retryDuration: 1 })).rejects.toThrow('Connection terminated unexpectedly');
     expect(func).toHaveBeenCalledTimes(1);
-    expect(h.taken()).toBe(1);
-    expect(h.released).toEqual([]);
+    expect(h.taken()).toBe(v1 ? 2 : 1);
+    // the request's connection the connection error left is dropped
+    expect(h.released).toEqual(v1 ? [false, true] : [true]);
   });
 
-  it('does not retry a connection error at COMMIT on a given connection', async () => {
+  it('[TX-7] does not retry a connection error at COMMIT on a given connection', async () => {
     const h = make();
     const conn = await h.Model.acquireConnection();
     h.failOn('COMMIT', [connError()]);
@@ -220,8 +232,8 @@ describe.each([
     await expect(h.Model.transaction(func, { connection: conn, retryDuration: 1 })).resolves.toBe('ok');
     expect(func).toHaveBeenCalledTimes(2);
     expect(h.log).toEqual(['BEGIN', 'ROLLBACK', 'BEGIN', 'COMMIT']);
-    expect(h.taken()).toBe(1);
-    expect(h.released).toEqual([]);
+    expect(h.taken()).toBe(v1 ? 2 : 1);
+    expect(h.released).toEqual(v1 ? [false, false] : []);
   });
 
   it('guards the connection func sees: a query after the transaction settled rejects and is not sent', async () => {

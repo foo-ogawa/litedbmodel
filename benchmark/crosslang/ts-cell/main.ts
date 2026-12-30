@@ -4,7 +4,7 @@
 //   tsx benchmark/crosslang/ts-cell/main.ts <mode> <dialect> [reps] [warmup]
 //   tsx benchmark/crosslang/ts-cell/main.ts safety <mode> <dialect>
 //
-// <mode> = codegen | runtime | sdk   <dialect> = sqlite | postgres | mysql
+// <mode> = codegen | runtime | sdk | sdk-number   <dialect> = sqlite | postgres | mysql
 //
 // TypeScript is the only language with three real execution paths, so the CSV's `cell` column carries
 // the mode: `native` for codegen (the same surface the other languages' native cells measure), `runtime`
@@ -13,35 +13,41 @@
 
 import { ORM_OPS } from '../contract.js';
 import { EXPECTED_STATEMENTS, TX_OPS } from './expectations.js';
-import { DIALECTS, MODES, type Cell, type Dialect, type Mode } from './cell.js';
-import { openCodegen } from './mode-codegen.js';
+import { DIALECTS, MODES, setupFor, writtenDigest, type Cell, type Dialect, type Mode, resolveInput } from './cell.js';
+import { openLibrary } from './mode-library.js';
 import { openSdk } from './mode-sdk.js';
-import { openRuntime } from './mode-runtime.js';
 
+// @implements BENCH-1
 const OPS: readonly string[] = ORM_OPS.map((o) => o.id);
 /** The CSV `cell` label per mode — `native` keeps codegen comparable with the other languages' rows. */
-const CSV_CELL: Readonly<Record<Mode, string>> = { codegen: 'native', runtime: 'runtime', sdk: 'sdk' };
+// @implements BENCH-1
+const CSV_CELL: Readonly<Record<Mode, string>> = { codegen: 'native', runtime: 'runtime', sdk: 'sdk', 'sdk-number': 'sdk-number' };
 
+// @implements BENCH-1
 function open(mode: Mode, dialect: Dialect): Promise<Cell> {
   switch (mode) {
     case 'codegen':
-      return openCodegen(dialect);
+      return openLibrary(dialect, true);
     case 'runtime':
-      return openRuntime(dialect);
+      return openLibrary(dialect, false);
     case 'sdk':
       return openSdk(dialect);
+    case 'sdk-number':
+      return openSdk(dialect, { integers: 'number' });
   }
 }
 
 /** Run one op. A sync cell is called directly so its measurement is not charged a microtask. */
-async function step(cell: Cell, op: string, it: number): Promise<void> {
-  if (cell.sync) cell.run(op, it);
-  else await cell.run(op, it);
+// @implements BENCH-1
+async function step(cell: Cell, op: string, input: Record<string, unknown>): Promise<void> {
+  if (cell.sync) cell.run(op, input);
+  else await cell.run(op, input);
 }
 
+// @implements BENCH-1
 async function safety(mode: Mode, dialect: Dialect): Promise<number> {
   const cell = await open(mode, dialect);
-  const expected = cell.expectedStatements ?? EXPECTED_STATEMENTS;
+  const { inputs, compared } = setupFor(dialect);
   let failed = 0;
   try {
     for (const op of OPS) {
@@ -51,14 +57,20 @@ async function safety(mode: Mode, dialect: Dialect): Promise<number> {
       }
       await cell.seed();
       cell.resetCounters();
-      await step(cell, op, 0);
+      await step(cell, op, resolveInput(inputs, op, 0));
       const got = cell.statements();
-      const want = expected[op];
+      const want = EXPECTED_STATEMENTS[op];
       const kind = TX_OPS.has(op) ? 'statements (BEGIN + body + COMMIT)' : 'statements';
       const rows = cell.rows();
+      const values = [TX_OPS.has(op) ? writtenDigest(await cell.written()) : cell.returned()];
+      for (const it of compared[op] ?? []) {
+        cell.resetCounters();
+        await step(cell, op, resolveInput(inputs, op, it));
+        values.push(cell.returned());
+      }
       // The machine-readable half, in the ONE format every cell prints, so `run-cells.sh` can hold the
       // ten cells to the same statements and rows per op instead of ten human tables being eyeballed.
-      console.log(`proof,${CSV_CELL[mode]},${dialect},${op},${got},${rows ?? ''}`);
+      console.log(`proof,${CSV_CELL[mode]},${dialect},${op},${got},${rows ?? ''},${values.join('/')}`);
       const rowNote = `rows=${rows ?? '—'}`;
       if (got !== want) {
         console.log(`${op.padEnd(20)} ${kind}=${got} MISMATCH (expect ${want})  ${rowNote}`);
@@ -73,8 +85,10 @@ async function safety(mode: Mode, dialect: Dialect): Promise<number> {
   return failed;
 }
 
+// @implements BENCH-1
 async function measure(mode: Mode, dialect: Dialect, reps: number, warmup: number): Promise<void> {
   const cell = await open(mode, dialect);
+  const { inputs } = setupFor(dialect);
   const label = CSV_CELL[mode];
   try {
     console.log('cell,dialect,op,iter,us,rows');
@@ -88,14 +102,14 @@ async function measure(mode: Mode, dialect: Dialect, reps: number, warmup: numbe
       // Off the timed seam by construction, so observing it costs the published latency nothing. It is
       // iteration 0, and warmup/timed start at 1: an op with a UNIQUE column must never see an id twice.
       cell.resetCounters();
-      await step(cell, op, 0);
+      await step(cell, op, resolveInput(inputs, op, 0));
       const rows = cell.rows() ?? '';
-      for (let it = 0; it < warmup; it++) await step(cell, op, it + 1);
+      for (let it = 0; it < warmup; it++) await step(cell, op, resolveInput(inputs, op, it + 1));
       for (let it = 0; it < reps; it++) {
-        const g = it + warmup + 1;
+        const input = resolveInput(inputs, op, it + warmup + 1);
         const t = process.hrtime.bigint();
-        await step(cell, op, g);
-        const us = Number((process.hrtime.bigint() - t) / 1000n);
+        await step(cell, op, input);
+        const us = (Number(process.hrtime.bigint() - t) / 1000).toFixed(3);
         console.log(`${label},${dialect},${op},${it},${us},${rows}`);
       }
     }
@@ -104,17 +118,21 @@ async function measure(mode: Mode, dialect: Dialect, reps: number, warmup: numbe
   }
 }
 
+// @implements BENCH-1
 function parseMode(v: string | undefined): Mode {
   if (!v || !MODES.includes(v as Mode)) throw new Error(`mode must be one of ${MODES.join(' | ')} (got ${v ?? 'nothing'})`);
   return v as Mode;
 }
+// @implements BENCH-1
 function parseDialect(v: string | undefined): Dialect {
   if (!v || !DIALECTS.includes(v as Dialect))
     throw new Error(`dialect must be one of ${DIALECTS.join(' | ')} (got ${v ?? 'nothing'})`);
   return v as Dialect;
 }
 
+// @implements BENCH-1
 const argv = process.argv.slice(2);
+// @implements BENCH-1
 if (argv[0] === 'safety') {
   const failed = await safety(parseMode(argv[1]), parseDialect(argv[2]));
   if (failed > 0) {

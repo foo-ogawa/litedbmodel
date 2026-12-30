@@ -116,6 +116,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// @implements CI-2
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /**
@@ -123,6 +124,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
  * "the root is the right place for this"; the check is bidirectional, so deleting a file means
  * removing its line too.
  */
+// @implements CI-2
 const ROOT_FILES = [
   '.dockerignore',
   '.gitignore',
@@ -133,26 +135,30 @@ const ROOT_FILES = [
   'CLAUDE.md',
   'Dockerfile.test',
   'LICENSE',
-  'NATIVE_RELATION_PLAN.md',
   'README.md',
   'RELEASING.md',
   'SECURITY.md',
   'docker-compose.livedb.yml',
   'docker-compose.test.yml',
+  'docker-compose.tls.yml',
   'embedoc.config.yaml',
   'eslint.config.mjs',
   'livedb-gates.env',
   'package-lock.json',
   'package.json',
+  'speckeeper.config.ts',
+  'ssot.config.yaml',
   'tsconfig.json',
   'tsconfig.tools.json',
   'vitest.config.ts',
 ];
 
 /** Tracked files that are legitimately empty. A python package marker carries no content by design. */
-const EMPTY_FILES = ['python/orm_bench_sdk/__init__.py'];
+// @implements CI-2
+const EMPTY_FILES = ['python/orm_bench_sdk/__init__.py', 'python/tests/userrepo/__init__.py'];
 
 /** git's hash of the empty blob — every zero-byte file in the index has exactly this one. */
+// @implements CI-2
 const EMPTY_BLOB = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
 
 /**
@@ -166,6 +172,7 @@ const EMPTY_BLOB = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
  * `./eslint-plugin/index.js`, a hand-written directory outside `src` that nothing builds, so it has no
  * `src` module and contributes no root.
  */
+// @implements CI-2
 const ENTRY_POINTS = {
   '.': 'src/index.ts',
   './drivers': 'src/drivers/index.ts',
@@ -174,12 +181,15 @@ const ENTRY_POINTS = {
 };
 
 /** The extensions clause E follows imports through, and the ones that may be a root outside `src`. */
+// @implements CI-2
 const JS_LIKE = /\.(?:m|c)?(?:ts|js)$/;
 
 /** The modes an index entry may have. Anything else is clause D — a symlink, or a submodule. */
+// @implements CI-2
 const REGULAR = new Set(['100644', '100755']);
 
 /** Whether `blob` begins with exactly these bytes. Out of range compares as a miss. */
+// @implements CI-2
 const begins = (blob, ...bytes) => bytes.every((b, i) => blob[i] === b);
 
 /**
@@ -187,6 +197,7 @@ const begins = (blob, ...bytes) => bytes.every((b, i) => blob[i] === b);
  * file starts with, `MZ`, are printable ASCII a text file may legitimately begin with — this is the
  * one entry in {@link MAGIC} whose first bytes are not by themselves evidence of anything.
  */
+// @implements CI-2
 const isPE = (blob) => blob.length >= 0x40 && begins(blob.subarray(blob.readUInt32LE(0x3c)), 0x50, 0x45, 0x00, 0x00);
 
 /**
@@ -202,6 +213,7 @@ const isPE = (blob) => blob.length >= 0x40 && begins(blob.subarray(blob.readUInt
  * universal-binary header `0xCAFEBABE` is also the Java class-file magic, which needs no separate
  * entry: a `.class` is build output too.
  */
+// @implements CI-2
 const MAGIC = [
   ['ELF — a Linux executable, a `.so`, or a `.o`', (b) => begins(b, 0x7f, 0x45, 0x4c, 0x46)],
   [
@@ -226,6 +238,7 @@ const MAGIC = [
 ];
 
 /** The index, as `{ mode, sha, path }` — NUL-separated, because a junk filename can contain spaces. */
+// @implements CI-2
 function indexEntries() {
   let out;
   try {
@@ -265,6 +278,7 @@ function indexEntries() {
  * `<sha> blob <size>\n<contents>\n`, so `missing`, a `commit` (a submodule sha) and a short stream all
  * fail the frame and are RED rather than silently absent.
  */
+// @implements CI-2
 function blobsOf(entries) {
   const shas = [...new Set(entries.map((e) => e.sha))];
   let out;
@@ -302,6 +316,7 @@ function blobsOf(entries) {
  * one. `--exclude-per-directory` rather than `--exclude-standard`: see the header. The two fences that
  * make this an INDEX answer are checked at the call site.
  */
+// @implements CI-2
 function ignoredButTracked() {
   try {
     return execFileSync('git', ['ls-files', '-z', '-i', '-c', '--exclude-per-directory=.gitignore'], {
@@ -318,6 +333,7 @@ function ignoredButTracked() {
 }
 
 /** Files in the tree that git does not track and `.gitignore` does not cover. */
+// @implements CI-2
 function untracked() {
   try {
     return execFileSync('git', ['ls-files', '-z', '-o', '--exclude-per-directory=.gitignore'], {
@@ -333,19 +349,28 @@ function untracked() {
   }
 }
 
+// @implements CI-2
 const IGNORE_FILE = (p) => p === '.gitignore' || p.endsWith('/.gitignore');
 
+// @implements CI-2
 const entries = indexEntries();
+// @implements CI-2
 const tracked = new Set(entries.map((e) => e.path));
 // Clause D's split, made here because everything below reads a BLOB, and a symlink's or submodule's
 // entry has none to read: 120000 stores a path, 160000 stores a commit sha.
+// @implements CI-2
 const irregular = entries.filter((e) => !REGULAR.has(e.mode));
+// @implements CI-2
 const regular = entries.filter((e) => REGULAR.has(e.mode));
+// @implements CI-2
 const blobs = blobsOf(regular);
+// @implements CI-2
 const problems = [];
 
 /** A path is reported under the FIRST clause that explains it — one file, one reason, one fix. */
+// @implements CI-2
 const claimed = new Set();
+// @implements CI-2
 const take = (paths) => {
   const mine = [...new Set(paths)].filter((p) => !claimed.has(p)).sort();
   for (const p of mine) claimed.add(p);
@@ -353,9 +378,13 @@ const take = (paths) => {
 };
 
 // ── A. the root inventory, both directions ──────────────────────────────────
+// @implements CI-2
 const rootNow = entries.map((e) => e.path).filter((p) => !p.includes('/'));
+// @implements CI-2
 const unexpected = rootNow.filter((p) => !ROOT_FILES.includes(p)).sort();
+// @implements CI-2
 const vanished = ROOT_FILES.filter((p) => !tracked.has(p)).sort();
+// @implements CI-2
 if (unexpected.length > 0) {
   problems.push(
     `${unexpected.length} tracked file(s) at the repository root are not in this script's ROOT_FILES:\n` +
@@ -374,6 +403,7 @@ if (vanished.length > 0) {
 
 // ── B. build output ─────────────────────────────────────────────────────────
 // B1, by path: a `target/` whose parent holds a Cargo.toml — cargo's output dir, by its manifest.
+// @implements CI-2
 const cargoOut = take(
   entries
     .map((e) => e.path)
@@ -387,6 +417,7 @@ const cargoOut = take(
       return false;
     }),
 );
+// @implements CI-2
 if (cargoOut.length > 0) {
   const dirs = [...new Set(cargoOut.map((p) => p.slice(0, p.indexOf('/target/') + 8)))];
   problems.push(
@@ -398,6 +429,7 @@ if (cargoOut.length > 0) {
 }
 // B1, by path: what the repository's own `.gitignore` set declares is not source. Both fences first —
 // the answer must be the one the COMMITTED .gitignore files give, or this rule is not an index rule.
+// @implements CI-2
 const driftedIgnores = regular
   .filter((e) => IGNORE_FILE(e.path))
   .filter((e) => {
@@ -411,7 +443,9 @@ const driftedIgnores = regular
   })
   .map((e) => e.path)
   .sort();
+// @implements CI-2
 const addedIgnores = untracked().filter(IGNORE_FILE).sort();
+// @implements CI-2
 if (driftedIgnores.length > 0 || addedIgnores.length > 0) {
   problems.push(
     `${driftedIgnores.length + addedIgnores.length} \`.gitignore\` file(s) in this tree are not the ones the index holds, so the rule below would be judged against an ignore set this repository does not declare:\n` +
@@ -423,7 +457,9 @@ if (driftedIgnores.length > 0 || addedIgnores.length > 0) {
       `      hide exactly the \`git add -f\` this is looking for, so it is red rather than trusted.`,
   );
 }
+// @implements CI-2
 const forceAdded = take(ignoredButTracked());
+// @implements CI-2
 if (forceAdded.length > 0) {
   problems.push(
     `${forceAdded.length} tracked file(s) are matched by this repository's own \`.gitignore\` — they can only have been added with \`git add -f\`:\n` +
@@ -434,7 +470,9 @@ if (forceAdded.length > 0) {
   );
 }
 // B2, by content: what the blob IS. Not what its mode says, and not what its name says.
+// @implements CI-2
 const notSource = new Map();
+// @implements CI-2
 for (const e of regular) {
   const blob = blobs.get(e.sha);
   const format = MAGIC.find(([, is]) => is(blob));
@@ -442,7 +480,9 @@ for (const e of regular) {
   if (format) notSource.set(e.path, `begins with the magic number of ${format[0]}`);
   else if (nul !== -1) notSource.set(e.path, `binary — a NUL byte at offset ${nul} of ${blob.length}`);
 }
+// @implements CI-2
 const artifacts = take([...notSource.keys()]);
+// @implements CI-2
 if (artifacts.length > 0) {
   problems.push(
     `${artifacts.length} tracked file(s) are BUILD OUTPUT by their contents — the blob is not source text:\n` +
@@ -454,9 +494,11 @@ if (artifacts.length > 0) {
   );
 }
 // B3: staged executable, and its blob is neither a script nor a binary the rule above could name.
+// @implements CI-2
 const unclassifiable = take(
   regular.filter((e) => e.mode === '100755' && !notSource.has(e.path) && blobs.get(e.sha).subarray(0, 2).toString('latin1') !== '#!').map((e) => e.path),
 );
+// @implements CI-2
 if (unclassifiable.length > 0) {
   problems.push(
     `${unclassifiable.length} tracked file(s) are staged EXECUTABLE (100755) but their blobs are neither \`#!\` scripts nor any binary format this script knows:\n` +
@@ -474,12 +516,16 @@ if (unclassifiable.length > 0) {
 }
 
 // ── C. empty files, both directions ─────────────────────────────────────────
+// @implements CI-2
 const emptyNow = new Set(entries.filter((e) => e.sha === EMPTY_BLOB).map((e) => e.path));
+// @implements CI-2
 const empties = take([...emptyNow].filter((p) => !EMPTY_FILES.includes(p)));
 // The reverse: an exemption that has outlived its file. ROOT_FILES and check-go-fmt's GENERATED are
 // both checked this way; EMPTY_FILES was not, so a path-specific licence to be empty would have stayed
 // in force after the file stopped being empty — or stopped existing.
+// @implements CI-2
 const stillExempt = EMPTY_FILES.filter((p) => !emptyNow.has(p)).sort();
+// @implements CI-2
 if (empties.length > 0) {
   problems.push(
     `${empties.length} tracked file(s) are EMPTY and not in EMPTY_FILES:\n` +
@@ -496,6 +542,7 @@ if (stillExempt.length > 0) {
 }
 
 // ── D. every entry is a regular file ────────────────────────────────────────
+// @implements CI-2
 if (irregular.length > 0) {
   problems.push(
     `${irregular.length} index entr${irregular.length === 1 ? 'y is' : 'ies are'} not a REGULAR FILE:\n` +
@@ -533,7 +580,9 @@ if (irregular.length > 0) {
 // specifiers, static and relative only. Crude in the RED direction — an import form it fails to see
 // makes a file look unreached, which is a false alarm someone must answer, never a silent pass. A
 // dynamic `import(variable)` is the one shape that would need a real parser, and it too errs red.
+// @implements CI-2
 const srcTs = regular.map((e) => e.path).filter((p) => p.startsWith('src/') && p.endsWith('.ts'));
+// @implements CI-2
 if (srcTs.length > 0) {
   const pkg = JSON.parse(blobs.get(entries.find((e) => e.path === 'package.json').sha).toString('utf8'));
   const named = Object.keys(ENTRY_POINTS);
@@ -598,6 +647,7 @@ if (srcTs.length > 0) {
   }
 }
 
+// @implements CI-2
 if (problems.length > 0) {
   console.error('❌ the git index holds files nobody meant to commit:\n');
   for (const p of problems) console.error(`  ${p}\n`);

@@ -14,6 +14,7 @@
  * Different database drivers may have different implementations.
  * @internal
  */
+// @implements COL-2
 export interface TypeCastFunctions {
   castToDatetime(val: unknown): Date | null;
   castToBoolean(val: unknown): boolean | null;
@@ -21,18 +22,31 @@ export interface TypeCastFunctions {
   castToNumericArray(val: unknown): (number | null)[];
   castToStringArray(val: unknown): string[];
   castToBooleanArray(val: unknown): (boolean | null)[];
-  castToDatetimeArray(val: unknown): (Date | null)[];
   castToJson(val: unknown): unknown;
 }
 
 // ============================================
 // Default Implementation (Database Agnostic)
 // ============================================
+/**
+ * An element of an integer list, as `intArray()` gives it: a number. One beyond the safe integers fails: no number is it.
+ */
+// @implements COL-2
+export function arrayInteger(v: unknown): number {
+  if (typeof v === 'number' && Number.isSafeInteger(v)) return v;
+  // A number is not read through its text: 1e21 would be read as 1.
+  const n = typeof v === 'number' ? Math.trunc(v) : parseInt(String(v), 10);
+  if (Number.isNaN(n)) return 0;
+  if (!Number.isSafeInteger(n)) throw new Error(`intArray: ${String(v)} is beyond the safe integers, so no number holds it`);
+  return n;
+}
+
 
 /**
  * Default type cast implementation that works for most databases.
  * This is used when no specific driver is configured.
  */
+// @implements COL-2
 export const defaultTypeCast: TypeCastFunctions = {
   castToDatetime(val: unknown): Date | null {
     if (val === null || val === undefined) return null;
@@ -59,26 +73,18 @@ export const defaultTypeCast: TypeCastFunctions = {
   castToIntegerArray(val: unknown): number[] {
     if (val === null || val === undefined) return [];
     if (Array.isArray(val)) {
-      return val.map((v) => {
-        const n = parseInt(String(v), 10);
-        return isNaN(n) ? 0 : n;
-      });
+      return val.map(arrayInteger);
     }
     if (typeof val === 'string') {
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(val);
-        if (Array.isArray(parsed)) {
-          return parsed.map((v) => {
-            const n = parseInt(String(v), 10);
-            return isNaN(n) ? 0 : n;
-          });
-        }
+        parsed = JSON.parse(val);
       } catch {
         // Try PostgreSQL array format
-        return parsePostgresArray(val).map((v) => {
-          const n = parseInt(v, 10);
-          return isNaN(n) ? 0 : n;
-        });
+        return parsePostgresArray(val).map(arrayInteger);
+      }
+      if (Array.isArray(parsed)) {
+        return parsed.map(arrayInteger);
       }
     }
     return [];
@@ -146,23 +152,6 @@ export const defaultTypeCast: TypeCastFunctions = {
     return [];
   },
 
-  castToDatetimeArray(val: unknown): (Date | null)[] {
-    if (val === null || val === undefined) return [];
-    if (Array.isArray(val)) {
-      return val.map((v) => defaultTypeCast.castToDatetime(v));
-    }
-    if (typeof val === 'string') {
-      try {
-        const parsed = JSON.parse(val);
-        if (Array.isArray(parsed)) {
-          return parsed.map((v) => defaultTypeCast.castToDatetime(v));
-        }
-      } catch {
-        return parsePostgresArray(val).map((v) => defaultTypeCast.castToDatetime(v));
-      }
-    }
-    return [];
-  },
 
   // A string is JSON text to decode; any other value is already a JSON value
   castToJson(val: unknown): unknown {
@@ -177,9 +166,11 @@ export const defaultTypeCast: TypeCastFunctions = {
 };
 
 /**
- * Parse PostgreSQL array literal string
+ * The elements of a PostgreSQL array literal, `null` for an unquoted `NULL` as `pg` reads a `text[]`; a quoted `"NULL"` is
+ * that text. `pg` leaves an array of a type it has no parser for (an enum) as such a literal.
  */
-function parsePostgresArray(literal: string): string[] {
+// @implements COL-2, COL-8-1
+export function pgArrayElements(literal: string): (string | null)[] {
   if (!literal || literal === '{}') return [];
 
   let content = literal.trim();
@@ -189,8 +180,9 @@ function parsePostgresArray(literal: string): string[] {
 
   if (content === '') return [];
 
-  const result: string[] = [];
+  const result: (string | null)[] = [];
   let current = '';
+  let quoted = false;
   let inQuotes = false;
   let escaped = false;
 
@@ -210,27 +202,47 @@ function parsePostgresArray(literal: string): string[] {
 
     if (char === '"') {
       inQuotes = !inQuotes;
+      quoted = true;
       continue;
     }
 
     if (char === ',' && !inQuotes) {
-      result.push(current);
+      result.push(!quoted && current === 'NULL' ? null : current);
       current = '';
+      quoted = false;
       continue;
     }
 
     current += char;
   }
 
-  result.push(current);
+  result.push(!quoted && current === 'NULL' ? null : current);
 
   return result;
+}
+
+/**
+ * The list of a JSON text. Where it holds an integer beyond the safe integers, each integer is given as its text, which no
+ * `number` would hold exactly. A list with other than integers and nulls is as `JSON.parse` gives it.
+ */
+// @implements COL-8-1
+export function jsonIntegerList(text: string): unknown {
+  const list: unknown = JSON.parse(text);
+  if (!Array.isArray(list) || list.every((x) => typeof x !== 'number' || Number.isSafeInteger(x))) return list;
+  return /^\s*\[[\s\d,nul-]*\]\s*$/.test(text) ? text.match(/-?\d+|null/g)!.map((e) => (e === 'null' ? null : e)) : list;
+}
+
+/** {@link pgArrayElements} for the array casts, which give an unquoted `NULL` as that text. */
+// @implements COL-2
+function parsePostgresArray(literal: string): string[] {
+  return pgArrayElements(literal).map((e) => e ?? 'NULL');
 }
 
 // ============================================
 // Global Type Cast Provider
 // ============================================
 
+// @implements COL-2
 let currentTypeCast: TypeCastFunctions = defaultTypeCast;
 
 /**
@@ -238,22 +250,16 @@ let currentTypeCast: TypeCastFunctions = defaultTypeCast;
  * Call this when initializing the database connection.
  * @internal
  */
+// @implements COL-2, CONF-1
 export function setTypeCastImpl(impl: TypeCastFunctions): void {
   currentTypeCast = impl;
-}
-
-/**
- * Reset to default type cast implementation.
- * @internal
- */
-export function resetTypeCastImpl(): void {
-  currentTypeCast = defaultTypeCast;
 }
 
 /**
  * Get the current type cast implementation.
  * @internal
  */
+// @implements COL-2
 export function getTypeCast(): TypeCastFunctions {
   return currentTypeCast;
 }
@@ -262,47 +268,20 @@ export function getTypeCast(): TypeCastFunctions {
 // Exported Functions (Use Current Implementation)
 // ============================================
 
-/** @internal */
+/** Cast a value to Date or null */
+// @implements COL-2
 export function castToDatetime(val: unknown): Date | null {
   return currentTypeCast.castToDatetime(val);
 }
 
-/** @internal */
-export function castToBoolean(val: unknown): boolean | null {
-  return currentTypeCast.castToBoolean(val);
-}
-
-/** @internal */
-export function castToIntegerArray(val: unknown): number[] {
-  return currentTypeCast.castToIntegerArray(val);
-}
-
-/** @internal */
-export function castToNumericArray(val: unknown): (number | null)[] {
-  return currentTypeCast.castToNumericArray(val);
-}
-
-/** @internal */
-export function castToStringArray(val: unknown): string[] {
-  return currentTypeCast.castToStringArray(val);
-}
-
-/** @internal */
-export function castToBooleanArray(val: unknown): (boolean | null)[] {
-  return currentTypeCast.castToBooleanArray(val);
-}
-
-/** @internal */
-export function castToDatetimeArray(val: unknown): (Date | null)[] {
-  return currentTypeCast.castToDatetimeArray(val);
-}
-
-/** @internal */
+/** A json / jsonb column's value */
+// @implements COL-2
 export function castToJson(val: unknown): unknown {
   return currentTypeCast.castToJson(val);
 }
 
 /** Format Date as YYYY-MM-DD using local time components */
+// @implements COL-7
 export function formatLocalDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -311,10 +290,18 @@ export function formatLocalDate(d: Date): string {
 }
 
 /** Format Date as YYYY-MM-DD using UTC components */
+// @implements COL-7
 export function formatUTCDate(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+/** Format Date as YYYY-MM-DD HH:MM:SS.mmm using local time components */
+// @implements GEN-4-1
+export function formatLocalDateTime(d: Date): string {
+  const p = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${formatLocalDate(d)} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 }
 

@@ -2,33 +2,10 @@
 
 # Class: Values\<Model\>
 
-Defined in: [Column.ts:598](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L598)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Type-safe builder for update/create value pairs.
 Use array literals for static values, builder for dynamic construction.
-
-## Example
-
-```typescript
-// Static values - use array literal directly (type-checked)
-await User.create([
-  [User.name, 'John'],
-  [User.email, 'john@example.com'],
-]);
-
-// Dynamic construction - use Values builder
-const updates = new Values<User>();
-if (body.name) updates.add(User.name, body.name);
-if (body.email) updates.add(User.email, body.email);
-await User.update([[User.id, id]], updates.build());
-
-// Mixed: initial values + dynamic additions
-const values = new Values<User>([
-  [User.created_at, new Date()],
-]);
-if (body.name) values.add(User.name, body.name);
-await User.create(values.build());
-```
 
 ## Type Parameters
 
@@ -44,7 +21,7 @@ await User.create(values.build());
 new Values(initial?: readonly (readonly [Column<any, Model>, unknown])[]): Values<Model>;
 ```
 
-Defined in: [Column.ts:604](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L604)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Create a Values builder, optionally with initial pairs.
 
@@ -62,7 +39,7 @@ Create a Values builder, optionally with initial pairs.
 get length(): number;
 ```
 
-Defined in: [Column.ts:628](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L628)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Get the number of pairs.
 
@@ -75,10 +52,10 @@ Get the number of pairs.
 ### add()
 
 ```ts
-add<V>(column: Column<V, Model>, value: V | null | undefined): this;
+add<V>(column: Column<V, Model>, value: WriteValue<TypeOfColumn<V>> | null | undefined | SkipType): this;
 ```
 
-Defined in: [Column.ts:613](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L613)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Add a type-safe column-value pair.
 
@@ -93,7 +70,62 @@ Add a type-safe column-value pair.
 | Parameter | Type |
 | ------ | ------ |
 | `column` | [`Column`](../interfaces/Column.md)`<V, Model>` |
-| `value` | `V \| null \| undefined` |
+| `value` | [`WriteValue`](../README.md#writevalue)`<TypeOfColumn<V>> \| null \| undefined \|`[`SkipType`](../README.md#skiptype) |
+
+#### Returns
+
+`this`
+
+***
+
+```ts
+add<V, X extends string | number | object | null | undefined | SkipType>(column: Column<V, Model>, value: X & (Widened<TypeOfColumn<V>, X> | null | undefined | SkipType)): this;
+```
+
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
+
+Add a type-safe column-value pair.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `V` |
+| `X extends string \| number \| object \| null \| undefined \| SkipType` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `column` | [`Column`](../interfaces/Column.md)`<V, Model>` |
+| `value` | `X & (Widened<TypeOfColumn<V>, X> \| null \| undefined \|`[`SkipType`](../README.md#skiptype)`)` |
+
+#### Returns
+
+`this`
+
+***
+
+```ts
+add<X>(column: Column<any, Model>, value: Unchecked<X>): this;
+```
+
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
+
+Add a type-safe column-value pair.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `X` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `column` | [`Column`](../interfaces/Column.md)`<any, Model>` |
+| `value` | `Unchecked<X>` |
 
 #### Returns
 
@@ -107,7 +139,7 @@ Add a type-safe column-value pair.
 build(): readonly (readonly [Column<any, any>, unknown])[];
 ```
 
-Defined in: [Column.ts:621](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L621)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Build the final array for use with update/create.
 
@@ -115,3 +147,17 @@ Build the final array for use with update/create.
 
 `readonly (readonly [`[`Column`](../interfaces/Column.md)`<any, any>, unknown])[]`
 
+
+<!--@embedoc:api_examples name="Values"-->
+## Examples
+
+```ts
+const values = new Values<UserModel>();
+values.add(User.name, input.name);
+values.add(User.email, input.email);
+if (input.age !== undefined) values.add(User.age, input.age);
+await DBModel.transaction(() => User.create(values.build()));
+
+const found = await User.find([[User.name, input.name]]);
+```
+<!--@embedoc:end-->

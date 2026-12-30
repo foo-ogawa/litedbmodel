@@ -5,7 +5,7 @@
  * an application's requests do. The reader and the writer are two DIFFERENT databases with different
  * rows, so which one a read was served from is visible in the rows it returns — no pool is mocked.
  *
- *   - writer-sticky: a request (a `Middleware.run` scope) that committed reads its own row from the
+ *   - the writer of a request: a request (a `Middleware.run` scope) that committed reads its own row from the
  *     writer — also when the commit happened in a function it awaited, after an `await` — while
  *     requests running at the same time keep reading from the reader; outside a request scope a read
  *     after a commit goes to the reader. Covered on the SCP path and on the v1 path (a registered
@@ -33,7 +33,7 @@ const readerConfig = { ...pgConfig, database: READER_DB };
 
 @model('cr_items')
 class CrItemModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() label?: string;
 }
 const CrItem = CrItemModel.asModel();
@@ -67,6 +67,7 @@ async function serve(handler: (path: string) => Promise<unknown>): Promise<{ get
   };
 }
 
+// @verifies RW-2-01, MW-2-01, FR-006-01, CONF-8, SQL-3-02, FR-018-01
 describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)', () => {
   beforeAll(async () => {
     await adminQuery(pgConfig.database, `DROP DATABASE IF EXISTS ${READER_DB}`);
@@ -90,8 +91,8 @@ describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)',
   });
 
   /** A writer request commits its row, then reads; reader requests only read, at the same time. */
-  async function stickyScenario(): Promise<void> {
-    DBModel.setConfig(readerConfig, { writerConfig: pgConfig, writerStickyDuration: 5000 });
+  async function writerScenario(): Promise<void> {
+    DBModel.setConfig(readerConfig, { writerConfig: pgConfig });
     // Commits in a function the request awaits, after an `await` of its own.
     const commitAfterAwait = async (id: string) => {
       await Promise.resolve();
@@ -153,23 +154,26 @@ describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)',
     }
   }
 
-  it('writer-sticky is per request on the SCP path', async () => {
-    await stickyScenario();
+  // @verifies FR-018-03
+  it('the writer a request used is per request on the SCP path', async () => {
+    await writerScenario();
   });
 
-  it('writer-sticky is per request on the v1 path', async () => {
+  // @verifies FR-018-03
+  it('the writer a request used is per request on the v1 path', async () => {
     DBModel.use(DBModel.createMiddleware({})); // any middleware routes DBModel through the v1 path
-    await stickyScenario();
+    await writerScenario();
   });
 
-  it('outside a request scope, a read after a commit goes to the reader', async () => {
-    DBModel.setConfig(readerConfig, { writerConfig: pgConfig, writerStickyDuration: 5000 });
+  it('a request that committed reads its own row from the writer (each HTTP request is a request scope)', async () => {
+    DBModel.setConfig(readerConfig, { writerConfig: pgConfig });
     const app = await serve(async () => {
       await DBModel.transaction(() => CrItem.create([[CrItem.label, 'no-scope']]));
       return labels();
     });
     try {
-      expect((await app.get('/')).body).toEqual([READER_ROW]);
+      // each HTTP request is a request scope: the request used the writer, so its read stays on the writer
+      expect((await app.get('/')).body).toEqual(['no-scope']);
     } finally {
       await app.close();
     }
@@ -213,6 +217,7 @@ describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)',
     }
   });
 
+  // @verifies FR-006-03
   it('v1-path transactions at the same time each see only their own uncommitted row', async () => {
     DBModel.setConfig(pgConfig);
     DBModel.use(DBModel.createMiddleware({}));
@@ -253,6 +258,7 @@ describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)',
   });
 
   for (const path of ['SCP', 'v1'] as const) {
+    // @verifies FR-008-05, FR-008-06
     it(`execute(): DDL / maintenance outside a transaction and a writing function inside one run on the writer (${path} path)`, async () => {
       // The table and the function exist only on the writer, so a statement sent to the reader fails.
       await adminQuery(pgConfig.database, 'DROP TABLE IF EXISTS cr_maint; CREATE TABLE cr_maint (id int, at timestamptz)');

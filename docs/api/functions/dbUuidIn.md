@@ -6,16 +6,9 @@
 function dbUuidIn(values: string[]): DBCastArray;
 ```
 
-Defined in: [DBValues.ts:739](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L739)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create a type-cast UUID array for IN clause
-
-## Example
-
-```typescript
-await User.find([[User.id, dbUuidIn(['uuid1', 'uuid2'])]]);
-// → WHERE id IN (?::uuid, ?::uuid)
-```
 
 ## Parameters
 
@@ -25,5 +18,9 @@ await User.find([[User.id, dbUuidIn(['uuid1', 'uuid2'])]]);
 
 ## Returns
 
-`DBCastArray`
+[`DBCastArray`](../classes/DBCastArray.md)
 
+
+<!--@embedoc:api_examples name="dbUuidIn"-->
+<!-- no example -->
+<!--@embedoc:end-->

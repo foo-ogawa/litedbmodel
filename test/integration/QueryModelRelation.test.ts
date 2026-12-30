@@ -16,8 +16,8 @@ function defineModels(driver: keyof typeof configs) {
 
   @model('qmr_parent')
   class ParentModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() grp?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() grp?: bigint;
     @hasMany(() => [Parent.id, Named.parent_id], { order: () => Named.id.asc() })
     declare all: Promise<NamedModel[]>;
     @hasMany(() => [Parent.id, Named.parent_id], { limit: 2, order: () => Named.id.asc() })
@@ -35,10 +35,10 @@ function defineModels(driver: keyof typeof configs) {
   @model('qmr_child')
   class NamedModel extends Base {
     static QUERY = sql`SELECT * FROM qmr_child WHERE state = ${'open'}`;
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() parent_id?: number;
-    @column.number() grp?: number;
-    @column.number() score?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() parent_id?: bigint;
+    @column.bigint() grp?: bigint;
+    @column.bigint() score?: bigint;
   }
   const Named = NamedModel as typeof NamedModel & ColumnsOf<NamedModel>;
 
@@ -46,10 +46,10 @@ function defineModels(driver: keyof typeof configs) {
   @model('qmr_open')
   class DerivedModel extends Base {
     static QUERY = sql`SELECT * FROM qmr_child WHERE state = ${'open'}`;
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() parent_id?: number;
-    @column.number() grp?: number;
-    @column.number() score?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() parent_id?: bigint;
+    @column.bigint() grp?: bigint;
+    @column.bigint() score?: bigint;
   }
   const Derived = DerivedModel as typeof DerivedModel & ColumnsOf<DerivedModel>;
   return { Base, Parent, Derived };
@@ -57,6 +57,7 @@ function defineModels(driver: keyof typeof configs) {
 
 afterAll(() => closeAllPools());
 
+// @verifies QM-1-01, REL-3-01, FR-035-01
 describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (driver) => {
   let m: ReturnType<typeof defineModels>;
 
@@ -99,6 +100,7 @@ describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (driver) => {
   });
 });
 
+// @verifies QM-1
 it('buildSelectSQL puts the QUERY beside a custom CTE, once', () => {
   const { Derived } = defineModels('sqlite');
   const query = "SELECT * FROM qmr_child WHERE state = ?";

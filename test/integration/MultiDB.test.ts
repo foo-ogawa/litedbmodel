@@ -3,7 +3,6 @@
  *
  * These tests verify:
  * - Reader/Writer connection separation
- * - Writer sticky after transaction
  * - withWriter() for explicit writer access
  * - Write operation protection (must use transaction)
  * - createDBBase() for multi-database support
@@ -14,7 +13,7 @@
  */
 
 import 'reflect-metadata';
-import { describe, it, expect, beforeAll, afterAll, beforeEach, aroundEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, aroundEach } from 'vitest';
 import {
   DBModel,
   model,
@@ -32,53 +31,10 @@ import {
 aroundEach(async (runTest) => {
   await Middleware.run(() => runTest());
 });
-import type { DBConfig, ExecuteResult } from '../../src';
+import type { DBConfig } from '../../src';
 
 // Skip integration tests if SKIP_INTEGRATION_TESTS=1 is set
 const skipIntegrationTests = process.env.SKIP_INTEGRATION_TESTS === '1';
-
-// ============================================
-// SQL Logger Middleware (for testing connection routing)
-// ============================================
-
-interface QueryLogEntry {
-  sql: string;
-  params?: unknown[];
-  timestamp: number;
-}
-
-class SqlLoggerMiddleware extends Middleware {
-  private queries: QueryLogEntry[] = [];
-
-  init(): void {
-    this.queries = [];
-  }
-
-  async execute(
-    next: (sql: string, params?: unknown[]) => Promise<ExecuteResult>,
-    sql: string,
-    params?: unknown[]
-  ): Promise<ExecuteResult> {
-    this.queries.push({
-      sql,
-      params,
-      timestamp: Date.now(),
-    });
-    return next(sql, params);
-  }
-
-  getQueries(): QueryLogEntry[] {
-    return [...this.queries];
-  }
-
-  get queryCount(): number {
-    return this.queries.length;
-  }
-
-  clear(): void {
-    this.queries = [];
-  }
-}
 
 // ============================================
 // Test Configuration
@@ -104,18 +60,18 @@ const testWriterConfig: DBConfig = {
 
 @model('multi_users')
 class MultiUserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
-  @column.number() tenant_id?: number;
+  @column.bigint() tenant_id?: bigint;
 }
 const MultiUser = MultiUserModel as typeof MultiUserModel & ColumnsOf<MultiUserModel>;
 type MultiUser = MultiUserModel;
 
 @model('multi_posts')
 class MultiPostModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
 
@@ -191,12 +147,11 @@ async function cleanupTestTables(): Promise<void> {
 // Write Protection Tests
 // ============================================
 
+// @verifies TX-9-01
 describe.skipIf(skipIntegrationTests)('Write Protection', () => {
   beforeAll(async () => {
     DBModel.setConfig(testConfig, {
       writerConfig: testWriterConfig,
-      useWriterAfterTransaction: true,
-      writerStickyDuration: 5000,
     });
     await setupTestTables();
   });
@@ -248,7 +203,7 @@ describe.skipIf(skipIntegrationTests)('Write Protection', () => {
       });
 
       expect(result).not.toBeNull();
-      const userId = result!.values[0][0] as number;
+      const userId = result!.values[0][0] as bigint;
       expect(userId).toBeDefined();
 
       const user = await MultiUser.findOne([[MultiUser.id, userId]]);
@@ -293,7 +248,7 @@ describe.skipIf(skipIntegrationTests)('Write Protection', () => {
           [MultiUser.email, uniqueEmail],
         ], { returning: true });
       });
-      const userId = result!.values[0][0] as number;
+      const userId = result!.values[0][0] as bigint;
 
       // Delete
       const deleted = await DBModel.transaction(async () => {
@@ -310,12 +265,11 @@ describe.skipIf(skipIntegrationTests)('Write Protection', () => {
 // withWriter() Tests
 // ============================================
 
+// @verifies RW-3
 describe.skipIf(skipIntegrationTests)('withWriter()', () => {
   beforeAll(async () => {
     DBModel.setConfig(testConfig, {
       writerConfig: testWriterConfig,
-      useWriterAfterTransaction: false, // Disable sticky for these tests
-      writerStickyDuration: 0,
     });
     await setupTestTables();
   });
@@ -350,7 +304,7 @@ describe.skipIf(skipIntegrationTests)('withWriter()', () => {
     });
 
     expect(user).not.toBeNull();
-    expect(user!.id).toBe(1);
+    expect(user!.id).toBe(1n);
   });
 
   it('should report inWriterContext correctly', async () => {
@@ -365,63 +319,10 @@ describe.skipIf(skipIntegrationTests)('withWriter()', () => {
 });
 
 // ============================================
-// Writer Sticky Tests
-// ============================================
-
-describe.skipIf(skipIntegrationTests)('Writer Sticky', () => {
-  beforeAll(async () => {
-    DBModel.setConfig(testConfig, {
-      writerConfig: testWriterConfig,
-      useWriterAfterTransaction: true,
-      writerStickyDuration: 100, // Short duration for testing
-    });
-    await setupTestTables();
-
-    // Register logger middleware
-    DBModel.use(SqlLoggerMiddleware);
-  });
-
-  afterAll(async () => {
-    DBModel.removeMiddleware(SqlLoggerMiddleware);
-    await cleanupTestTables();
-    await closeAllPools();
-  });
-
-  beforeEach(() => {
-    SqlLoggerMiddleware.getCurrentContext().clear();
-  });
-
-  it('should use writer after transaction (within sticky duration)', async () => {
-    // Execute a transaction
-    await DBModel.transaction(async () => {
-      await DBModel.execute('SELECT 1');
-    });
-
-    // Immediate read should use writer (sticky)
-    const users = await MultiUser.find([[MultiUser.id, 1]]);
-    expect(users.length).toBe(1);
-  });
-
-  it('should support per-transaction useWriterAfterTransaction override', async () => {
-    // Transaction with useWriterAfterTransaction: false
-    await DBModel.transaction(
-      async () => {
-        await DBModel.execute('SELECT 1');
-      },
-      { useWriterAfterTransaction: false }
-    );
-
-    // This should NOT trigger sticky (per-transaction override)
-    // The behavior is the same (query succeeds), but internally uses reader
-    const users = await MultiUser.find([[MultiUser.id, 1]]);
-    expect(users.length).toBe(1);
-  });
-});
-
-// ============================================
 // createDBBase() Tests
 // ============================================
 
+// @verifies MDB-1-01
 describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
   // Create two independent database base classes
   // (In real usage, these would connect to different databases)
@@ -432,14 +333,10 @@ describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
     // Create base classes with independent configurations
     BaseDB = DBModel.createDBBase(testConfig, {
       writerConfig: testWriterConfig,
-      useWriterAfterTransaction: true,
-      writerStickyDuration: 5000,
     });
 
     CmsDB = DBModel.createDBBase(testConfig, {
       writerConfig: testWriterConfig,
-      useWriterAfterTransaction: true,
-      writerStickyDuration: 5000,
     });
   });
 
@@ -466,6 +363,7 @@ describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
   });
 
   describe('Independent Transaction Contexts', () => {
+    // @verifies TX-10-02
     it('should have independent inTransaction() state', async () => {
       expect(BaseDB.inTransaction()).toBe(false);
       expect(CmsDB.inTransaction()).toBe(false);
@@ -478,6 +376,7 @@ describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
       expect(BaseDB.inTransaction()).toBe(false);
     });
 
+    // @verifies TX-10-02
     it('should have nested transactions work independently', async () => {
       await BaseDB.transaction(async () => {
         expect(BaseDB.inTransaction()).toBe(true);
@@ -533,7 +432,8 @@ describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
       expect(cmsResult.rows[0].val).toBe(2n);
     });
 
-    it('should execute transactions independently', async () => {
+    // @verifies FR-037-01
+    it('should execute transactions independently on postgres', async () => {
       let baseCommitted = false;
       let cmsCommitted = false;
 
@@ -555,6 +455,26 @@ describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
 
       expect(baseCommitted).toBe(true);
       expect(cmsCommitted).toBe(true);
+    });
+
+    // @verifies MDB-1, REQ-2
+    it.each([['with a middleware', true], ['without one', false]])('a base runs its statements and transactions inside a transaction of another base of the same config, %s', async (_name, through) => {
+      const connection = async (Base: typeof DBModel): Promise<unknown> => (await Base.execute('SELECT pg_backend_pid() AS id')).rows[0].id;
+      const Passing = DBModel.createMiddleware({});
+      if (through) DBModel.use(Passing);
+      try {
+        const [own, read, written, after] = await BaseDB.transaction(async () => [
+          await connection(BaseDB),
+          await connection(CmsDB),
+          await CmsDB.transaction(() => connection(CmsDB)),
+          await connection(BaseDB),
+        ]);
+        expect(after).toBe(own);
+        expect([read, written]).not.toContain(own); // outside the transaction of BaseDB
+        await connection(CmsDB); // the request goes on
+      } finally {
+        DBModel.removeMiddleware(Passing);
+      }
     });
   });
 
@@ -592,8 +512,8 @@ describe.skipIf(skipIntegrationTests)('createDBBase()', () => {
 // "Core DB" model
 @model('cross_users')
 class CrossUserModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() tenant_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() tenant_id?: bigint;
   @column.text() name?: string;
 
   @hasMany(() => [
@@ -608,10 +528,10 @@ type CrossUser = CrossUserModel;
 // "Orders DB" model
 @model('cross_orders')
 class CrossOrderModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() tenant_id?: number;
-  @column.number() user_id?: number;
-  @column.number() total?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() tenant_id?: bigint;
+  @column.bigint() user_id?: bigint;
+  @column.decimal() total?: string;
 
   @belongsTo(() => [
     [CrossOrder.tenant_id, CrossUser.tenant_id],
@@ -628,10 +548,10 @@ type CrossOrder = CrossOrderModel;
 // "Orders DB" model (composite primary key)
 @model('cross_order_items')
 class CrossOrderItemModel extends DBModel {
-  @column.number({ primaryKey: true }) order_id?: number;
-  @column.number({ primaryKey: true }) product_id?: number;
-  @column.number() quantity?: number;
-  @column.number() price?: number;
+  @column.bigint({ primaryKey: true }) order_id?: bigint;
+  @column.bigint({ primaryKey: true }) product_id?: bigint;
+  @column.bigint() quantity?: bigint;
+  @column.decimal() price?: string;
 
   @belongsTo(() => [CrossOrderItem.order_id, CrossOrder.id])
   declare order: Promise<CrossOrderModel | null>;
@@ -643,6 +563,7 @@ type CrossOrderItem = CrossOrderItemModel;
 // Cross-Database Relations Tests
 // ============================================
 
+// @verifies REL-2-01, RW-1
 describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
   // In a real multi-DB scenario, these models would be in different databases
   // For testing, we simulate by creating models that reference each other
@@ -750,7 +671,7 @@ describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
       // Load orders (composite key: tenant_id + user_id)
       const orders = await user!.orders;
       expect(orders.length).toBe(2);
-      expect(orders.every(o => o.tenant_id === 1 && o.user_id === 1)).toBe(true);
+      expect(orders.every(o => o.tenant_id === 1n && o.user_id === 1n)).toBe(true);
     });
 
     it('should load belongsTo with composite key', async () => {
@@ -759,8 +680,8 @@ describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
 
       const user = await order!.user;
       expect(user).not.toBeNull();
-      expect(user!.tenant_id).toBe(1);
-      expect(user!.id).toBe(1);
+      expect(user!.tenant_id).toBe(1n);
+      expect(user!.id).toBe(1n);
       expect(user!.name).toBe('Tenant1 User1');
     });
 
@@ -780,7 +701,7 @@ describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
       // Access user on third order - different user
       const user3 = await orders[2].user;
       expect(user3).not.toBeNull();
-      expect(user3!.id).toBe(2);
+      expect(user3!.id).toBe(2n);
     });
 
     it('should handle single key relations alongside composite', async () => {
@@ -794,7 +715,7 @@ describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
       // belongsTo from item back to order
       const itemOrder = await items[0].order;
       expect(itemOrder).not.toBeNull();
-      expect(itemOrder!.id).toBe(1);
+      expect(itemOrder!.id).toBe(1n);
     });
 
     it('should correctly isolate by tenant in composite key', async () => {
@@ -809,7 +730,7 @@ describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
       // Should only get orders for tenant 2
       const orders = await tenant2User!.orders;
       expect(orders.length).toBe(1);
-      expect(orders[0].tenant_id).toBe(2);
+      expect(orders[0].tenant_id).toBe(2n);
       // PostgreSQL returns DECIMAL as string
       expect(Number(orders[0].total)).toBe(300);
     });
@@ -841,6 +762,7 @@ describe.skipIf(skipIntegrationTests)('Cross-Database Relations', () => {
 // Integration with Existing Tests
 // ============================================
 
+// @verifies RW-1-01, TX-9-01
 describe.skipIf(skipIntegrationTests)('Backwards Compatibility', () => {
   beforeAll(async () => {
     // Reset to simple config without reader/writer separation

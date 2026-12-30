@@ -2,7 +2,7 @@
 
 # Class: SqlRaw
 
-Defined in: [SqlFragment.ts:59](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L59)
+Defined in: [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts)
 
 Raw SQL string that bypasses parameterization.
 Created via `sql.raw()`. Only usable inside `sql` tagged templates.
@@ -15,7 +15,7 @@ Created via `sql.raw()`. Only usable inside `sql` tagged templates.
 new SqlRaw(value: string): SqlRaw;
 ```
 
-Defined in: [SqlFragment.ts:61](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L61)
+Defined in: [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts)
 
 #### Parameters
 
@@ -27,8 +27,9 @@ Defined in: [SqlFragment.ts:61](https://github.com/foo-ogawa/litedbmodel/blob/ma
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="_tag"></a> `_tag` (readonly) | `"SqlRaw"` |  | [SqlFragment.ts:60](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L60) |
-| <a id="value"></a> `value` (readonly) | `string` |  | [SqlFragment.ts:61](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L61) |
+| <a id="_tag"></a> `_tag` (readonly) | `"SqlRaw"` |  | [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts) |
+| <a id="sql_part"></a> `[SQL_PART]` (readonly) | `true` |  | [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts) |
+| <a id="value"></a> `value` (readonly) | `string` |  | [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts) |
 
 ## Methods
 
@@ -38,9 +39,13 @@ Defined in: [SqlFragment.ts:61](https://github.com/foo-ogawa/litedbmodel/blob/ma
 toString(): string;
 ```
 
-Defined in: [SqlFragment.ts:62](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L62)
+Defined in: [SqlFragment.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts)
 
 #### Returns
 
 `string`
 
+
+<!--@embedoc:api_examples name="SqlRaw"-->
+<!-- no example -->
+<!--@embedoc:end-->

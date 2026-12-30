@@ -8,17 +8,21 @@
  * - Creating relation getters from @hasMany, @belongsTo, @hasOne decorators
  */
 
+// @implements MODEL-1, COL-1
 import 'reflect-metadata';
-import { DBToken } from './DBValues';
-import { type Column, type OrderSpec, createColumn, orderToString, type Conds } from './Column';
+import { DBToken, typeHoldsList } from './DBValues';
+import { type Column, type OrderSpec, createColumn, type CondObject, type Conds } from './Column';
 import { pgArrayLiteral } from './drivers/PostgresHelper';
 import type { DriverTypeCast } from './drivers/types';
 import {
   getTypeCast,
   type TypeCastFunctions,
   formatLocalDate,
+  arrayInteger,
+  pgArrayElements,
+  jsonIntegerList,
 } from './TypeCast';
-import { materializeCell } from './scp/coltype';
+import { materializeCell, named, type BitsAs } from './scp/coltype';
 import type { ModelOptions } from './types';
 
 // ── v1 read type contract (issue #9), aligned to the v2 SCP read de-box ────────
@@ -35,15 +39,16 @@ import type { ModelOptions } from './types';
 // `null`/`undefined` pass through (nullable columns) exactly as `materializeCell` and the prior v1
 // casts did. Fail-closed like v2: a driver cell that cannot be coerced to the declared class throws
 // (a declared BIGINT column returning a non-integer string is a driver-contract violation, not a
-// silent `null`). `@column.date()` already yields a YYYY-MM-DD string (never a Date), `@column.number()`
-// stays a JS `number` (int32/float range is exact), and DECIMAL/NUMERIC ride `@column.number()` or a
-// string column — all already contract-correct, so they are unchanged.
+// silent `null`). `@column.date()` already yields a YYYY-MM-DD string (never a Date), and
+// DECIMAL/NUMERIC (`@column.decimal()`) the exact decimal string.
 
 // ============================================
 // Metadata Keys
 // ============================================
 
+// @implements MODEL-1, COL-1
 const COLUMNS_KEY = Symbol('litedbmodel:columns');
+// @implements REL-2, REL-4
 const RELATIONS_KEY = Symbol('litedbmodel:relations');
 
 // ============================================
@@ -51,20 +56,24 @@ const RELATIONS_KEY = Symbol('litedbmodel:relations');
 // ============================================
 
 /** Type cast of one read value; `model` is the class it is read for, whose driver decides how arrays and JSON arrive. */
-type TypeCastFn = (value: unknown, model: unknown) => unknown;
+// @implements COL-2
+type TypeCastFn = (value: unknown, model: unknown, column?: string) => unknown;
 
 /** The casts of `model`'s own driver. */
+// @implements COL-2, COL-8
 function castsOf(model: unknown): TypeCastFunctions {
   return (model as { _readTypeCast?: () => TypeCastFunctions })._readTypeCast?.() ?? getTypeCast();
 }
 
 /** Serialize function signature (converts JS value to DB value) */
+// @implements COL-6, GEN-4-1
 type SerializeFn = (value: unknown, typeCast?: DriverTypeCast) => unknown;
 
 /** 
  * Column metadata stored by decorators 
  * @internal
  */
+// @implements MODEL-1, COL-1, COL-5
 export interface ColumnMeta {
   columnName: string;
   typeCast?: TypeCastFn;
@@ -81,19 +90,20 @@ export interface ColumnMeta {
    * the values the write itself bound.
    */
   autoIncrement?: boolean;
-  /** The family declares a value that is no list, and has neither a `sqlCast` nor a `baseSqlType` to say so. @internal */
-  oneValue?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   sqlCast?: string;
   /**
    * The SQL-type token a CAST-FREE family declares (`@column.text()` → `TEXT`), so it types the SCP
    * typed-read de-box exactly as a cast-carrying family does: `materializeCell` never mis-reads a
    * string as an int32. A family that already carries a `sqlCast` (`@column.boolean()` / `.bigint()` /
-   * `.uuid()` / …) does not set this — its family already maps to the SQL type — and `@column.number()`
-   * sets neither, because a JS `number` backs an INTEGER as readily as a REAL/DECIMAL; the DBModel read
-   * path pins those to passthrough via the adapter's `columnTypes`. @internal
+   * `.uuid()` / …) does not set this: its family already maps to the SQL type. @internal
    */
   baseSqlType?: string;
+  /**
+   * Of a list: reads an element as a column of its type is read. Generated code reads the list by it, where what is no
+   * list, or no such element, fails; `typeCast` is what `find` reads it by. @internal
+   */
+  element?: TypeCastFn;
 }
 
 // ============================================
@@ -104,65 +114,51 @@ export interface ColumnMeta {
  * Relation type 
  * @internal
  */
+// @implements REL-2
 export type RelationType = 'hasMany' | 'belongsTo' | 'hasOne';
 
 /** 
  * Key pair: [sourceKey, targetKey] 
- * @internal
+ * @category Decorators
  */
+// @implements REL-2
 export type KeyPair = readonly [Column<unknown, unknown>, Column<unknown, unknown>];
 
 /** 
  * Composite key pairs: [[sourceKey1, targetKey1], [sourceKey2, targetKey2], ...] 
- * @internal
+ * @category Decorators
  */
+// @implements REL-2
 export type CompositeKeyPairs = readonly KeyPair[];
 
 /** 
  * Factory function that returns key pair(s) 
- * @internal
+ * @category Decorators
  */
+// @implements REL-2
 export type KeysFactory = () => KeyPair | CompositeKeyPairs;
 
 /** 
  * Relation options (order, where, limit) 
- * @internal
+ * @category Decorators
  */
+// @implements REL-3, LIMIT-1
 export interface RelationDecoratorOptions {
   /** Order by specification */
   order?: () => OrderSpec;
   /** Additional filter conditions */
-  where?: () => Conds;
+  where?: () => Conds | CondObject;
   /**
    * SQL LIMIT for hasMany relations.
    * Limits the number of records returned per parent key.
    * Uses LATERAL JOIN (PostgreSQL) or ROW_NUMBER (MySQL/SQLite) for efficient batch loading.
-   * @example
-   * ```typescript
-   * @hasMany(() => [User.id, Post.author_id], {
-   *   limit: 10,  // Only load 10 posts per user
-   *   order: () => Post.created_at.desc(),
-   * })
-   * declare recentPosts: Promise<Post[]>;
-   * ```
+   * Give `order` with it: without one, which records come back is undefined.
    */
   limit?: number;
   /**
    * Hard limit for hasMany relations (throws exception if exceeded).
    * Overrides the global hasManyHardLimit setting.
    * Set to null to disable the limit check for this relation.
-   * @example
-   * ```typescript
-   * @hasMany(() => [User.id, Post.author_id], {
-   *   hardLimit: 500,  // Throw if user has > 500 posts
-   * })
-   * declare posts: Promise<Post[]>;
-   * 
-   * @hasMany(() => [User.id, Log.user_id], {
-   *   hardLimit: null,  // Allow unlimited logs
-   * })
-   * declare logs: Promise<Log[]>;
-   * ```
    */
   hardLimit?: number | null;
 }
@@ -171,6 +167,7 @@ export interface RelationDecoratorOptions {
  * Relation metadata stored by decorators 
  * @internal
  */
+// @implements REL-2, REL-3
 export interface RelationMeta {
   propertyKey: string;
   type: RelationType;
@@ -186,7 +183,7 @@ export interface RelationMeta {
  * TC39 (standard) decorators carry NO `design:type`: `emitDecoratorMetadata` is a legacy-decorator
  * feature, and esbuild — which powers `tsx`, `vite` and `vitest` — does not implement it even for
  * legacy decorators. A column's type is therefore declared by its `@column.*` FAMILY, which is the
- * single source of truth on every toolchain (`.text()` / `.number()` / `.datetime()` / …). The bare
+ * single source of truth on every toolchain (`.text()` / `.bigint()` / `.datetime()` / …). The bare
  * `@column()` carries no type and is rejected at decoration time — see {@link requireColumnFamily}.
  *
  * Standard decorators reach the class through `context.metadata`: the SAME object is handed to every
@@ -194,6 +191,7 @@ export interface RelationMeta {
  * it when `Symbol.metadata` exists (esbuild always creates it), so the polyfill below — the one the
  * TC39 proposal prescribes — makes the two emits behave identically.
  */
+// @implements COL-1, REL-4
 if (typeof Symbol === 'function' && !(Symbol as { metadata?: symbol }).metadata) {
   // `configurable: true`, as the TC39 proposal's own `Symbol.metadata ??= Symbol('Symbol.metadata')`
   // leaves it: a library has no business locking a global well-known symbol. Locking it made a
@@ -208,6 +206,7 @@ if (typeof Symbol === 'function' && !(Symbol as { metadata?: symbol }).metadata)
 }
 
 /** The TC39 metadata bag, keyed by our own symbols. @internal */
+// @implements COL-1, REL-4
 type MetadataBag = Record<PropertyKey, unknown>;
 
 /**
@@ -216,6 +215,7 @@ type MetadataBag = Record<PropertyKey, unknown>;
  * ({@link classMetadataBag}) rather than registering a column nowhere.
  * @internal
  */
+// @implements COL-1, REL-4
 export interface StandardDecoratorContext {
   readonly kind: string;
   readonly name?: string | symbol;
@@ -229,6 +229,7 @@ export interface StandardDecoratorContext {
  * `kind` probe is the discriminator both emits guarantee.
  * @internal
  */
+// @implements COL-1, REL-4
 function isStandardContext(second: unknown): second is StandardDecoratorContext {
   return typeof second === 'object' && second !== null && typeof (second as { kind?: unknown }).kind === 'string';
 }
@@ -238,6 +239,7 @@ function isStandardContext(second: unknown): second is StandardDecoratorContext 
  * decorator no bag cannot register a column at all, and silently dropping it is exactly the class of
  * defect this file is being repaired for (issue #287) — so it throws, naming the cause.
  */
+// @implements COL-1, REL-4
 function classMetadataBag(context: StandardDecoratorContext, propertyKey: string): MetadataBag {
   const bag = context.metadata;
   if (bag === undefined) {
@@ -258,6 +260,7 @@ function classMetadataBag(context: StandardDecoratorContext, propertyKey: string
  * subclass's columns into its base — and from there into every SIBLING subclass that extends the same
  * decorated base. Both resolvers therefore COPY the inherited map on first write and own the copy.
  */
+// @implements MODEL-1, COL-1
 function legacyColumnMap(constructor: object): Map<string, ColumnMeta> {
   const own = Reflect.getOwnMetadata(COLUMNS_KEY, constructor) as Map<string, ColumnMeta> | undefined;
   if (own !== undefined) return own;
@@ -268,6 +271,7 @@ function legacyColumnMap(constructor: object): Map<string, ColumnMeta> {
 }
 
 /** @see legacyColumnMap */
+// @implements MODEL-1, COL-1
 function standardColumnMap(bag: MetadataBag): Map<string, ColumnMeta> {
   if (!Object.prototype.hasOwnProperty.call(bag, COLUMNS_KEY)) {
     bag[COLUMNS_KEY] = new Map(bag[COLUMNS_KEY] as Map<string, ColumnMeta> | undefined);
@@ -276,6 +280,7 @@ function standardColumnMap(bag: MetadataBag): Map<string, ColumnMeta> {
 }
 
 /** The RELATION list a decorator registers into. Copy-on-inherit, exactly as the column map. */
+// @implements REL-2, REL-4
 function legacyRelationList(constructor: object): RelationMeta[] {
   const own = Reflect.getOwnMetadata(RELATIONS_KEY, constructor) as RelationMeta[] | undefined;
   if (own !== undefined) return own;
@@ -286,6 +291,7 @@ function legacyRelationList(constructor: object): RelationMeta[] {
 }
 
 /** @see legacyRelationList */
+// @implements REL-2, REL-4
 function standardRelationList(bag: MetadataBag): RelationMeta[] {
   if (!Object.prototype.hasOwnProperty.call(bag, RELATIONS_KEY)) {
     const inherited = bag[RELATIONS_KEY] as RelationMeta[] | undefined;
@@ -295,17 +301,19 @@ function standardRelationList(bag: MetadataBag): RelationMeta[] {
 }
 
 /** Options for {@link registerColumn} — the family's own declaration of the column's type. */
+// @implements COL-1, COL-5
 interface RegisterColumnOptions {
   columnName: string;
   typeCast?: TypeCastFn;
   serialize?: SerializeFn;
   primaryKey?: boolean;
+  /** Of a list: reads an element ({@link ColumnMeta.element}). */
+  element?: TypeCastFn;
   autoIncrement?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   sqlCast?: string;
-  /** §4.1 SQL-type token for a family that needs no cast but still types the SCP read (`TEXT`). */
+  /** SQL-type token for a family that needs no cast but still types the SCP read (`TEXT`). */
   baseSqlType?: string;
-  oneValue?: boolean;
 }
 
 /**
@@ -313,6 +321,7 @@ interface RegisterColumnOptions {
  * decorator protocols — the protocol only decides WHICH map is handed in ({@link legacyColumnMap} /
  * {@link standardColumnMap}).
  */
+// @implements COL-1, COL-5
 function registerColumn(
   columns: Map<string, ColumnMeta>,
   propertyKey: string,
@@ -326,11 +335,12 @@ function registerColumn(
     autoIncrement: options.autoIncrement,
     sqlCast: options.sqlCast,
     ...(options.baseSqlType !== undefined ? { baseSqlType: options.baseSqlType } : {}),
-    ...(options.oneValue === true ? { oneValue: true } : {}),
+    ...(options.element !== undefined ? { element: options.element } : {}),
   });
 }
 
 /** Options that can be passed to any `@column.*` decorator */
+// @implements COL-5
 export interface ColumnOptions {
   /** Custom column name (defaults to property name) */
   columnName?: string;
@@ -350,17 +360,17 @@ export interface ColumnOptions {
  * Both overloads are typed: `Value` is the decorated field's declared TS type, so a family whose read
  * contract yields a `string` (`@column.datetime()`, `@column.bigint()`, …) will not compile onto a
  * field declared `Date` / `bigint`. That is the compile-time half of the fix for the "declared type ≠
- * value `find()` returns" defect (issue #286), and it holds under BOTH protocols — the legacy
+ * value `find()` returns" defect, and it holds under BOTH protocols — the legacy
  * property decorator receives the prototype, whose property types a mapped type can constrain.
  *
  * @category Decorators
  */
+// @implements COL-1
 export interface ColumnDecorator<Value> {
   /**
    * Legacy (`experimentalDecorators`) property decorator. The prototype it receives IS typed, so the
    * decorated property's declared type is constrained here too — `@column.datetime() x?: Date` does
-   * not compile under either protocol. (It was believed legacy carried no type information; it does,
-   * and the majority of models are compiled that way.)
+   * not compile under either protocol.
    */
   <This extends Partial<Record<Key, Value>>, Key extends string | symbol>(
     target: This,
@@ -371,6 +381,7 @@ export interface ColumnDecorator<Value> {
 }
 
 /** What a relation decorator may be applied to, under either protocol. @category Decorators */
+// @implements REL-2, REL-4
 export interface RelationDecorator<Value> {
   <This extends Partial<Record<Key, Value>>, Key extends string | symbol>(
     target: This,
@@ -380,6 +391,7 @@ export interface RelationDecorator<Value> {
 }
 
 /** Parse the `columnName | ColumnOptions` argument every family accepts. */
+// @implements COL-5
 function parseColumnOptions(
   columnNameOrOptions: string | ColumnOptions | undefined,
   propKey: string
@@ -399,11 +411,12 @@ function parseColumnOptions(
  * Reject a write a TEXT-shaped family cannot carry.
  *
  * {@link WriteValue} widens every string-reading column to also accept the `Date` / `bigint` that a
- * datetime or bigint column serializes, because `Column<V>` carries only the READ type — the type
+ * datetime or decimal column takes, because `Column<V>` carries only the READ type — the type
  * system cannot tell `@column.text()` from `@column.datetime()` (both read `string`). The FAMILY can,
  * so it says so here: a `Date` handed to a text column reaches the driver unserialized and PostgreSQL
  * stores `{}` — silent corruption, measured. Fail closed, naming the family that would have taken it.
  */
+// @implements COL-10
 function rejectNonText(family: string, val: unknown): unknown {
   if (val === null || val === undefined) return null;
   if (val instanceof Date) {
@@ -415,8 +428,8 @@ function rejectNonText(family: string, val: unknown): unknown {
   }
   if (typeof val === 'object') {
     throw new Error(
-      `litedbmodel: @column.${family}() received an object. Use @column.json<T>() for a JSON column, ` +
-        'or @column.custom() with a serializer.',
+      `litedbmodel: @column.${family}() received an object. Use @column.json<T>() for a JSON column, or an array family ` +
+        '(@column.stringArray(), @column.intArray(), …) for an array column.',
     );
   }
   return val;
@@ -427,14 +440,83 @@ function rejectNonText(family: string, val: unknown): unknown {
  * dynamically typed: it returns a JS number for a `NUMERIC`/`DECIMAL` column whatever the declaration
  * says, and the declared type would be a lie on that dialect alone.
  */
-function materializeString(family: string, v: unknown): string | null | undefined {
+// @implements COL-2
+function materializeString(family: string, v: unknown, column?: string): string | null | undefined {
   if (v === undefined || v === null) return v;
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean') return String(v);
   throw new Error(
-    `materialize ${family}: driver returned ${typeof v} for a ${family} column. Use @column.passthrough() ` +
-      'for a BYTEA/BLOB column, or @column.json<T>() for JSON.',
+    `materialize ${family}${named(column)}: driver returned ${typeof v} for a ${family} column. Use @column.passthrough() ` +
+      'for a BYTEA/BLOB column, @column.json<T>() for JSON, or an array family (@column.stringArray(), @column.intArray(), …) ' +
+      'for an array column.',
   );
+}
+
+/** A JS number, of what the driver returned for a REAL / FLOAT / DOUBLE. */
+// @implements COL-2
+function materializeFloat(v: unknown, _model?: unknown, column?: string): number | null | undefined {
+  if (v === undefined || v === null || typeof v === 'number') return v;
+  if (typeof v === 'bigint') return Number(v); // SQLite keeps a whole number as an integer
+  throw new Error(`materialize float${named(column)}: driver returned ${typeof v} for a float column. Use @column.decimal() for a NUMERIC / DECIMAL column.`);
+}
+
+/** A text of a time, kept as it is, as a `datetime()` column gives it. One that is no time fails. */
+// @implements COL-2, COL-8-1
+function timeText(text: string, model: unknown, column?: string): string {
+  // The infinities, a year past 9999 and a year BC are times of PostgreSQL that a `Date` cannot read.
+  if (castsOf(model).castToDatetime(text) === null && !/^-?infinity$|^\d{5,}-| BC$/.test(text)) {
+    throw new Error(`materialize date${named(column)}: driver returned a string that is no time`);
+  }
+  return text;
+}
+
+/** An element of a list whose elements are never null, as its type says. */
+// @implements COL-2, COL-8-1
+function present(v: unknown, column?: string): unknown {
+  if (v === null) throw new Error(`materialize list${named(column)}: driver returned null for an element of a list declared to hold none`);
+  return v;
+}
+
+/** Whether the driver of `model` is PostgreSQL, where a list of a type `pg` has no parser for is the text of its literal. */
+// @implements COL-8-1
+function isPostgres(model: unknown): boolean {
+  try {
+    return (model as { getDriverType(): string }).getDriverType() === 'postgres';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A list as `find()` reads it: the text is read once and each element goes through the family's element reader, so `find()`
+ * and the generated rows give the same values and fail alike. What is no list is the driver's cast, as before.
+ */
+// @implements COL-8-1
+function listRead<T>(v: unknown, model: unknown, column: string | undefined, element: (e: unknown, column?: string) => T, cast: (v: unknown) => T[], json: (text: string) => unknown = JSON.parse): T[] {
+  let list = v;
+  if (typeof v === 'string') {
+    if (/^\s*\[/.test(v)) list = json(v);
+    else if (/^\{.*\}$/s.test(v) && isPostgres(model)) list = pgArrayElements(v);
+  }
+  return Array.isArray(list) ? list.map((e) => element(e, column)) : cast(v);
+}
+
+/** An element of `intArray()`: a safe integer, and no null. */
+// @implements COL-2, COL-8-1
+function intElement(v: unknown, column?: string): number {
+  return Number.isSafeInteger(v) ? (v as number) : arrayInteger(materializeCell(present(v, column), 'int', column));
+}
+
+/** An element of `bigintArray()`: an integer of the i64 range as a `bigint`, or null. */
+// @implements COL-2, COL-8-1
+function bigintElement(v: unknown, column?: string): bigint | null {
+  return v === null ? null : (materializeCell(v, 'int', column) as bigint);
+}
+
+/** An element of `stringArray()`: a text, and no null. */
+// @implements COL-2, COL-8-1
+function textElement(v: unknown, column?: string): string {
+  return typeof v === 'string' ? v : (materializeString('text', present(v, column), column) as string);
 }
 
 /**
@@ -446,14 +528,16 @@ function materializeString(family: string, v: unknown): string | null | undefine
  * @param typeCast - Function to convert DB value to JS value (read)
  * @param serialize - Function to convert JS value to DB value (write)
  * @param sqlCast - SQL type family for casting in conditions / typed reads (e.g. `'uuid'`)
- * @param baseSqlType - §4.1 SQL-type token for a family that applies no cast (`@column.text()`)
+ * @param baseSqlType - SQL-type token for a family that applies no cast (`@column.text()`)
+ * @param element - Of a list: reads an element ({@link ColumnMeta.element})
  */
+// @implements MODEL-1, COL-1, COL-5
 function createColumnDecorator<Value = unknown>(
   typeCast?: TypeCastFn,
   serialize?: SerializeFn,
   sqlCast?: string,
   baseSqlType?: string,
-  oneValue?: boolean
+  element?: TypeCastFn
 ) {
   return function (columnNameOrOptions?: string | ColumnOptions): ColumnDecorator<Value> {
     return function (targetOrValue: unknown, keyOrContext: unknown): void {
@@ -461,14 +545,14 @@ function createColumnDecorator<Value = unknown>(
         const propKey = String(keyOrContext.name);
         const parsed = parseColumnOptions(columnNameOrOptions, propKey);
         registerColumn(standardColumnMap(classMetadataBag(keyOrContext, propKey)), propKey, {
-          ...parsed, typeCast, serialize, sqlCast, baseSqlType, oneValue,
+          ...parsed, typeCast, serialize, sqlCast, baseSqlType, element,
         });
         return;
       }
       const propKey = String(keyOrContext as string | symbol);
       const parsed = parseColumnOptions(columnNameOrOptions, propKey);
       registerColumn(legacyColumnMap((targetOrValue as object).constructor), propKey, {
-        ...parsed, typeCast, serialize, sqlCast, baseSqlType, oneValue,
+        ...parsed, typeCast, serialize, sqlCast, baseSqlType, element,
       });
     } as ColumnDecorator<Value>;
   };
@@ -481,32 +565,24 @@ function createColumnDecorator<Value = unknown>(
  * silently got NO cast and the raw driver value reached the caller — an `integer` read back as a
  * `bigint`, a `numeric` as a `string` (issue #286). A column states its own type instead.
  */
+// @implements COL-1
 function requireColumnFamily(): never {
   throw new Error(
     'litedbmodel: `@column()` no longer declares a column — a column must state its type with a ' +
-      'family: @column.text() / .decimal() / .number() / .boolean() / .bigint() / .datetime() / .date() / .uuid() / ' +
-      '.json() / .stringArray() / .intArray() / .numericArray() / .booleanArray() / .datetimeArray() / ' +
-      '.passthrough() / .custom(). Every family takes the same argument as `@column()` did ' +
-      "(`@column.text('db_name')`, `@column.number({ primaryKey: true })`). The bare form inferred the " +
+      'family: @column.text() / .bigint() / .float() / .decimal() / .boolean() / .datetime() / .date() / .uuid() / ' +
+      '.json() / .stringArray() / .intArray() / .bigintArray() / .numericArray() / .booleanArray() / .datetimeArray() / ' +
+      '.passthrough(). Every family takes the same argument as `@column()` did ' +
+      "(`@column.text('db_name')`, `@column.bigint({ primaryKey: true })`). The bare form inferred the " +
       'type from `emitDecoratorMetadata`, which esbuild (tsx/vite/vitest) never emits and standard ' +
       'decorators do not have, so it silently produced untyped reads.',
   );
 }
 
-// ============================================
-// Serialize Functions (JS -> DB)
-// ============================================
-
-/**
- * Serialize function type that optionally accepts driver type cast helper.
- * @internal
- */
-export type SerializeFunction = (val: unknown, typeCast?: DriverTypeCast) => unknown;
-
 /**
  * Serialize array using driver's type cast if available.
  * Falls back to PostgreSQL format for backward compatibility.
  */
+// @implements COL-8
 function serializeArray(val: unknown, typeCast?: DriverTypeCast): unknown {
   if (val === null || val === undefined) return null;
   if (!Array.isArray(val)) return val;
@@ -523,6 +599,7 @@ function serializeArray(val: unknown, typeCast?: DriverTypeCast): unknown {
  * Serialize boolean array using driver's type cast if available.
  * Falls back to PostgreSQL format for backward compatibility.
  */
+// @implements COL-8
 function serializeBooleanArray(val: unknown, typeCast?: DriverTypeCast): unknown {
   if (val === null || val === undefined) return null;
   if (!Array.isArray(val)) return val;
@@ -540,6 +617,7 @@ function serializeBooleanArray(val: unknown, typeCast?: DriverTypeCast): unknown
 /**
  * Serialize JSON using driver's type cast if available.
  */
+// @implements COL-8
 function serializeJson(val: unknown, typeCast?: DriverTypeCast): unknown {
   if (val === null || val === undefined) return null;
   
@@ -565,21 +643,21 @@ function serializeJson(val: unknown, typeCast?: DriverTypeCast): unknown {
  * protocol. Nothing is inferred from the TypeScript type annotation.
  *
  * ```typescript
- * @column.number({ primaryKey: true, autoIncrement: true }) id?: number;
+ * @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
  * @column.text() name?: string;                // TEXT / VARCHAR / CHAR / ENUM — no cast needed
  * @column.text('custom_name') prop?: string;   // custom column name
  * @column.decimal() price?: string;           // NUMERIC / DECIMAL — exact decimal string
  * @column.boolean() is_active?: boolean;
  * @column.datetime() created_at?: string;      // TZ-attached string, NOT a JS Date
  * @column.date() birth_date?: string;          // 'YYYY-MM-DD'
- * @column.bigint() large_id?: bigint;           // bc `int` — a JS bigint
+ * @column.bigint() author_id?: bigint;          // INTEGER / BIGINT — a JS bigint
+ * @column.float() score?: number;               // REAL / FLOAT / DOUBLE
  * @column.uuid() ext_id?: string;
  * @column.stringArray() tags?: string[];
  * @column.intArray() scores?: number[];
  * @column.json<MyType>() data?: MyType;
  * @column.date() birth_date?: string;              // 'YYYY-MM-DD' — not a datetime
  * @column.passthrough() payload?: unknown;         // BYTEA / BLOB — no cast exists
- * @column.custom((v) => String(v).toUpperCase()) status?: string;
  * ```
  *
  * Every family takes what the removed bare `@column()` took: a column name, or {@link ColumnOptions}.
@@ -589,6 +667,7 @@ function serializeJson(val: unknown, typeCast?: DriverTypeCast): unknown {
  * 
  * @category Decorators
  */
+// @implements COL-1, COL-2, COL-3, COL-5, FR-016, API-1
 export const column = Object.assign(
   // The bare `@column()` declared no type — it is rejected, with the migration in the message.
   (_columnNameOrOptions?: string | ColumnOptions): never => requireColumnFamily(),
@@ -600,26 +679,23 @@ export const column = Object.assign(
     /**
      * Text type (TEXT / VARCHAR / CHAR / ENUM / citext) — the driver value is already a string, so no
      * cast is applied. The family still DECLARES the column so the typed read types it as `TEXT`.
-     * @example @column.text() name?: string;
-     * @example @column.text('user_name') name?: string;
      */
     text: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
-        (v) => materializeString('text', v),  // the family DECLARES `string`, so it hands back one
+        (v, _model, column) => materializeString('text', v, column),  // the family DECLARES `string`, so it hands back one
         (val) => rejectNonText('text', val),  // …and it cannot SERIALIZE a Date or an object
         undefined,                            // no sqlCast family (a text literal needs no SQL cast)
-        'TEXT'                                // §4.1 token: types the SCP typed read
+        'TEXT'                                // token: types the SCP typed read
       )(columnNameOrOptions),
 
     /**
      * Exact decimal type (NUMERIC / DECIMAL) — read back as its exact decimal STRING (a JS number
      * rounds past 2^53). The family states the column is `numeric`, so a write binds the string as a
      * numeric — a batch write (`createMany` / `updateMany`) included.
-     * @example @column.decimal() price?: string;
      */
     decimal: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
-        (v) => materializeString('decimal', v),
+        (v, _model, column) => materializeString('decimal', v, column),
         (val) => rejectNonText('decimal', val),
         'numeric'   // sqlCast for WHERE / INSERT / batch-write type casting
       )(columnNameOrOptions),
@@ -628,45 +704,47 @@ export const column = Object.assign(
      * Boolean type conversion
      * Converts 't'/'f', 'true'/'false', 1/0 to boolean
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.boolean() is_active?: boolean;
      */
     boolean: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<boolean | null | undefined>(
         // v2 read contract: BOOLEAN → boolean, via the shared materializer (issue #9).
-        (v) => {
+        (v, _model, column) => {
           if (v === undefined) return undefined;
-          return materializeCell(v, 'bool');
+          return materializeCell(v, 'bool', column);
         },
         undefined,  // no custom serialize
         'boolean'   // sqlCast for updateMany type inference
       )(columnNameOrOptions),
 
     /**
-     * Number type conversion (from string)
-     * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.number() amount?: number;
+     * Floating-point type (REAL / FLOAT / DOUBLE) — a JS `number`. An integer column is {@link bigint}, an exact
+     * NUMERIC / DECIMAL one {@link decimal}.
      */
-    number: (columnNameOrOptions?: string | ColumnOptions) =>
-      createColumnDecorator<number | null | undefined>((v) => {
-        if (v === undefined) return undefined;
-        if (v === null) return null;
-        const n = Number(v);
-        return isNaN(n) ? null : n;
-      }, undefined, undefined, undefined, true)(columnNameOrOptions),
+    float: (columnNameOrOptions?: string | ColumnOptions) =>
+      createColumnDecorator<number | null | undefined>(
+        materializeFloat,
+        undefined,  // no custom serialize
+        undefined,  // a number literal needs no SQL cast
+        'DOUBLE'
+      )(columnNameOrOptions),
+
+    /** `@column.number()` — REMOVED: it did not say whether the column holds integers. */
+    number: (_columnNameOrOptions?: string | ColumnOptions): never => {
+      throw new Error('litedbmodel: @column.number() does not say which numbers the column holds. Use @column.bigint() for an integer column, @column.float() for REAL / FLOAT / DOUBLE, @column.decimal() for NUMERIC / DECIMAL.');
+    },
 
     /**
      * BigInt type conversion
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.bigint() large_id?: bigint;   // bc `int` — a JS bigint, checked i64
      */
     bigint: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<bigint | null | undefined>(
         // An integer column reads back as a JS `bigint` — behavior-contracts' `int` value model
         // (`int` = bigint, checked i64), which is what the drivers already hand over. `JSON.stringify`
         // does not serialize a bigint: give the field a `toJSON`, or convert at the boundary.
-        (v) => {
+        (v, _model, column) => {
           if (v === undefined) return undefined;
-          return materializeCell(v, 'int');
+          return materializeCell(v, 'int', column);
         },
         undefined,  // no custom serialize
         'bigint'    // sqlCast for WHERE/INSERT type casting
@@ -683,17 +761,15 @@ export const column = Object.assign(
      * Timezone handling:
      * - PostgreSQL: Serializes to ISO 8601 UTC string with 'Z' suffix for explicit timezone
      * - MySQL/SQLite: Passes Date object to driver (driver-dependent timezone handling)
-     * 
-     * @example @column.datetime() created_at?: string;  // TZ-attached string, NOT a JS Date
      */
     datetime: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
         // v2 read contract: DATE/TIMESTAMP/TIMESTAMPTZ/DATETIME/TIME → TZ-attached STRING (NOT a
         // TZ-shifted JS Date), via the shared materializer (issue #9). A driver already returning the
         // native textual form passes through; a JS Date is rendered to its lossless ISO instant.
-        (v) => {
+        (v, _model, column) => {
           if (v === undefined) return undefined;
-          return materializeCell(v, 'date');
+          return materializeCell(v, 'date', column);
         },
         // Delegate to driver-specific serializeDatetime
         (val, typeCast) => {
@@ -712,8 +788,6 @@ export const column = Object.assign(
      * 
      * DB values (Date object or string) are normalized to 'YYYY-MM-DD' string.
      * On write, string values are passed through; Date objects are formatted as 'YYYY-MM-DD'.
-     * 
-     * @example @column.date() birth_date?: string;      // 'YYYY-MM-DD'
      */
     date: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
@@ -751,39 +825,58 @@ export const column = Object.assign(
     /**
      * String array type conversion (text[])
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.stringArray() tags?: string[];
      */
     stringArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string[] | null | undefined>(
-        (v, model) => {
+        (v, model, column) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castsOf(model).castToStringArray(v);
+          return listRead(v, model, column, textElement, (raw) => castsOf(model).castToStringArray(raw));
         },
         serializeArray,
-        'text[]'
+        'text[]',
+        undefined,
+        (v, _model, column) => textElement(v, column)
       )(columnNameOrOptions),
 
     /**
      * Integer array type conversion (integer[])
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.intArray() scores?: number[];
      */
     intArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<number[] | null | undefined>(
-        (v, model) => {
+        (v, model, column) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castsOf(model).castToIntegerArray(v);
+          return listRead(v, model, column, intElement, (raw) => castsOf(model).castToIntegerArray(raw));
         },
         serializeArray,
-        'int[]'
+        'int[]',
+        undefined,
+        (v, _model, column) => intElement(v, column)
+      )(columnNameOrOptions),
+
+    /**
+     * 64-bit integer array type conversion (bigint[]): the elements are `bigint`s, exact past the safe integers, or null
+     * Preserves null for nullable columns, undefined stays undefined
+     */
+    bigintArray: (columnNameOrOptions?: string | ColumnOptions) =>
+      createColumnDecorator<(bigint | null)[] | null | undefined>(
+        (v, model, column) => {
+          if (v === undefined) return undefined;
+          if (v === null) return null;
+          const noList = (raw: unknown): never => { throw new Error(`materialize list${named(column)}: driver returned ${typeof raw} for a list`); };
+          return listRead(v, model, column, bigintElement, noList, jsonIntegerList);
+        },
+        serializeArray,
+        'bigint[]',
+        undefined,
+        (v, _model, column) => bigintElement(v, column)
       )(columnNameOrOptions),
 
     /**
      * Numeric array type conversion (numeric[], allows null elements)
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.numericArray() values?: (number | null)[];
      */
     numericArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(number | null)[] | null | undefined>(
@@ -793,13 +886,14 @@ export const column = Object.assign(
           return castsOf(model).castToNumericArray(v);
         },
         serializeArray,
-        'numeric[]'
+        'numeric[]',
+        undefined,
+        materializeFloat
       )(columnNameOrOptions),
 
     /**
      * Boolean array type conversion (boolean[])
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.booleanArray() flags?: (boolean | null)[];
      */
     booleanArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(boolean | null)[] | null | undefined>(
@@ -809,13 +903,14 @@ export const column = Object.assign(
           return castsOf(model).castToBooleanArray(v);
         },
         serializeBooleanArray,
-        'boolean[]'
+        'boolean[]',
+        undefined,
+        (v, _model, column) => materializeCell(v, 'bool', column)
       )(columnNameOrOptions),
 
     /**
      * DateTime array type conversion (timestamp[])
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.datetimeArray() event_dates?: (string | null)[];
      */
     datetimeArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(string | null)[] | null | undefined>(
@@ -826,14 +921,19 @@ export const column = Object.assign(
         (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castsOf(model).castToDatetimeArray(v).map((d) => (d === null ? null : materializeCell(d, 'date')));
+          // PostgreSQL gives the list; MySQL and SQLite store it as a JSON text. An element is not made a `Date` on the way.
+          const list: readonly unknown[] = Array.isArray(v) ? v : (JSON.parse(v as string) as unknown[]);
+          return list.map((d) => (d === null ? null : typeof d === 'string' ? timeText(d, model) : materializeCell(d, 'date')));
         },
         // An array as the driver writes every other one, each Date as its ISO string
         (val, typeCast) => serializeArray(
           Array.isArray(val) ? val.map((v) => (v instanceof Date ? v.toISOString() : v)) : val,
           typeCast,
         ),
-        'timestamp[]'
+        'timestamp[]',
+        undefined,
+        // A text is kept as it is; one that is no time fails.
+        (v, model, column) => (typeof v === 'string' ? timeText(v, model, column) : materializeCell(v, 'date', column))
       )(columnNameOrOptions),
 
     // ============================================
@@ -843,8 +943,6 @@ export const column = Object.assign(
     /**
      * JSON/JSONB type conversion
      * Preserves null for nullable columns, undefined stays undefined
-     * @example @column.json() metadata?: Record<string, unknown>;
-     * @example @column.json<UserSettings>() settings?: UserSettings;
      */
     json: <T = Record<string, unknown>>(columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<T | null | undefined>(
@@ -865,20 +963,6 @@ export const column = Object.assign(
      * UUID type with automatic casting for PostgreSQL.
      * Automatically adds ::uuid cast to conditions and INSERT/UPDATE values.
      * Preserves null for nullable columns, undefined stays undefined.
-     * 
-     * @example 
-     * ```typescript
-     * @column.uuid() id?: string;
-     * @column.uuid({ primaryKey: true }) id?: string;
-     * 
-     * // Conditions automatically cast to UUID:
-     * await User.find([[User.id, 'uuid-string']]);
-     * // → WHERE id = ?::uuid
-     * 
-     * // IN clauses also cast:
-     * await User.find([[User.id, ['uuid1', 'uuid2']]]);
-     * // → WHERE id IN (?::uuid, ?::uuid)
-     * ```
      */
     uuid: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(
@@ -901,22 +985,9 @@ export const column = Object.assign(
      * `BLOB` arrives as a driver Buffer, a vendor type as whatever the driver decodes). It states
      * "this column is passed through", which is a DECLARATION; the removed bare `@column()` was the
      * absence of one, and produced this same passthrough by accident for every unresolvable type.
-     * @example @column.passthrough() payload?: unknown;
      */
     passthrough: (columnNameOrOptions?: string | ColumnOptions) =>
-      createColumnDecorator<unknown>()(columnNameOrOptions),
-
-    /**
-     * Custom type conversion with user-provided function
-     * @example @column.custom((v) => String(v).toUpperCase()) status?: string;
-     * @example @column.custom((v) => v, (v) => JSON.stringify(v)) data?: MyType; // with serializer
-     */
-    custom: <T>(
-      castFn: (value: unknown) => T,
-      serializeFn?: SerializeFn,
-      columnNameOrOptions?: string | ColumnOptions
-    ) =>
-      createColumnDecorator<T | null | undefined>((value) => castFn(value), serializeFn)(columnNameOrOptions),
+      createColumnDecorator<unknown>(undefined, undefined, undefined, 'TEXT')(columnNameOrOptions),
   }
 );
 
@@ -930,6 +1001,7 @@ export const column = Object.assign(
  * {@link applyModelDecorator}; see {@link createRelationDecorator} for why the standard protocol needs
  * one extra step to let that getter through.
  */
+// @implements REL-2
 function registerRelation(
   relations: RelationMeta[],
   propertyKey: string,
@@ -950,6 +1022,7 @@ function registerRelation(
  * prototype getter. The initializer below deletes the shadowing own property, so both protocols end up
  * reading the exact same getter; the getter is not duplicated for the standard path.
  */
+// @implements REL-2, REL-4
 function createRelationDecorator<Value>(
   type: RelationType,
   keys: KeysFactory,
@@ -983,33 +1056,15 @@ function createRelationDecorator<Value>(
 /**
  * HasMany relation decorator (1:N).
  * Defines a one-to-many relationship where this model has many related records.
+ * The key columns of both sides must hold equal values as written: on PostgreSQL `NUMERIC` keys need the same scale
+ * on both sides; the relation is otherwise empty, without an error.
  *
  * @param keys - Factory function returning [sourceKey, targetKey] or composite key pairs
  * @param options - Optional order and where clauses
  *
- * @example
- * ```typescript
- * // Single key relation (legacy decorators: `declare`; standard decorators: `posts!: …`)
- * @hasMany(() => [User.id, Post.author_id])
- * declare posts: Promise<Post[]>;
- *
- * // With options
- * @hasMany(() => [User.id, Post.author_id], {
- *   order: () => Post.created_at.desc(),
- *   where: () => [[Post.is_deleted, false]],
- * })
- * declare activePosts: Promise<Post[]>;
- *
- * // Composite key relation
- * @hasMany(() => [
- *   [TenantUser.tenant_id, TenantPost.tenant_id],
- *   [TenantUser.id, TenantPost.author_id],
- * ])
- * declare posts: Promise<TenantPost[]>;
- * ```
- *
  * @category Decorators
  */
+// @implements REL-2, REL-3
 export function hasMany<Value = unknown>(
   keys: KeysFactory,
   options?: RelationDecoratorOptions
@@ -1020,26 +1075,14 @@ export function hasMany<Value = unknown>(
 /**
  * BelongsTo relation decorator (N:1).
  * Defines a many-to-one relationship where this model belongs to a parent record.
+ * The key column rules of `hasMany` apply.
  *
  * @param keys - Factory function returning [sourceKey, targetKey] or composite key pairs
  * @param options - Optional order and where clauses
  *
- * @example
- * ```typescript
- * // Single key relation
- * @belongsTo(() => [Post.author_id, User.id])
- * declare author: Promise<User | null>;
- *
- * // Composite key relation
- * @belongsTo(() => [
- *   [TenantPost.tenant_id, TenantUser.tenant_id],
- *   [TenantPost.author_id, TenantUser.id],
- * ])
- * declare author: Promise<TenantUser | null>;
- * ```
- *
  * @category Decorators
  */
+// @implements REL-2, REL-3
 export function belongsTo<Value = unknown>(
   keys: KeysFactory,
   options?: RelationDecoratorOptions
@@ -1050,26 +1093,14 @@ export function belongsTo<Value = unknown>(
 /**
  * HasOne relation decorator (1:1).
  * Defines a one-to-one relationship where this model has one related record.
+ * The key column rules of `hasMany` apply.
  *
  * @param keys - Factory function returning [sourceKey, targetKey] or composite key pairs
  * @param options - Optional order and where clauses
  *
- * @example
- * ```typescript
- * // Single key relation
- * @hasOne(() => [User.id, UserProfile.user_id])
- * declare profile: Promise<UserProfile | null>;
- *
- * // Composite key relation
- * @hasOne(() => [
- *   [TenantUser.tenant_id, TenantProfile.tenant_id],
- *   [TenantUser.id, TenantProfile.user_id],
- * ])
- * declare profile: Promise<TenantProfile | null>;
- * ```
- *
  * @category Decorators
  */
+// @implements REL-2, REL-3
 export function hasOne<Value = unknown>(
   keys: KeysFactory,
   options?: RelationDecoratorOptions
@@ -1081,6 +1112,7 @@ export function hasOne<Value = unknown>(
  * Get relation metadata from a model class
  * @internal
  */
+// @implements REL-2
 export function getRelationMeta(modelClass: object): RelationMeta[] {
   return (
     (modelClass as { _relationMeta?: RelationMeta[] })._relationMeta ||
@@ -1106,39 +1138,17 @@ export function getRelationMeta(modelClass: object): RelationMeta[] {
  * 3. Generates typeCastFromDB() method from @column type conversion settings
  * 4. Creates relation getters from @hasMany, @belongsTo, @hasOne decorators
  *
- * @example
- * ```typescript
- * @model('users')
- * class User extends DBModel {
- *   @column.number() id?: number;
- *   @column.text() name?: string;
- *   @column.boolean() is_active?: boolean;
- *   @column.datetime() created_at?: string;
- *
- *   @hasMany(() => [User.id, Post.author_id])
- *   declare posts: Promise<Post[]>;
- * }
- *
- * // Usage - call column to get name as string for computed property key
- * await User.findAll({ [User.id()]: 1 });
- *
- * // Or use condition builders with spread
- * await User.findAll({ ...User.is_active.eq(true) });
- *
- * // Access relations
- * const user = await User.findOne([[User.id, 1]]);
- * const posts = await user.posts;  // Batch loads with other users in context
- * ```
- * 
  * @category Decorators
  */
 /** A class decorator that works under both protocols. @category Decorators */
+// @implements MODEL-1
 export interface ModelClassDecorator {
   <T extends { new (...args: unknown[]): object }>(constructor: T): T;
   <T extends { new (...args: unknown[]): object }>(value: T, context: ClassDecoratorContext): T;
 }
 
 // Overload 1: @model (without arguments)
+// @implements MODEL-1, MODEL-2
 export function model<T extends { new (...args: unknown[]): object }>(
   constructor: T
 ): T;
@@ -1182,6 +1192,7 @@ export function model<T extends { new (...args: unknown[]): object }>(
  * with a `name` column. A class decorator's extra initializer is the one hook that runs after the
  * class is fully formed, so the model is assembled there.
  */
+// @implements MODEL-1, COL-1
 function applyToClass<U extends { new (...args: unknown[]): object }>(
   constructor: U,
   context: unknown,
@@ -1205,6 +1216,7 @@ function applyToClass<U extends { new (...args: unknown[]): object }>(
 }
 
 /** The columns + relations `@column.*` / `@hasMany` … recorded for this class, per protocol. */
+// @implements MODEL-1, COL-1
 function modelMembers(
   constructor: object,
   context: unknown
@@ -1227,6 +1239,7 @@ function modelMembers(
  * Single pair: [sourceColumn, targetColumn]
  * Composite: [[sourceCol1, targetCol1], [sourceCol2, targetCol2], ...]
  */
+// @implements REL-2
 function isCompositeKeys(keys: KeyPair | CompositeKeyPairs): keys is CompositeKeyPairs {
   // If first element is an array, it's composite (array of pairs)
   // If first element is a Column (function), it's a single pair
@@ -1236,6 +1249,7 @@ function isCompositeKeys(keys: KeyPair | CompositeKeyPairs): keys is CompositeKe
 /**
  * Parse key pair(s) into source and target key arrays
  */
+// @implements REL-2
 function parseKeys(keys: KeyPair | CompositeKeyPairs): {
   sourceKeys: string[];
   targetKeys: string[];
@@ -1260,6 +1274,7 @@ function parseKeys(keys: KeyPair | CompositeKeyPairs): {
 /**
  * Internal function to apply the model decorator
  */
+// @implements MODEL-1, MODEL-2, MODEL-3, COL-1, COL-5, REL-2, REL-4
 function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   constructor: T,
   members: { columns: Map<string, ColumnMeta>; relations: RelationMeta[] },
@@ -1268,6 +1283,8 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
 ): T {
   const { columns, relations } = members;
   const modelName = constructor.name;
+  // A model with a column `name` has it as `User.name`.
+  Object.defineProperty(constructor, '_modelName', { value: modelName, configurable: true });
 
   // 0. Set TABLE_NAME if provided
   if (tableName) {
@@ -1335,8 +1352,10 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   // Use tableName if provided, otherwise derive from model name (lowercase)
   const effectiveTableName = tableName ?? modelName.toLowerCase();
   for (const [propKey, meta] of columns) {
-    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize, isOneValue(meta), isText(meta));
+    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize);
     Object.defineProperty(col, 'modelClass', { value: constructor });
+    Object.defineProperty(col, 'oneValue', { value: meta.typeCast !== undefined && !typeHoldsList(meta.sqlCast ?? '') });
+    Object.defineProperty(col, 'text', { value: meta.typeCast !== undefined && (meta.sqlCast === 'uuid' || meta.baseSqlType === 'TEXT') });
     Object.defineProperty(constructor, propKey, {
       value: col,
       writable: false,
@@ -1371,10 +1390,13 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
       // Apply decorator-defined type casts (pre-filtered, no condition check)
       for (const [propKey, typeCast] of typeCastColumns) {
         const currentValue = (this as Record<string, unknown>)[propKey];
-        (this as Record<string, unknown>)[propKey] = typeCast(currentValue, this.constructor);
+        (this as Record<string, unknown>)[propKey] = typeCast(currentValue, this.constructor, propKey);
       }
     };
   }
+
+  // What the class converts itself, beside its columns ({@link import('./behaviors').generatedRuntime})
+  Object.defineProperty(constructor, '_ownTypeCast', { value: originalTypeCast });
 
   // 4. Store column metadata for introspection (ESLint plugin, etc.)
   Object.defineProperty(constructor, '_columnMeta', {
@@ -1403,7 +1425,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
         const { sourceKeys, targetKeys, target } = parseKeys(keys);
 
         // Build relation config
-        const order = options?.order ? orderToString(options.order()) : null;
+        const order = options?.order?.() ?? null;
 
         // Call internal relation method
         return this._loadRelation(type, target, {
@@ -1412,7 +1434,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
           order,
           where: options?.where?.(),
           limit: options?.limit,
-          hardLimit: options?.hardLimit,
+          hardLimit: type === 'hasMany' ? options?.hardLimit : null, // the others give one row for each parent
           relationName: propertyKey,
         });
       },
@@ -1469,6 +1491,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
  * Uses cached _columnMeta property (faster than Reflect.getMetadata)
  * @internal
  */
+// @implements MODEL-1, COL-5
 export function getColumnMeta(
   modelClass: object
 ): Map<string, ColumnMeta> | undefined {
@@ -1481,53 +1504,14 @@ export function getColumnMeta(
   return Reflect.getMetadata(COLUMNS_KEY, modelClass);
 }
 
-/**
- * Is the column read as a number or a boolean, or as a list of them? One declared a decimal is read as a text.
- * @internal
- */
-export function isNumberColumn(modelClass: object, column: string): boolean {
-  const meta = getColumnMeta(modelClass);
-  const of = meta?.get(column) ?? [...(meta?.values() ?? [])].find((c) => c.columnName === column);
-  return of !== undefined && (of.oneValue === true || /^(?:int|bigint|boolean)\b|^numeric\[\]$/.test(of.sqlCast ?? ''));
-}
-
-/** Whether the declared type of a column says that its value is no list. A type that is not declared leaves it open. */
-function isOneValue(meta: ColumnMeta): boolean {
-  if (meta.sqlCast !== undefined) return !meta.sqlCast.endsWith('[]') && !meta.sqlCast.startsWith('json');
-  return meta.oneValue === true || meta.baseSqlType !== undefined;
-}
-
-/** Whether the declared type of a column is a text, or a UUID, which MySQL and SQLite hold as one. */
-function isText(meta: ColumnMeta): boolean {
-  return meta.sqlCast === 'uuid' || meta.baseSqlType === 'TEXT';
-}
-
-/** Whether `name` is a column of the model that holds a text ({@link isText}). @internal */
-export function isTextColumn(modelClass: object, name: string): boolean {
-  let texts = TEXT_COLUMNS.get(modelClass);
-  if (texts === undefined) TEXT_COLUMNS.set(modelClass, (texts = new Set([...(getColumnMeta(modelClass)?.values() ?? [])].filter(isText).map((meta) => meta.columnName))));
-  return texts.has(name);
-}
-
-const TEXT_COLUMNS = new WeakMap<object, ReadonlySet<string>>();
-
-/** Whether `name` is a column of the model whose value is no list ({@link isOneValue}), or its table, which qualifies one. @internal */
-export function isOneValueColumn(modelClass: object, name: string): boolean {
-  for (const meta of getColumnMeta(modelClass)?.values() ?? []) if (meta.columnName === name) return isOneValue(meta);
-  return ((modelClass as { TABLE_NAME?: string }).TABLE_NAME ?? '').split('.').includes(name);
-}
-
-/**
- * Get all column names from a model class
- * @internal
- */
+/** The names of the columns of a model, in the order they are declared; none for a class that is no model. */
+// @implements MODEL-1
 export function getModelColumnNames(modelClass: object): string[] {
-  const meta = getColumnMeta(modelClass);
-  if (!meta) return [];
-  return Array.from(meta.values()).map((m) => m.columnName);
+  return [...(getColumnMeta(modelClass)?.values() ?? [])].map((c) => c.columnName);
 }
 
 /** A model's primary key, as {@link getPrimaryKey} resolves it. */
+// @implements COL-5
 export interface ModelPrimaryKey {
   /** The PK PROPERTY keys (field names) — what a `Column` static is looked up by. */
   readonly propKeys: readonly string[];
@@ -1551,6 +1535,7 @@ export interface ModelPrimaryKey {
  *
  * `declared: false` marks that default, so a caller that must not guess can reject it.
  */
+// @implements COL-5
 export function getPrimaryKey(modelClass: object): ModelPrimaryKey {
   const meta = getColumnMeta(modelClass);
   const autoIncOf = (columns: readonly string[]): string | null => {
@@ -1582,21 +1567,12 @@ export function getPrimaryKey(modelClass: object): ModelPrimaryKey {
   return { propKeys: ['id'], columns: ['id'], autoInc: 'id', declared: false };
 }
 
-/**
- * Get all property names with @column decorator from a model class
- * @internal
- */
-export function getModelPropertyNames(modelClass: object): string[] {
-  const meta = getColumnMeta(modelClass);
-  if (!meta) return [];
-  return Array.from(meta.keys());
-}
-
 // ============================================
 // Serialize Cache (Performance Optimization)
 // ============================================
 
 /** Cache for serialize function lookup maps (key: propName or columnName -> serialize fn) */
+// @implements COL-6, GEN-4-1
 const serializeMapCache = new WeakMap<object, Map<string, SerializeFn>>();
 
 /**
@@ -1604,6 +1580,7 @@ const serializeMapCache = new WeakMap<object, Map<string, SerializeFn>>();
  * Cached for O(1) lookup per key instead of O(n) iteration.
  * @internal
  */
+// @implements COL-6, GEN-4-1
 function getSerializeMap(modelClass: object): Map<string, SerializeFn> {
   let map = serializeMapCache.get(modelClass);
   if (!map) {
@@ -1630,6 +1607,7 @@ function getSerializeMap(modelClass: object): Map<string, SerializeFn> {
 // ============================================
 
 /** Cache for sqlCast lookup maps (key: propName or columnName -> sqlCast string) */
+// @implements REL-1-1, SQL-2
 const sqlCastMapCache = new WeakMap<object, Map<string, string>>();
 
 /**
@@ -1638,6 +1616,7 @@ const sqlCastMapCache = new WeakMap<object, Map<string, string>>();
  * Cached for O(1) lookup per key.
  * @internal
  */
+// @implements REL-1-1, SQL-2
 export function getSqlCastMap(modelClass: object): Map<string, string> {
   let map = sqlCastMapCache.get(modelClass);
   if (!map) {
@@ -1658,6 +1637,13 @@ export function getSqlCastMap(modelClass: object): Map<string, string> {
   return map;
 }
 
+/** How a column reads bits, if it is declared a number, a boolean or a list of them. One declared a decimal is read as a text. @internal */
+// @implements COL-8
+export function bitsAs(column: Pick<ColumnMeta, 'sqlCast'> | undefined): BitsAs | undefined {
+  const type = column?.sqlCast;
+  return type === 'bigint' ? 'int' : type === 'boolean' ? 'bool' : /^(?:int|bigint|numeric|boolean)\[\]$/.test(type ?? '') ? 'list' : undefined;
+}
+
 /**
  * Serialize a record's values for database insertion/update.
  * Applies the serialize function defined in column decorators.
@@ -1668,6 +1654,7 @@ export function getSqlCastMap(modelClass: object): Map<string, string> {
  * @returns Serialized record — a new object when any value was serialized; the input is never
  *   mutated (callers such as the batch INSERT keep the input alongside the result as `rawRecords`)
  */
+// @implements COL-6, GEN-4-1, COL-8
 export function serializeRecord(
   modelClass: object,
   record: Record<string, unknown>,
@@ -1680,18 +1667,17 @@ export function serializeRecord(
     return record;
   }
 
-  // Copy on the first serialized key, so a record with no serialized column costs nothing.
+  // Copied on the first value that is stored as another: most are stored as they are.
   let result = record;
-  for (const key of Object.keys(record)) {
-    const serialize = serializeMap.get(key);
+  for (const key in record) {
     const value = record[key];
-    // An SQL value is no value of the type of the column: it is written as SQL
-    if (serialize && !(value instanceof DBToken)) {
-      if (result === record) {
-        result = { ...record };
-      }
-      result[key] = serialize(value, typeCast);
-    }
+    const serialize = serializeMap.get(key);
+    // A token (`dbNow()`, …) is SQL, not a value of the column.
+    if (serialize === undefined || value instanceof DBToken) continue;
+    const stored = serialize(value, typeCast);
+    if (stored === value) continue;
+    if (result === record) result = { ...record };
+    result[key] = stored;
   }
 
   return result;

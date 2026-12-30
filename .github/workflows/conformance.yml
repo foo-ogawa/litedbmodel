@@ -1,3 +1,4 @@
+# @implements CI-1, PUB-1
 name: Conformance & Release Discipline
 
 # WS7a (#30) skeleton — the multi-language conformance LOCK + release-discipline gates for the
@@ -99,7 +100,6 @@ jobs:
       TEST_DB_PORT: "5433"
       TEST_MYSQL_HOST: "127.0.0.1"
       TEST_MYSQL_PORT: "3307"
-      GOPRIVATE: github.com/foo-ogawa/behavior-contracts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -113,13 +113,6 @@ jobs:
         with:
           go-version: '1.25'
           cache-dependency-path: go/go.sum
-      - name: Auth for the private behavior-contracts Go VCS-tag dependency
-        env:
-          BEHAVIOR_CONTRACTS_PAT: ${{ secrets.BEHAVIOR_CONTRACTS_PAT }}
-        run: |
-          git config --global url."https://x-access-token:${BEHAVIOR_CONTRACTS_PAT}@github.com/foo-ogawa/behavior-contracts".insteadOf "https://github.com/foo-ogawa/behavior-contracts"
-      - name: Warm private go module graph (retry transient auth)
-        uses: ./.github/actions/warm-go-module
       - run: npm ci --ignore-scripts
       # The python legs import litedbmodel_runtime (the leaf transport the generated
       # `python-native` modules call) — install the local runtime package so they run instead of
@@ -159,8 +152,7 @@ jobs:
         if: matrix.lang == 'go'
         uses: actions/setup-go@v5
         with:
-          # The WS7c Go runtime consumes behavior-contracts + a pure-Go SQLite (modernc); the
-          # dependency graph's `go` floors require a modern toolchain (mirrors graphddb's go leg).
+          # The `go` floors of the pure-Go SQLite (modernc) require a modern toolchain.
           go-version: '1.25'
       # go's gofmt gate is a node script, and both the go and rust legs invoke their dispatch-coverage
       # gate through `npm run`. No `npm ci` — neither needs node_modules.
@@ -169,21 +161,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Go — auth for the private behavior-contracts VCS-tag dependency
-        if: matrix.lang == 'go'
-        env:
-          # behavior-contracts is a PRIVATE repo pinned by VCS tag (go/v0.2.0) — NO local replace.
-          # Resolving it needs GOPRIVATE + an authenticated git rewrite. Uses the same
-          # fine-grained read-only PAT graphddb stores (Contents: Read on
-          # foo-ogawa/behavior-contracts) under the BEHAVIOR_CONTRACTS_PAT secret.
-          BEHAVIOR_CONTRACTS_PAT: ${{ secrets.BEHAVIOR_CONTRACTS_PAT }}
-        run: |
-          git config --global url."https://x-access-token:${BEHAVIOR_CONTRACTS_PAT}@github.com/foo-ogawa/behavior-contracts".insteadOf "https://github.com/foo-ogawa/behavior-contracts"
-          echo "GOPRIVATE=github.com/foo-ogawa/behavior-contracts" >> "$GITHUB_ENV"
-          echo "GOFLAGS=-mod=mod" >> "$GITHUB_ENV"
-      - name: Go — warm private module graph (retry transient auth)
-        if: matrix.lang == 'go'
-        uses: ./.github/actions/warm-go-module
       - name: Go — build + vet + gofmt (all packages)
         if: matrix.lang == 'go'
         # #63 cleanup: the retired codegen bench (go/lm_bench cgcell·cgplans + go/lm_codegen, which
@@ -301,7 +278,8 @@ jobs:
       TEST_DB_PORT: "5433"
       TEST_MYSQL_HOST: "127.0.0.1"
       TEST_MYSQL_PORT: "3307"
-      GOPRIVATE: github.com/foo-ogawa/behavior-contracts
+      # The tests that make databases and users of their own connect as root of the service above.
+      TEST_MYSQL_ROOT_PASSWORD: rootpass
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -335,9 +313,9 @@ jobs:
         with:
           workspaces: rust/orm_bench
       # `npm test` runs test/scp/native-closure.test.ts, which compiles a probe crate against
-      # rust/litedbmodel_runtime under `--offline`. That resolves behavior-contracts from the cargo
+      # rust/litedbmodel_runtime under `--offline`. That resolves its dependencies from the cargo
       # registry cache, which nothing in this job populates — so pre-fetch the rust workspace's deps
-      # (incl. the pinned behavior-contracts) ONLINE here, before the offline probe (#183).
+      # ONLINE here, before the offline probe (#183).
       # `--locked` because this is the FIRST cargo command in the job: a fetch that re-resolves would
       # rewrite a stale lock in place and every later `--locked` command would then agree with it (#197).
       - name: Warm the cargo registry cache for the offline native-closure probe (#183)
@@ -355,15 +333,6 @@ jobs:
         run: |
           PGPASSWORD=testpass psql -h localhost -p 5433 -U testuser -d testdb -v ON_ERROR_STOP=1 -f test/fixtures/init.sql
           mysql -h 127.0.0.1 -P 3307 -u testuser -ptestpass testdb < test/fixtures/init-mysql.sql
-      - name: Auth for the private behavior-contracts Go VCS-tag dependency
-        env:
-          # Same fine-grained read-only PAT graphddb uses (Contents: Read on
-          # foo-ogawa/behavior-contracts), stored as BEHAVIOR_CONTRACTS_PAT.
-          BEHAVIOR_CONTRACTS_PAT: ${{ secrets.BEHAVIOR_CONTRACTS_PAT }}
-        run: |
-          git config --global url."https://x-access-token:${BEHAVIOR_CONTRACTS_PAT}@github.com/foo-ogawa/behavior-contracts".insteadOf "https://github.com/foo-ogawa/behavior-contracts"
-      - name: Warm private go module graph (retry transient auth)
-        uses: ./.github/actions/warm-go-module
       - name: Install Node deps + Python DB drivers + PHP deps
         run: |
           npm ci --ignore-scripts
@@ -381,11 +350,11 @@ jobs:
         # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
         # comments in livedb-gates.env cannot be piped through.
         run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
-      - name: Build the SCP dist artifact (consumed by the corpus generator)
-        run: npm run build:scp
+      - name: Build dist (consumed by the corpus generator and the README examples)
+        run: npm run build
       - name: Generate the live-DB corpus (pg+mysql bundles; cross-checked vs frozen)
         run: npm run conformance:gen:livedb
-      - name: Run all 4 language live-DB legs against real PG + MySQL
+      - name: Run all 4 language live-DB legs against a SQLite file and real PG + MySQL
         run: npm run conformance:livedb
       # ── The per-language test suites (#168) ────────────────────────────────
       # `conformance:livedb` above replays the frozen corpus; these are the suites that prove the
@@ -416,6 +385,13 @@ jobs:
       # absolutely and the children by shape.
       - name: Emit the cross-lang ORM-bench seed fixture (.setup/*.json) for the native conformance suites
         run: npx tsx benchmark/crosslang/emit-setup.ts 0.2
+      # The TLS connection tests of python, php, go and rust connect to servers of their own, beside the services above;
+      # one start serves them all. The certificates and keys are made here for this run. The tests fail, not
+      # skip, when the servers are not there.
+      - name: Start the TLS DB servers
+        run: |
+          bash test/fixtures/tls/gen-certs.sh
+          docker compose -f docker-compose.tls.yml up -d --wait
       # Each of these is a RUN GATE, not the bare runner (#220). Every runner in this repository
       # reports a suite that did not run as a success — `pytest` 153 passed / 25 SKIPPED, `phpunit`
       # `OK, but some tests were skipped!` with 45, `vitest` `success: true` with tests pending,
@@ -450,6 +426,18 @@ jobs:
       # calls a target that ran 0 tests red unless it is named as legitimately empty (#220).
       - name: Rust — cargo test (every workspace target RUNS, with the livedb feature; 0 ignored)
         run: npm run rust:test
+      # Everything under docs/ and the language READMEs that a generator owns is regenerated from its
+      # source and compared: benchmark figures, the API references of the five languages and the code
+      # examples (the test files they are cut from). It runs in this job because the references need every
+      # toolchain (scripts/check-docs.mjs). rustdoc's JSON output is tied to the toolchain: the reader
+      # takes format version 61 (Rust 1.100).
+      - name: Fail if the generated documentation drifted from its sources
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          npm run docs:check
       # ── The ORM-bench NATIVE cells' `safety` proof, on BOTH live dialects (#241) ────────────────
       # `safety` runs each of the 19 covered ops ONCE and asserts the statements it is allowed to
       # issue at the runtime seam: a relation is 1 parent + 1 batched child PER LEVEL (N+1-free), a

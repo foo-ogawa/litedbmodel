@@ -1,88 +1,126 @@
-//! Native shared runtime for the typed-native codegen path: Driver/exec seam, the BC-owned Wire
-//! types, the op-agnostic leaves (execute_sql/pluck_keys/group_children), and the grouping SSoT.
+//! Native shared runtime for the typed-native codegen path: Driver/exec seam and the op-agnostic leaves.
 //! rust is native-codegen ONLY — there is no IR-exec interpreter.
+//!
+//! What the crate root names is what an application uses. `generated` belongs to generated code and `internal` to this
+//! repository's own tests: neither has a compatibility promise.
 
-pub mod connection_routing;
-pub mod dialect;
-pub mod driver;
-pub mod errors;
-pub mod exec_context;
-pub mod grouping;
-pub mod leaves;
-pub mod middleware;
-pub mod sql_render;
-pub mod tx_options;
-pub mod value_codec;
-pub mod wire;
-
+mod cast;
+mod cell;
+mod connection_routing;
+mod db_model;
+mod driver;
+mod errors;
+mod leaves;
 /// WS7g (#36) live PostgreSQL / MySQL drivers — behind the `livedb` feature so the default
 /// conformance build (SQLite bar) needs neither the `postgres` nor `mysql` crate.
 #[cfg(feature = "livedb")]
-pub mod livedb;
+mod livedb;
+mod method_values;
+pub mod middleware;
+mod mysql_returning;
+#[cfg(feature = "livedb")]
+mod postgres_tls;
+mod query;
+mod relations;
+#[path = "exec_context.rs"]
+mod seam;
+mod sql_render;
+mod tx_options;
+mod user_connection;
+mod value;
+mod value_codec;
+#[cfg(feature = "web")]
+pub mod web;
+mod wire;
 
 /// Version mirrored from package.json by scripts/sync-versions.mjs (SSoT).
-pub const VERSION: &str = "2.3.17";
+// @implements PUB-1
+pub const VERSION: &str = "2.4.0";
 
-// ── public surface (mirrors the Python `__all__`) ──────────────────────────────
+// ── the connections an application configures, and the request and transaction it runs in ──
+pub use db_model::{close_all_pools, DBBase, DBConfig, DBConfigOptions, DBModel, LogReceiver};
+/// The seam's hook: an application implements [`Middleware`] with the terminal it delegates to, [`SeamNext`].
+pub mod exec_context {
+    pub use crate::seam::{Middleware, SeamNext};
+}
+pub use exec_context::Middleware;
+pub use seam::{
+    transaction_decided, transaction_decided_on, with_transaction_decided, AcquiredConnection,
+    TxDecision,
+};
+pub use tx_options::{
+    is_connection_error, Dialect as TxDialect, IsolationLevel, TransactionOptions,
+};
+
+// ── middleware ──
+pub use middleware::{
+    clear_middlewares, create_middleware, logger, register_method_hook, remove_method_hook,
+    remove_middleware, run_method, use_middleware, with_middleware_scope,
+    with_middleware_scope_opts, Dyn, LogEntry, LoggerState, MethodCall, MethodHook, MethodKind,
+    MethodNext, MiddlewareHandle, SqlHook, SqlHookFn, SqlNext,
+};
+
+// ── SQL of its own, and what it returns ──
+pub use driver::{PoolStatus, RunInfo};
+pub use middleware::{raw_execute, raw_query, RawResult};
+pub use seam::SeamResult;
+pub use value::{FromColumn, Row, Value};
+
+// ── errors ──
+pub use errors::{
+    LimitExceededError, SqlError, SqlFailure, LIMIT_CONTEXT_FIND, LIMIT_CONTEXT_RELATION,
+};
+pub use wire::{BehaviorError, ErrorDetail};
+
+// ── an ExecutionContext of its own, in place of `DBModel::set_config` ──
 pub use connection_routing::{
-    build_routing_config, resolve_pool, session_reset_statements, session_statements, BuiltPool,
-    Clock, ConfigDialect, ConnectionConfig, ConnectionRegistry, ConnectionRegistryBuilder,
-    ConnectionSetup, ManualClock, PoolFactory, PoolRole, ReaderWriterPools,
-    ResolvedConnectionConfig, RoutingConfig, RoutingHandle, StickyOptions, SystemClock,
-    WriterStickyClock, DEFAULT_CONNECTION,
+    build_routing_config, BuiltPool, ConfigDialect, ConnectionConfig, ConnectionSetup,
+    MysqlOptions, MysqlSsl, PoolFactory, PoolRole, PostgresOptions, PostgresSsl,
+    ResolvedConnectionConfig, RoutingConfig, RoutingHandle,
 };
 #[cfg(feature = "livedb")]
 pub use connection_routing::{mysql_pool_factory, pg_pool_factory};
-pub use dialect::{dialect_for, to_dollar_placeholders, Dialect};
-pub use driver::{ConfiguredDriver, Driver, PreparedStatement, RunInfo, SqliteDriver};
-pub use errors::{
-    check_find_hard_limit, map_sqlite_error, re_error_to_sql_failure, LimitExceededError,
-    RuntimeError, SqlFailure, LIMIT_CONTEXT_FIND, LIMIT_CONTEXT_RELATION,
-};
-pub use exec_context::{
-    execute as seam_execute, for_driver, for_routing, run as seam_run, run_guarded, transaction,
-    transaction_decided, transaction_decided_on, transaction_on, with_transaction,
-    with_transaction_decided, with_transaction_decided_isolated, Connection, DriverConnection, Dyn,
-    ExecutionContext, Middleware, MiddlewareChain, SeamResult, SessionConnection, StatementIntent,
-    TxConnection, TxConnectionRef, TxDecision,
-};
-// Phase D (#93) — the middleware layer (SQL-level `execute` hook + method-level hooks + Logger +
-// raw execute/query), mirroring the TS `src/scp/middleware.ts` API reference.
+pub use driver::{Driver, PreparedStatement, SqliteDriver};
+pub use leaves::{with_ambient_context, with_ambient_transaction};
 #[cfg(feature = "livedb")]
 pub use livedb::{MysqlDriver, PostgresDriver};
-pub use middleware::{
-    active_sql_empty, active_sql_hooks, clear_middlewares, create_middleware, logger, raw_execute,
-    raw_query, register_method_hook, register_middleware, run_method, use_middleware,
-    with_middleware_scope, with_middleware_scope_opts, LogEntry, LoggerState, MethodHook,
-    MethodKind, MethodNext, MiddlewareDescriptor, MiddlewareHandle, RawResult, SqlHook, SqlHookFn,
-    SqlNext, StateAny,
-};
-// The shared relation-grouping CORE (#141) — the ONE Value-based grouping SSoT (twin of the TS
-// `src/scp/grouping.ts`), consumed by the op-agnostic wire leaves.
-pub use grouping::{attach_to_parent, dedupe_key_tuples, group_by_key, key_identity};
-// The op-agnostic wire LEAVES (#141/#164) — the THREE transport symbols the native codegen calls
-// directly (`execute_sql`/`pluck_keys`/`group_children`, leaves.ts `LEAF_TRANSPORT_SYMBOLS`), plus
-// the ambient-CONTEXT scope the covered runner resolves them against (the ctx is what carries the
-// connection routing into the leaf). They consume the grouping CORE.
-pub use leaves::{
-    execute_sql, group_children, pluck_keys, with_ambient_context, with_ambient_transaction,
-};
-// The BC-OWNED shared wire + error-value types (#164/#165 `--shared-types-import`) the leaves BUILD
-// and the generated covered runners de-box (stand-in for post-#165 bc regen — see `wire.rs`).
-pub use sql_render::{finalize_sql, render_placeholders};
-pub use tx_options::{
-    begin_statements, check_write_allowed, is_connection_error, is_retryable_tx_error,
-    isolation_prelude, write_in_read_only, write_outside_transaction, Dialect as TxDialect,
-    IsolationLevel, TransactionOptions,
-};
-// The wire types AND the probe classifiers. A generated module reaches them through
-// `use litedbmodel_runtime::*` (`--shared-types-import litedbmodel_runtime`), so every symbol the
-// generated de-box calls must be re-exported here — the probes became free functions when they stopped
-// cloning (they CONSUME the wire value), and omitting them leaves the generated module uncompilable.
-pub use wire::{
-    probe_bool_at, probe_float_at, probe_int_at, probe_list_at, probe_row_at, probe_string_at,
-    BehaviorError, ErrorDetail, ErrorKind, Probe, WireList, WireRow, WireValue,
-};
+pub use seam::{for_driver, for_routing, ExecutionContext};
+pub use user_connection::{with_connection, UserConnection};
 
-/// The bc runtime value used by native driver, wire, parameter, and relation primitives.
-pub use behavior_contracts::Value;
+/// What generated code uses, and it alone: the leaves (the `@leaf static` declarations of
+/// `src/scp/leaf-transport.ts`) and the values on their way to and from them.
+#[doc(hidden)]
+pub mod generated {
+    pub use crate::leaves::{
+        date_text, fraction_key, fraction_key_of, hex_text, like_text, now, number_text,
+        page_count, run_with_writer,
+    };
+    pub use crate::query::{
+        _CapGuard, _CastColumns, _ExecOptions, _KeyRead, _Pair, _PartItem, _StatementPart,
+        _TransactionOptions, _WrittenKeys, batches, concat, distinct, first, firsts, json_text,
+        one, query, run_in_transaction, run_sql, seconds, take_lock, tuples, writable,
+        write_returning, write_sql, Field, Key, Param, Reader, State,
+    };
+    pub use crate::relations::{
+        held_in, joined, keys_to_match, loaded_many, loaded_one, pair_of, related, related_by_text,
+        row_group, with_equal_keys, RowGroup, RowGroup as _RowGroup, RowKey, RowKeys,
+        WithRelations,
+    };
+    pub use crate::wire::*;
+}
+
+/// What the integration tests of this repository reach besides the above.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::cell::{WireList, WireRow, WireValue};
+    pub use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools};
+    pub use crate::leaves::{execute_sql, write_returning_sql, write_sql};
+    #[cfg(feature = "livedb")]
+    pub use crate::livedb::ExecDdl;
+    pub use crate::middleware::{register_middleware, MiddlewareDescriptor};
+    pub use crate::seam::{
+        execute as seam_execute, run as seam_run, transaction, transaction_on, with_transaction,
+        KeyRead, ReadSpec, StatementIntent, TxConnection, WrittenKeys,
+    };
+    pub use crate::tx_options::Dialect as TxDialect;
+}

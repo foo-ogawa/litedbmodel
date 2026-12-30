@@ -3,7 +3,6 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { DBImmediateValue } from '../../src/DBValues';
 import {
   castToDatetime,
   castToBoolean,
@@ -19,11 +18,11 @@ import {
   jsonObject,
   TimeAfter,
   DayAfter,
-  empty2null,
   makeLikeString,
   sqliteTypeToTsType,
 } from '../../src/drivers/SqliteHelper';
 
+// @verifies COND-4
 describe('SqliteHelper', () => {
   describe('castToDatetime', () => {
     it('should convert Date to Date', () => {
@@ -253,29 +252,6 @@ describe('SqliteHelper', () => {
     it('DayAfter should generate date modifier', () => {
       const result = DayAfter(7);
       expect(result.value).toBe("date('now', '+7 days')");
-    });
-  });
-
-  describe('empty2null', () => {
-    it('should convert empty string to NULL', () => {
-      // `empty2null` returns its input OR a DBImmediateValue, so the branch is asserted before its value
-      // (the old spelling read `.value` off the union — which the collapsed `unknown` return type hid).
-      const result = empty2null('');
-      expect(result).toBeInstanceOf(DBImmediateValue);
-      expect((result as DBImmediateValue).value).toBe('NULL');
-    });
-
-    it('should convert undefined to NULL', () => {
-      const result = empty2null(undefined);
-      expect(result).toBeInstanceOf(DBImmediateValue);
-      expect((result as DBImmediateValue).value).toBe('NULL');
-    });
-
-    it('should pass through non-empty values', () => {
-      expect(empty2null('test')).toBe('test');
-      expect(empty2null(123)).toBe(123);
-      expect(empty2null(null)).toBe(null);
-      expect(empty2null(0)).toBe(0);
     });
   });
 

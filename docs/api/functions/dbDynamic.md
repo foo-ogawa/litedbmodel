@@ -6,7 +6,7 @@
 function dbDynamic(func: string, values?: unknown[]): DBDynamicValue;
 ```
 
-Defined in: [DBValues.ts:574](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L574)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
 Create a dynamic value (function call with parameters)
 
@@ -19,5 +19,9 @@ Create a dynamic value (function call with parameters)
 
 ## Returns
 
-`DBDynamicValue`
+[`DBDynamicValue`](../classes/DBDynamicValue.md)
 
+
+<!--@embedoc:api_examples name="dbDynamic"-->
+<!-- no example -->
+<!--@embedoc:end-->

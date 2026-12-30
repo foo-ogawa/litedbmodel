@@ -6,7 +6,7 @@
 function closeAllPools(): Promise<void>;
 ```
 
-Defined in: [DBHandler.ts:317](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L317)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Close all connection pools
 
@@ -14,3 +14,7 @@ Close all connection pools
 
 `Promise<void>`
 
+
+<!--@embedoc:api_examples name="closeAllPools"-->
+<!-- no example -->
+<!--@embedoc:end-->

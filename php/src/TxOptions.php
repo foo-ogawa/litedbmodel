@@ -37,11 +37,9 @@ namespace LiteDbModel\Runtime;
  * {@see SqlFailure} envelope (retaining the concrete error on `$wrapped` + `getPrevious()` — the go
  * `SqlFailure.Unwrap()` analogue) BEFORE the retry classifier sees it. So the LIVE retry path
  * classifies a PG 40001 / MySQL 1213 THROUGH the envelope, exactly like go/rust/py:
- * {@see isRetryableTxError()} TRAVERSES the wrapped chain ({@see retryableByTypedCode()}) to reach the
- * concrete {@see \PDOException}'s `errorInfo`. The message-substring match is a belt-and-suspenders
- * FALLBACK for a type-erased error; it is EXERCISE-DISABLABLE ({@see disableRetryStringFallback()})
- * so the live regression test can prove the typed path alone still classifies live 40001 / 1213
- * (guarding against silent rot back to dead code — the exact defect go #83's audit caught).
+ * {@see isRetryableTxError()} reads the number of the concrete {@see \PDOException} through the wrapped chain
+ * ({@see errorNumber()}). A failure that carries a number is decided by it only; the message substrings decide only
+ * a type-erased error.
  */
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -52,6 +50,7 @@ namespace LiteDbModel\Runtime;
  * nor a correctness-minded default wants it, and omitting it keeps the ports' enum identical. The
  * value maps to the canonical SQL phrase via {@see phrase()}.
  */
+// @implements TX-10-1
 enum IsolationLevel: string
 {
     case ReadCommitted = 'read committed';
@@ -59,6 +58,7 @@ enum IsolationLevel: string
     case Serializable = 'serializable';
 
     /** The canonical SQL phrase for this level (e.g. `SERIALIZABLE`). Mirrors `isolationPhrase`. */
+    // @implements TX-10-1
     public function phrase(): string
     {
         return match ($this) {
@@ -70,51 +70,9 @@ enum IsolationLevel: string
 }
 
 /**
- * The tx-start statements for `$dialectName` at `$isolation` (in issue order). Per-dialect because
- * the three engines express per-transaction isolation DIFFERENTLY (mirror `beginStatements`):
- *
- *   - **postgres**: `BEGIN ISOLATION LEVEL <phrase>` — one statement, the level rides the BEGIN.
- *   - **mysql**: `SET TRANSACTION ISOLATION LEVEL <phrase>` MUST precede `BEGIN` (it scopes the very
- *     NEXT transaction only), so this returns TWO statements: the SET, then a bare `BEGIN`.
- *   - **sqlite**: SQLite has NO per-transaction isolation-level knob — its isolation is a
- *     process/PRAGMA property (`journal_mode=WAL` for snapshot reads), NOT a `BEGIN` clause. So an
- *     isolation request on SQLite is a HARD ERROR here (we do NOT silently drop it — that would fake
- *     honoring the level). Absent `$isolation` SQLite emits a bare `BEGIN`.
- *
- * With no `$isolation`, every dialect emits a single bare `BEGIN` (the Phase A behavior, byte-identical).
- *
- * NB: the actual `BEGIN` is issued by {@see PdoDriver::beginTx()} (which owns the connection). The
- * runtime uses {@see isolationPrelude()} (the driver-facing split) to bridge — MySQL's SET runs
- * pre-BEGIN, PG's SET runs post-BEGIN as the first in-tx statement. This SQL-text form is retained
- * for TS parity / the conformance-facing surface.
- *
- * @return list<string>
- */
-function beginStatements(string $dialectName, ?IsolationLevel $isolation = null): array
-{
-    if ($isolation === null) {
-        return ['BEGIN'];
-    }
-    $phrase = $isolation->phrase();
-    return match ($dialectName) {
-        'postgres' => ["BEGIN ISOLATION LEVEL {$phrase}"],
-        // The SET scopes ONLY the next tx; it must be issued before BEGIN, on the SAME connection.
-        'mysql' => ["SET TRANSACTION ISOLATION LEVEL {$phrase}", 'BEGIN'],
-        'sqlite' => throw new \RuntimeException(
-            "scp tx: SQLite does not support a per-transaction isolation level ('{$phrase}'). "
-            . 'SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot '
-            . 'reads), not a BEGIN clause — set it on the connection, and omit '
-            . 'TransactionOptions.isolation for SQLite.'
-        ),
-        default => throw new \RuntimeException("scp tx: unknown dialect '{$dialectName}'"),
-    };
-}
-
-/**
  * Split the isolation prelude into `[before-BEGIN, after-BEGIN]` statement lists the driver runs
- * around its own `BEGIN` (Phase B / #85). This is the DRIVER-facing form of {@see beginStatements()}:
- * because {@see PdoDriver::beginTx()} issues the plain `BEGIN` itself, the isolation SET is delivered
- * as prelude statements it runs BEFORE (MySQL — the SET scopes the next tx) or AFTER (Postgres — the
+ * around its own `BEGIN`. Because {@see PdoDriver::beginTx()} issues the plain `BEGIN` itself, the isolation SET is
+ * delivered as prelude statements it runs BEFORE (MySQL — the SET scopes the next tx) or AFTER (Postgres — the
  * SET is valid as the first in-tx statement) that `BEGIN`.
  *
  *   - **postgres**: `[[], ["SET TRANSACTION ISOLATION LEVEL <phrase>"]]` — runs post-BEGIN.
@@ -125,7 +83,9 @@ function beginStatements(string $dialectName, ?IsolationLevel $isolation = null)
  * rust `isolation_prelude` / go `isolationPrelude` / python `isolation_prelude`.
  *
  * @return array{0:list<string>, 1:list<string>}
+ * @internal
  */
+// @implements TX-10-1
 function isolationPrelude(string $dialectName, ?IsolationLevel $isolation = null): array
 {
     if ($isolation === null) {
@@ -155,8 +115,11 @@ function isolationPrelude(string $dialectName, ?IsolationLevel $isolation = null
  * (retry OFF, 100 ms) — the v2 Phase B contract (`tx-options.ts`) is the SSoT the 5 ports mirror,
  * and it defaults retry ON with a 200 ms base.
  */
+// @implements TX-10, TX-10-1, API-1
 final class TransactionOptions
 {
+    /** The options of one transaction; each field has a default. */
+    // @implements TX-10
     public function __construct(
         /**
          * Per-transaction isolation level. Issued via {@see isolationPrelude()} on the tx-owned
@@ -177,18 +140,11 @@ final class TransactionOptions
          */
         public readonly bool $rollbackOnly = false,
         /**
-         * Override the GLOBAL writer-after-transaction setting FOR THIS TRANSACTION (mirror the TS
-         * `TransactionOptions.useWriterAfterTransaction`; v1 parity — `DBModel.transaction` :3103).
-         *
-         * `false` ⇒ this transaction's COMMIT does NOT arm writer-stickiness, so the reads that follow
-         * go straight back to the reader pool instead of being pinned to the writer for
-         * `writerStickyDuration`. Use it for a transaction whose writes nobody reads back.
-         *
-         * `true` (default) ⇒ the GLOBAL setting decides, exactly as before: the arming call lands on
-         * the {@see WriterStickyClock}, itself disabled when the deployment configured sticky off — so
-         * a per-tx `true` cannot force stickiness ON against a global `false` (v1 `_shouldUseWriterSticky`).
+         * The connection the transaction runs on, instead of taking one: that of {@see DBModel::acquireConnection()}, or a `\PDO` the
+         * application opened (a MySQL one with {@see LiveDb::mysqlFoundRows()}). The transaction does not release it. A connection error on it is not retried, and a deadlock is retried on the same connection.
+         * Inside a transaction it is the connection of that transaction, or a failure.
          */
-        public readonly bool $useWriterAfterTransaction = true,
+        public readonly AcquiredConnection|\PDO|null $connection = null,
     ) {
     }
 }
@@ -196,50 +152,14 @@ final class TransactionOptions
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
 /**
- * The exercise-only toggle behind {@see isRetryableTxError()}'s string FALLBACK. When true, the
- * classifier SKIPS the message-substring fallback so the PRIMARY typed-code path (`errorInfo`
- * SQLSTATE/errno traversed through the wrapped {@see \PDOException}) must stand on its own. It exists
- * ONLY for the live regression test that proves the typed extraction is genuinely load-bearing
- * (guarding against the typed block silently rotting back to dead code — the defect go #83's audit
- * caught); production never sets it. Process-level (1-req-1-process); the regression test flips it
- * serially and restores it in a `finally`.
- */
-final class RetryClassifierFlags
-{
-    /** @internal exercise-only — see {@see disableRetryStringFallback()}. */
-    public static bool $disableStringFallback = false;
-
-    /**
-     * @internal exercise-only. When true, {@see iterErrorChain()} yields ONLY the top-of-chain error
-     *           (no traversal into `$wrapped` / `getPrevious()`), so the typed classifier can NOT reach
-     *           a concrete {@see \PDOException} that was mapped into a {@see SqlFailure} at COMMIT time.
-     *           This is the FAITHFUL NEUTER used by the live retry RED proof: with the string fallback
-     *           ALSO off, a mapped live 40001 / 1213 can no longer be classified retryable — so the
-     *           loser can't retry and gives up (RED). It proves the wrapped-chain traversal (the go
-     *           `SqlFailure.Unwrap()` analogue) is genuinely load-bearing on the live retry path, not
-     *           dead code (the exact defect go #83's audit caught). Production never sets it.
-     */
-    public static bool $neuterWrappedChain = false;
-}
-
-/**
- * @internal Set/clear the string-fallback disable flag (exercise-only). Returns the prior value so the
- *           caller can restore it. Used ONLY by the live typed-retry regression proof.
- */
-function disableRetryStringFallback(bool $disable): bool
-{
-    $prior = RetryClassifierFlags::$disableStringFallback;
-    RetryClassifierFlags::$disableStringFallback = $disable;
-    return $prior;
-}
-
-/**
  * Yield `$error` then every wrapped/caused error reachable via {@see SqlFailure::$wrapped} /
- * `getPrevious()` — so the typed classifier reaches a concrete {@see \PDOException} even when it was
- * mapped into a {@see SqlFailure} at COMMIT time. Bounded + cycle-guarded.
+ * `getPrevious()` — so the number of a concrete {@see \PDOException} is read even when it was mapped into
+ * a {@see SqlFailure} at COMMIT time. Bounded + cycle-guarded.
  *
  * @return list<\Throwable>
+ * @internal
  */
+// @implements TX-14
 function iterErrorChain(\Throwable $error): array
 {
     $out = [];
@@ -248,11 +168,6 @@ function iterErrorChain(\Throwable $error): array
     while ($cur !== null && !in_array(spl_object_id($cur), $seen, true)) {
         $seen[] = spl_object_id($cur);
         $out[] = $cur;
-        // EXERCISE-ONLY neuter (the live retry RED proof): stop at the top of the chain so the typed
-        // classifier can't reach a mapped-away concrete \PDOException (proving the traversal is load-bearing).
-        if (RetryClassifierFlags::$neuterWrappedChain) {
-            break;
-        }
         // `$wrapped` is the explicit retained driver error (go Unwrap() analogue); getPrevious() is set
         // by `new SqlFailure(.., $wrapped)` (which threads it as $previous).
         $next = $cur instanceof SqlFailure ? $cur->wrapped : null;
@@ -264,7 +179,7 @@ function iterErrorChain(\Throwable $error): array
 
 /**
  * The PG SQLSTATE + MySQL errno for `$err` if it is a {@see \PDOException}, from the standard
- * `errorInfo` triple `[SQLSTATE, driverCode, driverMessage]`. TYPED extraction — NOT a string match.
+ * `errorInfo` triple `[SQLSTATE, driverCode, driverMessage]`.
  *
  *   - PG: `errorInfo[0]` is the 5-char SQLSTATE (e.g. `40001`); PDO_pgsql sets it on EVERY server
  *     error (including one raised at COMMIT, e.g. a SERIALIZABLE write-skew 40001).
@@ -272,7 +187,9 @@ function iterErrorChain(\Throwable $error): array
  *     generic HY000/40001 SQLSTATE, so the errno is the reliable code.
  *
  * @return array{sqlstate:?string, errno:?int}
+ * @internal
  */
+// @implements TX-14
 function pdoErrorCodes(\PDOException $err): array
 {
     $info = $err->errorInfo;
@@ -282,40 +199,71 @@ function pdoErrorCodes(\PDOException $err): array
 }
 
 /**
- * Does any error in `$error`'s wrapped chain carry a retryable PG SQLSTATE (40001/40P01) or MySQL
- * errno (1213/1205)? This is the PRIMARY, driver-version-independent classifier — it does NOT
- * string-match. It is the load-bearing live path: a PG 40001 raised at COMMIT is mapped into a
- * {@see SqlFailure} whose `$wrapped` / `getPrevious()` re-exposes the concrete {@see \PDOException},
- * and this reaches its `errorInfo`. Mirrors go `retryableByTypedCode` (`errors.As` on the concrete
- * driver error via `SqlFailure.Unwrap()`) / python `retryable_by_typed_code`.
+ * The number the database gave `$error` (or an error of its chain), with the database it comes from, read
+ * from {@see pdoErrorCodes()}: `mysql:<errno>` (pdo_mysql's errno, 1000 and above), `postgres:<SQLSTATE>`
+ * (pdo_pgsql's SQLSTATE of a server error), `sqlite:<code>` (pdo_sqlite's result code; pdo_sqlite gives only
+ * HY000 / 23000). `null` for an error that carries none (a lost PostgreSQL connection is HY000 with
+ * PGRES_FATAL_ERROR 7, an error of the library). The kind of a failure ({@see SqlFailure::fromPdo()}),
+ * whether a transaction may run again and whether the connection is lost are all read from it.
+ *
+ * @internal
  */
-function retryableByTypedCode(\Throwable $error): bool
+// @implements TX-14
+function errorNumber(\Throwable $error): ?string
 {
     foreach (iterErrorChain($error) as $e) {
         if (!($e instanceof \PDOException)) {
             continue;
         }
-        $codes = pdoErrorCodes($e);
-        $state = $codes['sqlstate'];
-        if ($state === '40001' || $state === '40P01') { // serialization_failure / deadlock_detected
-            return true;
+        ['sqlstate' => $state, 'errno' => $errno] = pdoErrorCodes($e);
+        if ($errno !== null && $errno >= 1000) {
+            return "mysql:{$errno}";
         }
-        $errno = $codes['errno'];
-        if ($errno === 1213 || $errno === 1205) { // ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
-            return true;
+        if ($state !== null && $state !== 'HY000' && $state !== '23000') {
+            return "postgres:{$state}";
+        }
+        if ($errno !== null && $errno >= 1 && $errno <= 28 && $errno !== 7) {
+            return "sqlite:{$errno}";
         }
     }
-    return false;
+    return null;
 }
 
 /**
- * Is `$error` a broken/stale connection (retryable via reconnect)? A message/-code heuristic matching
+ * What a PostgreSQL / MySQL number ({@see errorNumber()}) says the failure is: a {@see SqlFailure} kind,
+ * `connection`, or `null` for a number not in the table.
+ *
+ * @internal
+ */
+// @implements TX-14, TX-8-1
+function failureOfNumber(string $number): ?string
+{
+    return match ($number) {
+        'postgres:23502', 'postgres:23505', 'postgres:23514', 'postgres:23P01', // not null / unique / check / exclusion
+        'mysql:1048', 'mysql:1062', 'mysql:3819' => SqlFailure::KIND_CONSTRAINT, // ER_BAD_NULL_ERROR / ER_DUP_ENTRY / ER_CHECK_CONSTRAINT_VIOLATED
+        'postgres:23503', 'mysql:1216', 'mysql:1217', 'mysql:1451', 'mysql:1452' => SqlFailure::KIND_FOREIGN_KEY,
+        'postgres:40001', 'postgres:40P01', // serialization_failure / deadlock_detected
+        'mysql:1205', 'mysql:1213' => SqlFailure::KIND_RETRYABLE, // ER_LOCK_WAIT_TIMEOUT / ER_LOCK_DEADLOCK
+        'postgres:57P01', 'mysql:4031', // admin_shutdown / ER_CLIENT_INTERACTION_TIMEOUT: the server ended the connection
+        'mysql:2006', 'mysql:2013' => 'connection', // CR_SERVER_GONE_ERROR / CR_SERVER_LOST
+        default => null,
+    };
+}
+
+/**
+ * Is `$error` a broken/stale connection (retryable via reconnect)? A failure the database gave a number
+ * ({@see errorNumber()}) is decided by the number; one without a number by a message heuristic matching
  * `src/connection-errors.ts` (`isConnectionError`) plus the PDO_pgsql / PDO_mysql connection-closed
  * phrasings. A dropped/reset/refused connection reconnects on the next attempt (a fresh connection).
  * Mirrors rust/go/py `is_connection_error`.
  */
+// @implements TX-8, TX-11, TX-14, API-1
 function isConnectionError(\Throwable $error): bool
 {
+    $number = errorNumber($error);
+    if ($number !== null) {
+        return failureOfNumber($number) === 'connection';
+    }
     $m = $error->getMessage();
     return str_contains($m, 'Connection terminated')
         || str_contains($m, 'Client has encountered a connection error')
@@ -328,6 +276,7 @@ function isConnectionError(\Throwable $error): bool
         // PDO_pgsql / PDO_mysql connection-closed phrasings.
         || str_contains($m, 'server closed the connection')
         || str_contains($m, 'connection closed')
+        || str_contains($m, 'no connection to the server')
         || str_contains($m, 'Lost connection to')
         || str_contains($m, 'MySQL server has gone away')
         || str_contains($m, 'gone away');
@@ -335,43 +284,32 @@ function isConnectionError(\Throwable $error): bool
 
 /**
  * Is `$error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
- * connection — for which re-running the whole transaction can succeed? Classification is by the
- * driver's stable error CODE first (PG SQLSTATE / MySQL errno via {@see \PDOException::$errorInfo},
- * traversed through the wrapped chain), with the v1 message substrings as a FALLBACK (mirrors TS
- * `isRetryableTxError` / rust / go / py). A data conflict (unique/FK/check) is NOT retryable —
- * re-running would fail identically.
+ * connection — for which re-running the whole transaction can succeed? A failure the database gave a
+ * number ({@see errorNumber()}: PG SQLSTATE / MySQL errno via {@see \PDOException::$errorInfo}, read
+ * through the wrapped chain) is decided by that number only; the v1 message substrings decide only a
+ * failure without one (mirrors TS `isRetryableTxError` / rust / go / py). A data conflict
+ * (unique/FK/check) is NOT retryable — re-running would fail identically.
  *
  * Codes (per dialect):
  *   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
  *   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
  *   - **connection errors** (either dialect): via {@see isConnectionError()}.
  *
- * The typed-code extraction ({@see retryableByTypedCode()}, traversing the wrapped chain to the
- * concrete {@see \PDOException}) is the PRIMARY, load-bearing mechanism — NOT dead code behind the
- * string match. The string fallback is EXERCISE-DISABLABLE ({@see disableRetryStringFallback()}) so
- * the live regression proves the typed path alone catches PG 40001 + MySQL 1213 (the go #83 audit
- * lesson).
+ * @internal
  */
+// @implements TX-14, TX-1
 function isRetryableTxError(\Throwable $error): bool
 {
     if (isConnectionError($error)) {
         return true;
     }
-    // PRIMARY: stable CODE via the concrete driver error (reachable through the wrapped chain).
-    if (retryableByTypedCode($error)) {
-        return true;
+    $number = errorNumber($error);
+    if ($number !== null) {
+        return failureOfNumber($number) === SqlFailure::KIND_RETRYABLE;
     }
-    // FALLBACK: the v1 message substrings (driver-version-independent phrasing) — belt-and-suspenders
-    // for a type-erased error. Disablable in tests to prove the typed path is load-bearing.
-    if (RetryClassifierFlags::$disableStringFallback) {
-        return false;
-    }
+    // A failure without a number: the v1 message substrings (driver-version-independent phrasing).
     $m = $error->getMessage();
-    return str_contains($m, '40001')
-        || str_contains($m, '40P01')
-        || str_contains($m, '1213')
-        || str_contains($m, '1205')
-        || str_contains($m, 'The transaction might succeed if retried')
+    return str_contains($m, 'The transaction might succeed if retried')
         || str_contains($m, 'try restarting transaction')
         || str_contains($m, 'could not serialize access due to concurrent update')
         || str_contains($m, 'could not serialize access')
@@ -387,15 +325,72 @@ function isRetryableTxError(\Throwable $error): bool
  * `WriteOutsideTransactionError` (the TS / rust / go / py analogue). Carries a stable `kind` so the
  * runtime surfaces it uniformly.
  */
+// @implements TX-9
 final class WriteOutsideTransactionError extends \RuntimeException
 {
     public const KIND = 'write_outside_transaction';
     public readonly string $kind;
 
-    public function __construct(public readonly string $operation, public readonly ?string $model = null)
+    /**
+     * A write `$operation` (on `$model`) issued outside a transaction. `$ended`: the transaction function ended its
+     * transaction with a COMMIT or a ROLLBACK of its own.
+     */
+    // @implements TX-9
+    public function __construct(public readonly string $operation, public readonly ?string $model = null, bool $ended = false)
     {
         $this->kind = self::KIND;
-        parent::__construct(sprintf('Write operation "%s" on %s requires a transaction', $operation, $model ?? ''));
+        parent::__construct(sprintf(
+            'Write operation "%s"%s requires a transaction. %sUse DBModel::transaction() to wrap write operations.',
+            $operation,
+            $model === null ? '' : " on {$model}",
+            $ended ? 'The function ended its transaction with a COMMIT or a ROLLBACK of its own: open another one. ' : '',
+        ));
+    }
+}
+
+/**
+ * The database rolled the transaction back when a statement in it failed, and the body went on: thrown for the next
+ * statement (MySQL, SQLite), or in place of the body's value. `getPrevious()` is the failure of that statement; when
+ * that one is retryable (a deadlock), {@see transaction()} runs the body again as it does for the failure itself.
+ */
+// @implements TX-13
+final class TransactionRolledBackError extends \RuntimeException
+{
+    public const KIND = 'transaction_rolled_back';
+    public readonly string $kind;
+
+    /**
+     * `$failure` is the failure of the statement after which the transaction was rolled back.
+     *
+     * @param bool $savepoint a savepoint would have kept the transaction (PostgreSQL)
+     */
+    // @implements TX-13
+    public function __construct(\Throwable $failure, bool $savepoint = false)
+    {
+        $this->kind = self::KIND;
+        parent::__construct(
+            'The transaction was rolled back: a statement in it failed, and nothing was saved. '
+            . 'Let that error leave the transaction' . ($savepoint ? ', or run the statement in a savepoint.' : '.'),
+            0,
+            $failure
+        );
+    }
+}
+
+/**
+ * A statement issued on the context of a transaction that has ended: it would run outside any transaction.
+ */
+// @implements TX-3
+final class TransactionClosedError extends \RuntimeException
+{
+    public const KIND = 'transaction_closed';
+    public readonly string $kind;
+
+    // @implements TX-3
+    public function __construct()
+    {
+        $this->kind = self::KIND;
+        parent::__construct('The transaction has ended: a statement on its context would run outside it.');
     }
 }
 
@@ -403,15 +398,18 @@ final class WriteOutsideTransactionError extends \RuntimeException
  * The write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
  * `WriteInReadOnlyContextError` (the TS / rust / go / py analogue).
  */
+// @implements RW-3
 final class WriteInReadOnlyContextError extends \RuntimeException
 {
     public const KIND = 'write_in_read_only_context';
     public readonly string $kind;
 
+    /** A write `$operation` (on `$model`) issued in a read-only scope. */
+    // @implements RW-3
     public function __construct(public readonly string $operation, public readonly ?string $model = null)
     {
         $this->kind = self::KIND;
-        parent::__construct(sprintf('Write operation "%s" on %s is not allowed in read-only context', $operation, $model ?? ''));
+        parent::__construct(sprintf('Write operation "%s"%s is not allowed in read-only context', $operation, $model === null ? '' : " on {$model}"));
     }
 }
 
@@ -422,10 +420,11 @@ final class WriteInReadOnlyContextError extends \RuntimeException
  * ENTRY (create/update/delete/upsert/batch) BEFORE any SQL. The order matches v1: read-only is
  * checked FIRST (the more specific rejection).
  *
- * `$inTransaction` / `$readOnly` come from the AMBIENT ({@see TxAmbient})-propagated
- * {@see ExecutionContext}: a write inside {@see transaction()} runs with a tx-scoped ctx
- * (`inTransaction=true`), a bare write with no ambient tx ctx (`false`).
+ * Both facts are the {@see ExecutionContext}'s ({@see checkWrite()}).
+ *
+ * @internal
  */
+// @implements TX-9, RW-3
 function checkWriteAllowed(string $operation, ?string $model, bool $inTransaction, bool $readOnly): void
 {
     if ($readOnly) {

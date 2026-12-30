@@ -8,19 +8,19 @@ import {
   column,
   model,
   getColumnMeta,
-  getModelColumnNames,
-  getModelPropertyNames,
   getSqlCastMap,
 } from '../../src/decorators';
 import { DBModel } from '../../src/DBModel';
 import { DBCast } from '../../src/DBValues';
-import { isColumn } from '../../src/Column';
+import { isColumn, type ColumnsOf } from '../../src/Column';
+import * as litedbmodel from '../../src';
 
+// @verifies COL-1, COL-2-01, COL-4-01, COL-5, MODEL-2-01, FR-023-01
 describe('decorators', () => {
   describe('@column', () => {
     it('should register column with same name as property', () => {
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
       }
 
@@ -32,7 +32,7 @@ describe('decorators', () => {
 
     it('should register column with custom name', () => {
       class TestModel extends DBModel {
-        @column.number('user_id') id?: number;
+        @column.bigint('user_id') id?: bigint;
         @column.text('user_name') name?: string;
       }
 
@@ -55,16 +55,34 @@ describe('decorators', () => {
       expect(instance.is_active).toBe(true);
     });
 
-    it('@column.number should convert to number', () => {
+    it('@column.float reads back as a JS number', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() amount?: number;
+        @column.float() amount?: number | null;
+      }
+
+      const instance = new TestModel();
+      const read = (value: unknown) => {
+        (instance as any).amount = value;
+        instance.typeCastFromDB();
+        return instance.amount;
+      };
+      expect(read(123.45)).toBe(123.45);
+      expect(read(3n)).toBe(3); // SQLite returns a whole number of a REAL column as an integer
+      expect(read(null)).toBeNull();
+      expect(read(undefined)).toBeUndefined();
+    });
+
+    it('@column.float is fail-closed on a driver value that is not a number', () => {
+      // A NUMERIC / DECIMAL arrives as its exact decimal text, which a JS number would round.
+      @model('test')
+      class TestModel extends DBModel {
+        @column.float() amount?: number;
       }
 
       const instance = new TestModel();
       (instance as any).amount = '123.45';
-      instance.typeCastFromDB();
-      expect(instance.amount).toBe(123.45);
+      expect(() => instance.typeCastFromDB()).toThrow(/materialize float .*: driver returned string.*Use @column\.decimal\(\)/);
     });
 
     it("@column.bigint reads back as a JS bigint (behavior-contracts' `int` value model)", () => {
@@ -229,18 +247,6 @@ describe('decorators', () => {
       instance.typeCastFromDB();
       expect(instance.metadata).toEqual({ key: 'value' });
     });
-
-    it('@column.custom should apply custom conversion', () => {
-      @model('test')
-      class TestModel extends DBModel {
-        @column.custom((v) => String(v).toUpperCase()) status?: string;
-      }
-
-      const instance = new TestModel();
-      (instance as any).status = 'active';
-      instance.typeCastFromDB();
-      expect(instance.status).toBe('ACTIVE');
-    });
   });
 
   describe('the bare @column() is rejected (#286)', () => {
@@ -261,7 +267,7 @@ describe('decorators', () => {
     it('every family accepts what the bare form accepted (a name, or ColumnOptions)', () => {
       @model('opts')
       class OptsModel extends DBModel {
-        @column.number({ primaryKey: true, autoIncrement: true }) id?: number;
+        @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
         @column.text('mail_addr') email?: string;
         @column.datetime({ columnName: 'ts' }) at?: string;
       }
@@ -269,6 +275,17 @@ describe('decorators', () => {
       expect(meta.get('id')).toMatchObject({ primaryKey: true, autoIncrement: true });
       expect(meta.get('email')!.columnName).toBe('mail_addr');
       expect(meta.get('at')!.columnName).toBe('ts');
+    });
+  });
+
+  describe('@column.number() is rejected', () => {
+    it('throws, naming the families that state which numbers the column holds', () => {
+      for (const declare of [() => column.number(), () => column.number('db_name'), () => column.number({ primaryKey: true })]) {
+        expect(declare).toThrow(
+          'litedbmodel: @column.number() does not say which numbers the column holds. Use @column.bigint() for an integer column, ' +
+            '@column.float() for REAL / FLOAT / DOUBLE, @column.decimal() for NUMERIC / DECIMAL.',
+        );
+      }
     });
   });
 
@@ -288,16 +305,16 @@ describe('decorators', () => {
       expect(instance.is_active).toBe(true);
     });
 
-    it('@column.number() declares its cast', () => {
+    it('@column.bigint() declares its cast', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() count?: number;
+        @column.bigint() count?: bigint;
       }
 
       const instance = new TestModel();
       (instance as any).count = '42';
       instance.typeCastFromDB();
-      expect(instance.count).toBe(42);
+      expect(instance.count).toBe(42n);
     });
 
     it('@column.datetime() declares its sqlCast + cast', () => {
@@ -320,7 +337,7 @@ describe('decorators', () => {
       @model('test')
       class TestModel extends DBModel {
         @column.boolean() flag?: boolean;
-        @column.number() num?: number;
+        @column.bigint() num?: bigint;
       }
 
       const instance = new TestModel();
@@ -345,17 +362,15 @@ describe('decorators', () => {
       expect(instance.dt).toBeUndefined();
     });
 
-    it('should handle invalid @column.number as null but FAIL-CLOSED on a non-integer BIGINT (issue #9)', () => {
+    it('@column.float is fail-closed on a driver value that is no number at all', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() num?: number;
+        @column.float() num?: number;
       }
 
       const instance = new TestModel();
       (instance as any).num = 'not a number';
-      instance.typeCastFromDB();
-      // @column.number keeps its lenient legacy behavior: an unparseable value → null.
-      expect(instance.num).toBeNull();
+      expect(() => instance.typeCastFromDB()).toThrow(/materialize float/);
     });
 
     it('@column.bigint is fail-closed on a non-integer driver value', () => {
@@ -376,7 +391,7 @@ describe('decorators', () => {
     it('should set TABLE_NAME', () => {
       @model('users')
       class User extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
       }
 
       expect(User.getTableName()).toBe('users');
@@ -385,7 +400,7 @@ describe('decorators', () => {
     it('should work without table name argument', () => {
       @model
       class TestModelWithoutName extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
       }
 
       const tableName = TestModelWithoutName.getTableName();
@@ -395,7 +410,7 @@ describe('decorators', () => {
     it('should create static Column properties', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
       }
 
@@ -409,7 +424,7 @@ describe('decorators', () => {
     it('should create callable Column properties', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text('user_name') name?: string;
       }
 
@@ -421,19 +436,19 @@ describe('decorators', () => {
     it('should create Column properties with condition builders', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.boolean() is_active?: boolean;
       }
 
-      expect((TestModel as any).id.eq(1)).toEqual({ id: 1 });
+      expect((TestModel as any).id.eq(1)).toEqual({ id: new DBCast(1, 'bigint', '=') });
       expect((TestModel as any).is_active.eq(true)).toEqual({ is_active: new DBCast(true, 'boolean', '=') });
-      expect((TestModel as any).id.gt(10)).toEqual({ 'id > ?': 10 });
+      expect((TestModel as any).id.gt(10)).toEqual({ 'id > ?': new DBCast(10, 'bigint', '>') });
     });
 
     it('should preserve existing typeCastFromDB', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         customCalled = false;
 
         typeCastFromDB() {
@@ -449,7 +464,7 @@ describe('decorators', () => {
     it('should store _columnMeta', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text('custom_name') custom?: string;
       }
 
@@ -464,7 +479,7 @@ describe('decorators', () => {
     it('should return column metadata map', () => {
       @model('test')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.boolean() flag?: boolean;
       }
 
@@ -480,52 +495,6 @@ describe('decorators', () => {
       class EmptyModel extends DBModel {}
       const meta = getColumnMeta(EmptyModel);
       expect(meta).toBeUndefined();
-    });
-  });
-
-  describe('getModelColumnNames', () => {
-    it('should return array of column names', () => {
-      @model('test')
-      class TestModel extends DBModel {
-        @column.number() id?: number;
-        @column.text('user_name') name?: string;
-        @column.text() email?: string;
-      }
-
-      const names = getModelColumnNames(TestModel);
-      expect(names).toContain('id');
-      expect(names).toContain('user_name');
-      expect(names).toContain('email');
-      expect(names.length).toBe(3);
-    });
-
-    it('should return empty array for class without columns', () => {
-      class EmptyModel extends DBModel {}
-      const names = getModelColumnNames(EmptyModel);
-      expect(names).toEqual([]);
-    });
-  });
-
-  describe('getModelPropertyNames', () => {
-    it('should return array of property names', () => {
-      @model('test')
-      class TestModel extends DBModel {
-        @column.number() id?: number;
-        @column.text('user_name') name?: string;
-        @column.text() email?: string;
-      }
-
-      const props = getModelPropertyNames(TestModel);
-      expect(props).toContain('id');
-      expect(props).toContain('name');
-      expect(props).toContain('email');
-      expect(props.length).toBe(3);
-    });
-
-    it('should return empty array for class without columns', () => {
-      class EmptyModel extends DBModel {}
-      const props = getModelPropertyNames(EmptyModel);
-      expect(props).toEqual([]);
     });
   });
 
@@ -560,7 +529,7 @@ describe('decorators', () => {
     it('should detect single primary key from decorator', () => {
       @model('single_pk_test')
       class SinglePkModel extends DBModel {
-        @column.number({ primaryKey: true }) id?: number;
+        @column.bigint({ primaryKey: true }) id?: bigint;
         @column.text() name?: string;
       }
 
@@ -570,17 +539,17 @@ describe('decorators', () => {
 
       // Test getPkey works correctly
       const instance = new SinglePkModel();
-      instance.id = 42;
+      instance.id = 42n;
       instance.name = 'Test';
       const pkey = instance.getPkey();
-      expect(pkey).toEqual({ id: 42 });
+      expect(pkey).toEqual({ id: 42n });
     });
 
     it('should detect composite primary key from decorators', () => {
       @model('composite_pk_test')
       class CompositePkModel extends DBModel {
-        @column.number({ primaryKey: true }) post_id?: number;
-        @column.number({ primaryKey: true }) tag_id?: number;
+        @column.bigint({ primaryKey: true }) post_id?: bigint;
+        @column.bigint({ primaryKey: true }) tag_id?: bigint;
         @column.datetime() created_at?: string;
       }
 
@@ -591,16 +560,16 @@ describe('decorators', () => {
 
       // Test getPkey works correctly
       const instance = new CompositePkModel();
-      instance.post_id = 1;
-      instance.tag_id = 5;
+      instance.post_id = 1n;
+      instance.tag_id = 5n;
       const pkey = instance.getPkey();
-      expect(pkey).toEqual({ post_id: 1, tag_id: 5 });
+      expect(pkey).toEqual({ post_id: 1n, tag_id: 5n });
     });
 
     it('should support primaryKey with custom column name', () => {
       @model('custom_name_pk_test')
       class CustomNamePkModel extends DBModel {
-        @column.number({ primaryKey: true, columnName: 'user_id' }) id?: number;
+        @column.bigint({ primaryKey: true, columnName: 'user_id' }) id?: bigint;
         @column.text() name?: string;
       }
 
@@ -610,24 +579,24 @@ describe('decorators', () => {
 
       // Test getPkey uses column name
       const instance = new CustomNamePkModel();
-      instance.id = 99;
+      instance.id = 99n;
       const pkey = instance.getPkey();
-      expect(pkey).toEqual({ user_id: 99 });
+      expect(pkey).toEqual({ user_id: 99n });
     });
 
     it('should fall back to id when no primaryKey specified', () => {
       @model('no_pk_test')
       class NoPkModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
       }
 
       // No primaryKey specified, should use 'id' as default
       const instance = new NoPkModel();
-      instance.id = 123;
+      instance.id = 123n;
       instance.name = 'Test';
       const pkey = instance.getPkey();
-      expect(pkey).toEqual({ id: 123 });
+      expect(pkey).toEqual({ id: 123n });
     });
   });
 
@@ -635,7 +604,7 @@ describe('decorators', () => {
     it('should set DEFAULT_ORDER from options.order', () => {
       @model('options_test')
       class OptionsModelClass extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.datetime() created_at?: string;
       }
       const OptionsModel = OptionsModelClass as typeof OptionsModelClass & {
@@ -648,7 +617,7 @@ describe('decorators', () => {
         order: () => OptionsModel.created_at.desc(),
       })
       class OptionsModel2Class extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.datetime() created_at?: string;
       }
 
@@ -661,7 +630,7 @@ describe('decorators', () => {
     it('should set FIND_FILTER from options.filter', () => {
       @model('filter_base')
       class FilterBaseClass extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.boolean() is_deleted?: boolean;
       }
       const FilterBase = FilterBaseClass as typeof FilterBaseClass & {
@@ -673,7 +642,7 @@ describe('decorators', () => {
         filter: () => [[FilterBase.is_deleted, false]],
       })
       class FilterModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.boolean() is_deleted?: boolean;
       }
 
@@ -687,7 +656,7 @@ describe('decorators', () => {
         select: 'id, name',
       })
       class SelectModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
       }
 
@@ -699,7 +668,7 @@ describe('decorators', () => {
         updateTable: 'real_table',
       })
       class ViewBacked extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
       }
 
       expect((ViewBacked as unknown as { UPDATE_TABLE_NAME: string }).UPDATE_TABLE_NAME).toBe('real_table');
@@ -711,51 +680,71 @@ describe('decorators', () => {
     it('@column.date() should have sqlCast: date', () => {
       @model('test_date_sqlcast')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.date() birth_date?: string;
       }
 
       const sqlCastMap = getSqlCastMap(TestModel);
       expect(sqlCastMap.get('birth_date')).toBe('date');
-      expect(sqlCastMap.get('id')).toBeUndefined();
+      expect(sqlCastMap.get('id')).toBe('bigint');
     });
 
     it('@column.datetime() should have sqlCast: timestamp', () => {
       @model('test_datetime_sqlcast')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.datetime() created_at?: string;
       }
 
       const sqlCastMap = getSqlCastMap(TestModel);
       expect(sqlCastMap.get('created_at')).toBe('timestamp');
-      expect(sqlCastMap.get('id')).toBeUndefined();
+      expect(sqlCastMap.get('id')).toBe('bigint');
     });
 
     it('@column.boolean() should have sqlCast: boolean', () => {
       @model('test_boolean_sqlcast')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.boolean() is_active?: boolean;
       }
 
       const sqlCastMap = getSqlCastMap(TestModel);
       expect(sqlCastMap.get('is_active')).toBe('boolean');
-      expect(sqlCastMap.get('id')).toBeUndefined();
+      expect(sqlCastMap.get('id')).toBe('bigint');
     });
 
     it('@column.bigint() should have sqlCast: bigint', () => {
       @model('test_bigint_sqlcast')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.bigint() large_id?: bigint;
       }
 
       const sqlCastMap = getSqlCastMap(TestModel);
       expect(sqlCastMap.get('large_id')).toBe('bigint');
-      expect(sqlCastMap.get('id')).toBeUndefined();
+      expect(sqlCastMap.get('id')).toBe('bigint');
     });
 
   });
-});
 
+  // @verifies API-1
+  describe('what the package gives of the columns of a model', () => {
+    @model('users')
+    class UserModel extends DBModel {
+      @column.bigint() id?: bigint;
+      @column.text('user_name') name?: string;
+      @column.text() email?: string;
+    }
+    const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
+
+    it('getModelColumnNames gives their names in the order they are declared, and none for a class that is no model', () => {
+      expect(litedbmodel.getModelColumnNames(UserModel)).toEqual(['id', 'user_name', 'email']);
+      expect(litedbmodel.getModelColumnNames(class {})).toEqual([]);
+    });
+
+    it('isColumn tells a column, and CondElementOf is the type of one condition', () => {
+      const conditions: litedbmodel.CondElementOf<typeof User>[] = [[User.id, 1n], [`${User.name} LIKE ?`, 'a%'], litedbmodel.SKIP];
+      expect(conditions.map((c) => Array.isArray(c) && litedbmodel.isColumn(c[0]))).toEqual([true, false, false]);
+    });
+  });
+});

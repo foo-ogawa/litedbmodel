@@ -29,8 +29,9 @@
  *     which binary it belongs to (cargo's `Running <path>` line goes to stderr, interleaved), so a
  *     single `cargo test` cannot attribute a count to a target; per-target invocations can, and that
  *     attribution is the whole point here — `0 tests` matters only when you know WHICH target it was.
- *   - `--features livedb` for every package that DECLARES that feature, from the manifest's own
- *     feature table rather than a literal in a workflow.
+ *   - `--features livedb,web` on every lib/bin/integration target of a package that DECLARES them (the
+ *     doc-tests take `livedb` alone), from the manifest's own feature table rather than a literal in a
+ *     workflow.
  *
  * A target reporting ZERO tests is therefore red unless it is named in {@link EXPECTED_EMPTY}, which
  * is bidirectional in both directions: a listed target that grows tests must be removed from the list,
@@ -46,7 +47,7 @@
  *     KIND rather than by the `test` flag — because `cargo test --lib` runs a target's tests even under
  *     `[lib] test = false` (measured: 71 listed AND 71 run with that line present), so keying off
  *     `t.test` was the one line that could drop a whole target's tests in SILENCE. Doc-tests are their
- *     own target, kept when `[lib] doctest = false` is absent and caught by EXPECTED_EMPTY when present.
+ *     own target, asked for by `--doc`, which runs them under `[lib] doctest = false` too.
  *   - the ROSTER each target must fully report is `cargo test <selector> -- --list`: rustc's own list
  *     AFTER it expands `cfg_attr`, so what is listed is exactly what will run. The run is checked
  *     against it by FULL PATH, both directions — a listed test with no verdict did not run, a verdict
@@ -97,7 +98,9 @@ import { fileURLToPath } from 'node:url';
 import { assertGatesOpen, runOwned, mustHaveStarted, exitProblem, report, UNREACHABLE } from './run-gate.mjs';
 import { GATES_ENV, readsAGate } from './livedb-gates.mjs';
 
+// @implements CI-1
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// @implements CI-1
 const RUST_DIR = join(ROOT, 'rust');
 
 /**
@@ -105,6 +108,7 @@ const RUST_DIR = join(ROOT, 'rust');
  * live legs are gated by a panic-if-closed helper rather than by `#[ignore]`, so nothing here needs
  * it. Raising this is a decision about coverage, not a formality: name the tests and why.
  */
+// @implements CI-1
 const IGNORE_BUDGET = 0;
 
 /**
@@ -113,13 +117,10 @@ const IGNORE_BUDGET = 0;
  *
  * BIDIRECTIONAL: a target listed here that now HAS tests is red too, because the entry would
  * otherwise go on excusing a later emptying of it.
- *
- *   litedbmodel_runtime --doc   the crate carries no ``` examples; `cargo test --doc` runs nothing.
- *   livedb_runner --bin …       the live-DB conformance HARNESS (a litedbmodel consumer). Its
- *                               correctness is checked by running it — `npm run conformance:livedb`
- *                               and `npm run rust:dispatch:check` — not by `#[test]`s.
  */
-const EXPECTED_EMPTY = ['litedbmodel_runtime --doc', 'livedb_runner --bin livedb_runner'];
+// @implements CI-1
+// `typed_call_wrong` is a call that must not compile: it is empty unless `typed_call.rs` compiles it with its cfg.
+const EXPECTED_EMPTY = ['litedbmodel_runtime --test typed_call_wrong'];
 
 /**
  * The live-DB legs, by name — the tests that only mean anything with a real PG/MySQL behind them,
@@ -131,32 +132,278 @@ const EXPECTED_EMPTY = ['litedbmodel_runtime --doc', 'livedb_runner --bin livedb
  *
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
+// @implements CI-1
 const LIVE_TESTS = [
+  'a_batch_and_a_list_keep_every_digit',
+  'a_batch_with_nan_or_an_infinity_fails',
+  'a_bit_column_past_the_int_range_fails',
+  'a_call_beside_the_transaction_waits_for_its_end_mysql',
+  'a_call_beside_the_transaction_waits_for_its_end_sqlite',
+  'a_commit_that_a_middleware_does_not_pass_on_is_no_success_mysql',
+  'a_commit_that_a_middleware_does_not_pass_on_is_no_success_postgres',
+  'a_commit_that_a_middleware_does_not_pass_on_is_no_success_sqlite',
+  'a_composite_key_relation_with_no_key_is_empty',
+  'a_connection_error_on_a_connection_given_is_not_retried_mysql',
+  'a_connection_error_on_a_connection_given_is_not_retried_postgres',
+  'a_connection_error_on_a_connection_given_is_not_retried_sqlite',
+  'a_connection_is_used_again_after_a_statement_over_its_time_failed_mysql',
+  'a_connection_is_used_again_after_a_statement_over_its_time_failed_postgres',
+  'a_connection_of_another_database_is_refused_mysql',
+  'a_connection_of_another_database_is_refused_postgres',
+  'a_connection_of_another_database_is_refused_sqlite',
+  'a_connection_that_broke_in_a_transaction_takes_the_transaction_with_it_mysql',
+  'a_connection_that_broke_in_a_transaction_takes_the_transaction_with_it_postgres',
+  'a_connection_that_broke_while_nobody_used_it_is_not_the_one_of_the_next_request_mysql',
+  'a_connection_that_broke_while_nobody_used_it_is_not_the_one_of_the_next_request_postgres',
+  'a_connection_that_was_given_is_not_replaced_when_it_breaks_mysql',
+  'a_connection_that_was_given_is_not_replaced_when_it_breaks_postgres',
+  'a_connection_the_server_closed_after_its_time_is_not_the_one_of_the_next_request_mysql',
+  'a_connection_used_a_moment_ago_is_asked_after_an_older_one_was_found_broken_mysql',
+  'a_connection_the_server_ended_is_discarded_pg',
+  'a_duplicate_key_is_a_constraint_violation_and_not_retried_mysql',
+  'a_duplicate_key_is_a_constraint_violation_and_not_retried_pg',
+  'a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved_mysql',
+  'a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved_postgres',
+  'a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved_sqlite',
+  'a_failure_has_the_statement_and_none_of_its_values_mysql',
+  'a_function_that_saved_a_part_and_handled_a_deadlock_after_it_is_not_run_again_postgres',
+  'a_function_that_saved_its_writes_itself_is_not_run_again_mysql',
+  'a_function_that_saved_its_writes_itself_is_not_run_again_postgres',
+  'a_function_that_saved_its_writes_itself_is_not_run_again_sqlite',
+  'a_large_number_of_rows_and_of_values_on_mysql',
+  'a_large_number_of_rows_and_of_values_on_postgres',
+  'a_request_on_a_broken_connection_waits_no_longer_than_the_time_for_a_new_one_mysql',
+  'a_statement_that_is_not_sent_again_fails_once_and_writes_nothing_mysql',
+  'a_request_takes_the_connections_it_uses_and_gives_them_back_sqlite',
+  'a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open_mysql',
+  'a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open_postgres',
+  'a_rollback_to_a_savepoint_of_its_own_leaves_the_transaction_open_sqlite',
+  'a_row_read_with_for_share_is_shared_with_another_read_mysql',
+  'a_row_read_with_for_share_is_shared_with_another_read_postgres',
+  'a_scope_by_hand_inside_the_layer_is_that_of_the_request_postgres',
+  'a_setting_the_writer_leaves_out_is_that_of_the_main_configuration_mysql',
+  'a_setting_the_writer_leaves_out_is_that_of_the_main_configuration_postgres',
+  'a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent_mysql',
+  'a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent_postgres',
+  'a_statement_after_the_end_of_its_transaction_fails_and_is_not_sent_sqlite',
+  'a_statement_takes_the_values_of_the_type_its_column_has_now_postgres',
+  'a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays_mysql',
+  'a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays_postgres',
+  'a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transaction_stays_sqlite',
+  'a_transaction_runs_on_the_connection_acquired_mysql',
+  'a_transaction_runs_on_the_connection_acquired_postgres',
+  'a_transaction_runs_on_the_connection_acquired_sqlite',
+  'a_transaction_the_application_left_open_ends_with_its_request_mysql',
+  'a_transaction_the_application_left_open_ends_with_its_request_postgres',
+  'a_transaction_the_application_left_open_ends_with_its_request_sqlite',
+  'a_transaction_whose_given_connection_breaks_fails_and_runs_on_no_other_mysql',
+  'a_transaction_whose_given_connection_breaks_fails_and_runs_on_no_other_postgres',
+  'after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_one_mysql',
+  'after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_one_postgres',
+  'after_an_end_of_its_own_the_function_writes_in_no_transaction_but_the_next_one_sqlite',
+  'any_of_no_declared_type_takes_an_empty_list_against_an_integer_column',
+  'a_postgres_column_of_a_type_with_no_text_form_fails_with_its_name',
+  'a_sql_text_is_prepared_once_on_a_pooled_connection_pg',
+  'a_web_server_written_the_readme_way_postgres',
+  'bit_columns_are_read_as_the_values_they_hold',
+  'bit_columns_are_written_as_the_values_given',
+  'close_all_pools_ends_the_mysql_sessions',
+  'close_all_pools_ends_the_postgres_sessions',
   'd1_live_concurrent_scope_isolation',
   'd1_live_middleware_intercepts_every_seam_statement',
   'd1_live_runtime_tx_boundaries_are_middleware_visible',
   'd1_red_live_without_registration_nothing_observed',
-  'd3_live_raw_execute_query_through_seam_and_logger',
+  'd2_live_method_condition_binds_where_its_text_goes',
+  'd3_live_raw_execute_query_through_seam_and_logger_postgres',
+  'each_request_is_a_scope_by_the_layer_and_by_hand_postgres',
+  'inside_a_transaction_the_connection_is_that_of_the_transaction_mysql',
+  'inside_a_transaction_the_connection_is_that_of_the_transaction_postgres',
+  'inside_a_transaction_the_connection_is_that_of_the_transaction_sqlite',
   'isolation_retry_guard_and_nesting_mysql',
   'isolation_retry_guard_and_nesting_pg',
+  'mysql_deadlock_fails_saves_nothing_and_the_connection_goes_on',
   'mysql_decode_decimal_and_unsigned_bigint',
-  'mysql_list_keeps_every_number',
+  'mysql_execute_hook_does_not_see_the_read_of_the_keys_of_a_write',
+  'mysql_execute_sql_leaf_delete_returning_gives_the_rows_it_deleted',
+  'mysql_execute_sql_leaf_delete_returning_outside_a_transaction_returns_the_rows_it_deleted',
+  'mysql_raw_delete_returning_gives_the_rows_it_deleted',
+  'mysql_raw_delete_returning_outside_a_transaction_returns_the_rows_it_deleted',
+  'mysql_raw_delete_returning_reaches_the_middleware_as_it_is_written',
+  'mysql_raw_delete_returning_of_another_number_of_rows_than_read_fails',
   'mysql_returning_bigint_key',
   'mysql_returning_bulk_auto_inc',
-  'mysql_returning_composite_decimal_and_text_keys',
   'mysql_returning_composite_key',
-  'mysql_returning_date_keys_written_as_digits',
   'mysql_returning_delete_locked',
-  'mysql_returning_exact_keys',
+  'mysql_returning_insert_id_of_an_auto_increment_column',
   'mysql_returning_insert_ignore',
-  'mysql_returning_integer_key_at_two_to_the_53',
+  'mysql_returning_key_only',
   'mysql_returning_update_by_key',
-  'mysql_timestamps_keep_their_sub_second_digits',
+  'mysql_returning_update_with_the_same_values',
+  'mysql_returning_with_a_method_condition',
+  'mysql_no_tls_setting_is_ignored',
+  'mysql_server_public_key_and_retrieval',
+  'mysql_timestamps_read_with_the_digits_of_their_column',
+  'mysql_tls_checks_the_certificate',
+  'mysql_tls_client_certificate',
+  'mysql_values',
+  'mysql_without_ssl_stays_plain',
+  'mysql_write_returning_sql_runs_its_keys',
   'one_transaction_owns_one_connection_mysql',
   'one_transaction_owns_one_connection_pg',
+  'live::passthrough_columns_mysql',
+  'live::passthrough_columns_pg',
+  'live::passthrough_in_the_rows_a_write_returns_mysql',
   'pg_takes_a_datetime_with_an_offset',
   'pg_timestamps_keep_their_sub_second_digits',
-  'phase_c_connection_routing_and_config',
+  'phase_c_connection_routing_and_config_mysql',
+  'phase_c_connection_routing_and_config_postgres',
+  'rust_postgres_ssl_checks_the_certificate_and_the_name',
+  'rust_postgres_ssl_comes_before_the_environment',
+  'rust_postgres_ssl_connects_over_tls_only',
+  'rust_postgres_ssl_only_false_turns_a_check_off',
+  'rust_postgres_ssl_writer_config_takes_it',
+  'raw_execute_takes_savepoints_mysql',
+  'sql_failure_code_is_reached_through_source_mysql',
+  'sql_failure_code_is_reached_through_source_pg',
+  'text_columns_are_keys_and_values',
+  'imp::hooks::a_hook_sees_each_statement_of_a_transaction_mysql',
+  'imp::hooks::a_hook_sees_each_statement_of_a_transaction_postgres',
+  'imp::hooks::a_hook_sees_each_statement_of_a_transaction_sqlite',
+  'imp::hooks::the_hooks_of_the_corpus_mysql',
+  'imp::hooks::the_hooks_of_the_corpus_postgres',
+  'imp::hooks::the_hooks_of_the_corpus_sqlite',
+  'tests::the_corpus_live',
+  'a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation_mysql',
+  'a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation_postgres',
+  'a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation_sqlite',
+  'a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_column_mysql',
+  'a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_column_postgres',
+  'a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_column_sqlite',
+  'a_null_in_a_column_that_can_hold_one_is_none_mysql',
+  'a_null_in_a_column_that_can_hold_one_is_none_postgres',
+  'a_null_in_a_column_that_can_hold_one_is_none_sqlite',
+  'a_read_with_every_condition_left_out_has_no_where_and_gives_all_the_rows_mysql',
+  'a_read_with_every_condition_left_out_has_no_where_and_gives_all_the_rows_postgres',
+  'a_read_with_every_condition_left_out_has_no_where_and_gives_all_the_rows_sqlite',
+  'a_select_with_into_reaches_the_writer_mysql',
+  'a_select_with_into_reaches_the_writer_postgres',
+  'raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when_it_may_write_mysql',
+  'raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when_it_may_write_postgres',
+  'raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when_it_may_write_sqlite',
+  'a_relation_to_a_model_of_another_database_gives_its_rows_mysql',
+  'a_relation_to_a_model_of_another_database_gives_its_rows_postgres',
+  'a_relation_to_a_model_of_another_database_gives_its_rows_sqlite',
+  'a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again_mysql',
+  'a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again_postgres',
+  'a_relation_that_fails_does_so_for_each_use_that_waited_and_the_next_use_reads_it_again_sqlite',
+  'a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_its_rows_mysql',
+  'a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_its_rows_postgres',
+  'a_relation_to_a_table_of_another_schema_and_to_one_of_another_database_gives_its_rows_sqlite',
+  'a_transaction_on_the_connection_runs_again_after_a_deadlock_and_has_its_isolation_level_mysql',
+  'a_transaction_on_the_connection_runs_again_after_a_deadlock_and_has_its_isolation_level_postgres',
+  'a_transaction_the_application_began_stays_its_own_mysql',
+  'a_transaction_the_application_began_stays_its_own_postgres',
+  'a_transaction_the_application_began_stays_its_own_sqlite',
+  'the_calls_run_on_the_connection_the_application_opened_and_leave_it_as_it_was_mysql',
+  'the_calls_run_on_the_connection_the_application_opened_and_leave_it_as_it_was_postgres',
+  'the_calls_run_on_the_connection_the_application_opened_and_leave_it_as_it_was_sqlite',
+  'the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets_sqlite',
+  'the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets_postgres',
+  'the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets_mysql',
+  'a_connection_that_broke_before_the_begin_is_replaced_and_one_that_breaks_later_is_not_mysql',
+  'a_connection_that_broke_before_the_begin_is_replaced_and_one_that_breaks_later_is_not_postgres',
+  'text_goes_in_utf8_whatever_encoding_the_database_gives_its_clients_postgres',
+  'a_write_whose_connection_is_lost_is_not_sent_again_postgres',
+  'a_write_whose_connection_is_lost_is_not_sent_again_mysql',
+  'a_connection_lost_at_the_commit_is_not_tried_again_postgres',
+  'a_connection_lost_at_the_commit_is_not_tried_again_mysql',
+  'a_write_and_the_reads_of_what_it_wrote_go_to_the_writer_sqlite',
+  'a_write_and_the_reads_of_what_it_wrote_go_to_the_writer_postgres',
+  'a_write_and_the_reads_of_what_it_wrote_go_to_the_writer_mysql',
+  'a_write_outside_a_transaction_fails_and_sends_nothing_mysql',
+  'a_write_outside_a_transaction_fails_and_sends_nothing_postgres',
+  'a_write_outside_a_transaction_fails_and_sends_nothing_sqlite',
+  'a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing_sqlite',
+  'a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing_postgres',
+  'a_write_among_the_reads_that_go_to_the_writer_fails_and_sends_nothing_mysql',
+  'the_values_of_numbered_placeholders_go_by_their_numbers_postgres',
+  'a_middleware_is_given_the_write_mysql_is_sent_without_returning',
+  'with_rollback_only_the_value_is_given_and_no_write_is_kept_sqlite',
+  'with_rollback_only_the_value_is_given_and_no_write_is_kept_postgres',
+  'with_rollback_only_the_value_is_given_and_no_write_is_kept_mysql',
+  'two_databases_have_connections_and_transactions_of_their_own_sqlite',
+  'two_databases_have_connections_and_transactions_of_their_own_postgres',
+  'two_databases_have_connections_and_transactions_of_their_own_mysql',
+  'another_connection_sees_the_rows_of_a_transaction_from_its_commit_on_mysql',
+  'another_connection_sees_the_rows_of_a_transaction_from_its_commit_on_postgres',
+  'another_connection_sees_the_rows_of_a_transaction_from_its_commit_on_sqlite',
+  'the_counts_of_the_pool_of_a_database_mysql',
+  'the_counts_of_the_pool_of_a_database_postgres',
+  'the_counts_of_the_pool_of_a_database_sqlite',
+  'the_logger_gets_each_statement_and_each_failure_mysql',
+  'the_logger_gets_each_statement_and_each_failure_postgres',
+  'the_relations_the_transactions_and_the_raw_sql_use_one_connection_sqlite',
+  'the_writes_of_an_inner_transaction_go_when_the_outer_one_fails_mysql',
+  'the_writes_of_an_inner_transaction_go_when_the_outer_one_fails_postgres',
+  'the_writes_of_an_inner_transaction_go_when_the_outer_one_fails_sqlite',
+  'once_the_writer_was_used_the_reads_of_the_request_go_to_it_mysql',
+  'once_the_writer_was_used_the_reads_of_the_request_go_to_it_postgres',
+  'once_the_writer_was_used_the_reads_of_the_request_go_to_it_sqlite',
+  'the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connection_mysql',
+  'the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connection_postgres',
+  'a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given_mysql',
+  'a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given_postgres',
+  'the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets_mysql',
+  'the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets_postgres',
+  'sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own_mysql',
+  'sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own_postgres',
+  'sql_outside_a_request_is_an_error_and_a_transaction_is_a_request_of_its_own_sqlite',
+  'sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in_mysql',
+  'sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in_postgres',
+  'sql_written_by_hand_runs_as_a_part_of_the_transaction_it_is_in_sqlite',
+  'the_failure_of_a_null_in_a_column_that_holds_none_names_the_column_mysql',
+  'the_failure_of_a_null_in_a_column_that_holds_none_names_the_column_postgres',
+  'the_failure_of_a_null_in_a_column_that_holds_none_names_the_column_sqlite',
+  'a_duplicate_key_is_not_tried_again_mysql',
+  'a_duplicate_key_is_not_tried_again_postgres',
+  'a_duplicate_key_is_not_tried_again_sqlite',
+  'a_procedure_that_saved_a_part_and_failed_is_not_called_again_postgres',
+  'a_request_takes_the_connections_it_uses_and_gives_them_back_mysql',
+  'a_request_takes_the_connections_it_uses_and_gives_them_back_postgres',
+  'a_row_read_again_is_as_it_is_now_mysql',
+  'a_relation_is_as_it_is_now_when_it_is_read_again_mysql',
+  'a_row_read_again_is_as_it_is_now_postgres',
+  'a_relation_is_as_it_is_now_when_it_is_read_again_postgres',
+  'a_row_read_again_is_as_it_is_now_sqlite',
+  'a_relation_is_as_it_is_now_when_it_is_read_again_sqlite',
+  'a_row_read_with_for_update_is_locked_until_the_transaction_ends_mysql',
+  'a_row_read_with_for_update_is_locked_until_the_transaction_ends_postgres',
+  'a_row_read_with_for_update_is_locked_until_the_transaction_ends_sqlite',
+  'a_lock_is_refused_at_once_in_a_transaction_that_has_read_sqlite',
+  'a_value_stays_in_its_column_when_the_columns_move_mysql',
+  'a_value_stays_in_its_column_when_the_columns_move_postgres',
+  'a_value_stays_in_its_column_when_the_columns_move_sqlite',
+  'postgres_bit_columns_are_read_as_the_values_they_hold',
+  'the_reads_go_on_while_columns_are_added_and_dropped_mysql',
+  'the_reads_go_on_while_columns_are_added_and_dropped_postgres',
+  'the_reads_go_on_while_columns_are_added_and_dropped_sqlite',
+  'two_requests_at_the_same_time_are_apart_mysql',
+  'two_requests_at_the_same_time_are_apart_postgres',
+  'two_requests_at_the_same_time_are_apart_sqlite',
+  'the_failure_of_the_last_attempt_is_returned_pg',
+  'the_functions_of_the_jsonb_operators_with_a_question_mark_run',
+  'transaction_leaf_keeps_the_body_failure_pg',
+  'transaction_leaf_options_keep_the_defaults_pg',
+  'transaction_leaf_retries_a_deadlock_mysql',
+  'transaction_leaf_retries_a_deadlock_pg',
+  'postgres_columns_of_no_declared_type_read_as_text',
+  'postgres_commit_answered_rollback_fails_and_saves_nothing',
+  'postgres_money',
+  'postgres_text_params',
+  'postgres_values',
+  'the_readme_examples_on_postgres',
+  'what_a_middleware_does_with_a_statement_of_the_transaction_mysql',
+  'what_a_middleware_does_with_a_statement_of_the_transaction_postgres',
   'tx_body_panic_leaves_no_open_transaction_mysql',
   'tx_body_panic_leaves_no_open_transaction_pg',
   'tx_retry_after_admin_shutdown_pg',
@@ -165,6 +412,7 @@ const LIVE_TESTS = [
 ];
 
 /** Every `.rs` under `dir` — a target is LIVE when any source in its own tree reads a gate. */
+// @implements CI-1
 function sources(dir) {
   const out = [];
   for (const e of readdirSync(dir)) {
@@ -176,10 +424,12 @@ function sources(dir) {
   return out;
 }
 
+// @implements CI-1
 const metadata = mustHaveStarted(
   await runOwned('cargo', ['metadata', '--no-deps', '--format-version', '1', '--locked'], { cwd: RUST_DIR }),
   'cargo metadata',
 );
+// @implements CI-1
 if (metadata.exit !== 0) {
   console.error(`\n❌ \`cargo metadata\` exited ${metadata.exit} — the set of packages and targets to run is unknown, so nothing below can be checked.`);
   process.exit(1);
@@ -195,13 +445,20 @@ if (metadata.exit !== 0) {
  * target in silence. Each unit's real roster is read from `-- --list` below.
  *
  * The doc-tests are their own target: `cargo test --doc` runs a lib's doc examples even when
- * `[lib] test = false` turns its unit tests off, and `[lib] doctest = false` drops the `--doc` unit,
- * which EXPECTED_EMPTY's `didNotRun` check catches.
+ * `[lib] test = false` turns its unit tests off, and under `[lib] doctest = false`.
  */
+// @implements CI-1
 const packages = JSON.parse(metadata.stdout).packages;
+// @implements CI-1
 const units = [];
+// @implements CI-1
 for (const pkg of packages) {
-  const features = 'livedb' in pkg.features ? ['--features', 'livedb'] : [];
+  // `web` compiles the web server's request scope and the test of it; the doc-test unit takes `livedb` alone.
+  const featureArgs = (names) => {
+    const on = names.filter((f) => f in pkg.features);
+    return on.length > 0 ? ['--features', on.join(',')] : [];
+  };
+  const features = featureArgs(['livedb', 'web']);
   // Every integration target's OWN root, so one target's tree can exclude the others'. In Rust each
   // `tests/*.rs` is a SEPARATE binary, so `dirname` is shared by all of them: scanning it whole made a
   // target LIVE because a SIBLING read a gate. That mislabelled the one integration test here that
@@ -233,24 +490,27 @@ for (const pkg of packages) {
       const selector = isLib ? ['--lib'] : isBin ? ['--bin', t.name] : ['--test', t.name];
       units.push({ pkg: pkg.name, selector, features, live, src, crateDir, isLib });
     }
-    // Doc-tests are a target of their own; `[lib] doctest = false` drops the `--doc` unit, which
-    // EXPECTED_EMPTY's bidirectional `didNotRun` check catches (the entry names a unit that did not run).
-    if (isLib && t.doctest) units.push({ pkg: pkg.name, selector: ['--doc'], features, live: false, src, crateDir, isLib });
+    // Doc-tests are a target of their own; `--doc` runs them whatever `t.doctest` says.
+    if (isLib) units.push({ pkg: pkg.name, selector: ['--doc'], features: featureArgs(['livedb']), live: false, src, crateDir, isLib });
   }
 }
 
+// @implements CI-1
 const problems = [];
 
+// @implements CI-1
 assertGatesOpen('rust');
 
 // #222 (A): freshness. Unlike go's `-count=1`, cargo will REPLAY a test binary built from source that
 // has since changed — a `git status`-clean tree ran a stale binary and went green (binary 13:06 /
 // source 07:00). So force a rebuild of just OUR crates (deps stay cached, so this is not a full clean):
 // the very next `cargo test` compiles the current source before it can run anything.
+// @implements CI-1
 const cleaned = mustHaveStarted(
   await runOwned('cargo', ['clean', '-p', 'litedbmodel_runtime', '-p', 'livedb_runner'], { cwd: RUST_DIR }),
   'cargo clean -p litedbmodel_runtime -p livedb_runner',
 );
+// @implements CI-1
 if (cleaned.exit !== 0) {
   console.error(`\n❌ \`cargo clean -p …\` exited ${cleaned.exit}, so a stale prebuilt test binary could still be run instead of the current source.`);
   process.exit(1);
@@ -264,8 +524,10 @@ if (cleaned.exit !== 0) {
  * against each other: the summary's passed/failed/ignored must equal the verdict lines counted
  * beside it. A libtest that reported them differently would be red rather than half-read.
  */
+// @implements CI-1
 const SUMMARY = /^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored; \d+ measured; (\d+) filtered out/gm;
-const VERDICT = /^test (\S+) \.\.\. (ok|FAILED|ignored)/gm;
+// @implements CI-1
+const VERDICT = /^test (.+?)(?: - compile fail)? \.\.\. (ok|FAILED|ignored)/gm;
 // `cargo test <selector> -- --list` prints one `<full::module::path>: test` line per test and
 // `<name>: benchmark` for benches. This is the target's roster AFTER rustc expands `cfg_attr`, so a
 // `#[cfg_attr(any(), test)]` or a `#[ test ]` (which the old source regex miscounted) is listed exactly
@@ -273,9 +535,12 @@ const VERDICT = /^test (\S+) \.\.\. (ok|FAILED|ignored)/gm;
 // enumeration replacing the hand-written `#[test]` scanner (#222 A): the SAME full paths libtest's
 // VERDICT lines carry, so run and roster are matched EXACTLY, by full path — not by the last `::`
 // segment, which let a renamed test be answered by a same-named one in another module.
+// @implements CI-1
 const LIST = /^(\S.*): test$/gm;
 
+// @implements CI-1
 const ran = [];
+// @implements CI-1
 for (const unit of units) {
   const label = `cargo test -p ${unit.pkg} ${unit.selector.join(' ')}`;
   const args = ['--locked', '-p', unit.pkg, ...unit.features, ...unit.selector];
@@ -290,7 +555,9 @@ for (const unit of units) {
   ran.push({ ...unit, label, run, listRun, listed, summaries, verdicts });
 }
 
+// @implements CI-1
 const named = (rows) => rows.map((r) => `      ${r}`).join('\n');
+// @implements CI-1
 for (const unit of ran) {
   if (unit.summaries.length === 0) {
     problems.push(
@@ -366,7 +633,9 @@ for (const unit of ran) {
 // stale, and it was silent. Measured on the version before this: `[lib] doctest = false` removed the
 // `--doc` unit from the set entirely, and the entry excusing its emptiness went on standing while the
 // green line kept saying "the 2 in EXPECTED_EMPTY" — an entry that excuses a target nobody runs.
+// @implements CI-1
 const didNotRun = EXPECTED_EMPTY.filter((e) => !ran.some((u) => `${u.pkg} ${u.selector.join(' ')}` === e));
+// @implements CI-1
 if (didNotRun.length > 0) {
   problems.push(
     `${didNotRun.length} entry/entries in EXPECTED_EMPTY name a unit that did not run at all:\n` +
@@ -380,12 +649,17 @@ if (didNotRun.length > 0) {
 // nothing else explains, and "nothing else" is only known once every target has been read. Called
 // from inside the loop it announced `exited 101 while everything this gate reads reported success`
 // for the target whose own failing test was about to be named two lines later.
+// @implements CI-1
 for (const unit of ran) exitProblem(unit.run, unit.label, problems);
 
 /** Live legs as the TREE has them now (targets whose sources read a gate), for the LIVE_TESTS check. */
+// @implements CI-1
 const liveInTree = new Set(ran.filter((u) => u.live).flatMap((u) => u.verdicts.map((v) => v.name)));
+// @implements CI-1
 const liveGone = LIVE_TESTS.filter((n) => !liveInTree.has(n));
+// @implements CI-1
 const liveUnlisted = [...liveInTree].filter((n) => !LIVE_TESTS.includes(n)).sort();
+// @implements CI-1
 if (liveGone.length > 0) {
   problems.push(
     `${liveGone.length} test(s) listed in LIVE_TESTS were not reported by any target whose sources read a LITEDBMODEL_* gate — deleted, renamed, or compiled out:\n` +
@@ -408,7 +682,8 @@ if (liveUnlisted.length > 0) {
 // PASSES never touched a server, whatever its body claims — which is also the only thing that can catch
 // a target aimed at a stub whose function names match the real ones.
 //
-// rust needs no exceptions here: every live leg panics on a refused connection.
+// The legs of SQLite, which end their name with `_sqlite`, need no server; every other one panics on a refused connection.
+// @implements CI-1
 if (problems.length === 0) {
   for (const unit of ran.filter((u) => u.live && u.verdicts.length > 0)) {
     const run = mustHaveStarted(
@@ -419,7 +694,7 @@ if (problems.length === 0) {
       `${unit.label} (unreachable database)`,
     );
     const verdicts = [...run.stdout.matchAll(VERDICT)];
-    const passedWithoutServer = verdicts.filter(([, , v]) => v === 'ok').map(([, n]) => n);
+    const passedWithoutServer = verdicts.filter(([, n, v]) => v === 'ok' && !n.endsWith('_sqlite')).map(([, n]) => n);
     const noVerdict = unit.verdicts.filter((v) => !verdicts.some(([, n]) => n === v.name)).map((v) => v.name);
     if (passedWithoutServer.length > 0) {
       problems.push(
@@ -437,14 +712,24 @@ if (problems.length === 0) {
   }
 }
 
+// @implements CI-1
 const total = ran.reduce((n, u) => n + (u.summaries[0]?.[0] ?? 0), 0);
+// @implements CI-1
 const totalListed = ran.reduce((n, u) => n + u.listed.size, 0);
+// The counts, printed whether the gate passes or not, as the other languages' gates do.
+// @implements CI-1
+const counted = (i) => ran.reduce((n, u) => n + (u.summaries[0]?.[i] ?? 0), 0);
+// @implements CI-1
+const unreported = ran.filter((u) => u.summaries.length === 0).length;
+// @implements CI-1
+console.log(`cargo test: ${counted(0)} passed, ${counted(1)} failed, ${counted(2)} ignored (${unreported} of ${ran.length} targets reported no result)`);
+// @implements CI-1
 report(
   problems,
   `✅ the live-DB gates ${GATES_ENV} declares were OPEN in this process before cargo test started; OUR crates were\n` +
     `   force-rebuilt (\`cargo clean -p …\`) so no stale binary ran, and each of the ${units.length} lib/bin/integration/doc\n` +
     `   targets for the ${new Set(units.map((u) => u.pkg)).size} package(s) \`cargo metadata\` reports — selected by KIND, so a \`test = false\`\n` +
-    `   cannot drop one — was run SEPARATELY with \`--features livedb\` on every package that declares it. Every one\n` +
+    `   cannot drop one — was run SEPARATELY with the \`livedb\` and \`web\` features its package declares (doc-tests: \`livedb\`). Every one\n` +
     `   of the ${totalListed} test(s) its \`-- --list\` roster names (rustc's own post-cfg_attr list) reported a verdict, matched\n` +
     `   by FULL PATH so a rename cannot borrow a same-named test's verdict, and each target's \`test result:\` counts\n` +
     `   match the verdict lines beside it: ${total} passed, 0 failed, 0 ignored (budget ${IGNORE_BUDGET}), 0 filtered out, and no target\n` +

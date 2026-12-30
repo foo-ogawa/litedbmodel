@@ -27,12 +27,12 @@ function crate(source: string) {
   });
 }
 
+// @verifies CR-018-01
 describe('native runtime dependency closure', () => {
   it('compiles as a standalone native dependency', () => {
-    // #141 retired the ir-exec interpreter's `ExecMode` enum (removed in commit 026037c together with
-    // codegen_exec.rs). `StatementIntent` is the current public exec-surface type the runtime exposes;
-    // referencing it proves the crate is still a usable standalone native dependency.
-    expect(crate('pub fn intent() -> litedbmodel_runtime::StatementIntent { litedbmodel_runtime::StatementIntent::read() }\n').status).toBe(0);
+    // `ExecutionContext` and `for_driver` are the public exec surface a caller of the generated code uses;
+    // referencing them proves the crate is a usable standalone native dependency.
+    expect(crate("pub fn context(driver: &litedbmodel_runtime::SqliteDriver) -> litedbmodel_runtime::ExecutionContext<'_, '_> { litedbmodel_runtime::for_driver(driver) }\n").status).toBe(0);
   }, 60_000);
 
   it('does not expose interpreter Node', () => {

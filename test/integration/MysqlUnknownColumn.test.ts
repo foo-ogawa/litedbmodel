@@ -1,19 +1,19 @@
 /**
- * MySQL: a list compared, in a condition written as text, with a column no declaration says the type of — one of a joined table, of an
- * alias or of a subquery — is of the rows its values find one by one, whatever the type of the column.
+ * MySQL: a list compared, in a condition the application writes, with a column whose type no declaration says — one of a joined table,
+ * of an alias or of a subquery — is of the rows its values find one by one, whatever the type of the column.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { closeAllPools, column, DBModel, model, type ColumnsOf, type SelectOptions } from '../../src';
+import { closeAllPools, column, type ColumnsOf, DBModel, model, type SelectOptions } from '../../src';
 import { mysqlConfig, skipIntegrationTests } from '../helpers/setup';
 
-@model('unknown_a')
-class RowModel extends DBModel {
+@model('unknown_own')
+class OwnModel extends DBModel {
   @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.datetime() at?: string | null;
   @column.bigint() n?: bigint;
 }
-
-const Rows = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+const Own = OwnModel as typeof OwnModel & ColumnsOf<OwnModel>;
 
 const LONG = '1234567890123456789';
 const NOON = '2026-01-02T12:04:05+09:00';
@@ -27,26 +27,29 @@ const COLUMNS: [string, string[], unknown[][]][] = [
   [`ENUM('1.5','1.50','${LONG}','${NOON}')`, ['1.5', '1.50', LONG, NOON], [['1.5', '9'], [LONG, NOON]]],
   ['VARBINARY(40)', ['1.50', '1.5', LONG, NOON], [['1.5', LONG], [NOON, '1.5']]],
 ];
+const joined = { select: 'unknown_own.id AS id', order: 'unknown_own.id' };
 const PLACES: [string, string, SelectOptions][] = [
-  ['an alias of a joined table', 'x.v', { join: 'JOIN unknown_b x ON x.id = unknown_a.id', select: 'unknown_a.id AS id', order: 'unknown_a.id' }],
-  ['a joined table', 'unknown_b.v', { join: 'JOIN unknown_b ON unknown_b.id = unknown_a.id', select: 'unknown_a.id AS id', order: 'unknown_a.id' }],
-  ['an alias of its own table', 't.v', { tableName: 'unknown_a AS t', select: 't.id AS id', order: 't.id' }],
-  ['a subquery', 's.v', { join: 'JOIN (SELECT id, v FROM unknown_b) s ON s.id = unknown_a.id', select: 'unknown_a.id AS id', order: 'unknown_a.id' }],
+  ['an alias of a joined table', 'x.v', { ...joined, join: 'JOIN unknown_other x ON x.id = unknown_own.id' }],
+  ['a joined table', 'unknown_other.v', { ...joined, join: 'JOIN unknown_other ON unknown_other.id = unknown_own.id' }],
+  ['an alias of its own table', 't.v', { tableName: 'unknown_own AS t', select: 't.id AS id', order: 't.id' }],
+  ['a subquery', 's.v', { ...joined, join: 'JOIN (SELECT id, v FROM unknown_other) s ON s.id = unknown_own.id' }],
 ];
 
+// @verifies SQL-2, COL-3, COND-14
 describe.skipIf(skipIntegrationTests)('MySQL: a list and a column of no known type', () => {
   beforeAll(() => DBModel.setConfig(mysqlConfig));
-  afterAll(async () => { await DBModel.execute('DROP TABLE IF EXISTS unknown_a, unknown_b'); await closeAllPools(); });
+  afterAll(async () => { await DBModel.execute('DROP TABLE IF EXISTS unknown_own, unknown_other'); await closeAllPools(); });
+
+  const found = async (condition: unknown[], options: SelectOptions): Promise<string[]> => (await OwnModel.find([condition as never], options)).map((r) => String(r.id));
 
   describe.each(COLUMNS.flatMap(([type, rows, lists]) => ['', ', KEY (v)'].map((index) => [type, index, rows, lists] as const)))('%s%s', (type, index, rows, lists) => {
     beforeAll(async () => {
-      for (const table of ['unknown_a', 'unknown_b']) {
+      for (const table of ['unknown_own', 'unknown_other']) {
         await DBModel.execute(`DROP TABLE IF EXISTS ${table}`);
-        await DBModel.execute(`CREATE TABLE ${table} (id BIGINT PRIMARY KEY, v ${type}, n BIGINT DEFAULT 0${index})`);
+        await DBModel.execute(`CREATE TABLE ${table} (id BIGINT PRIMARY KEY, v ${type}, at DATETIME, n BIGINT DEFAULT 0${index})`);
         await DBModel.execute(`INSERT INTO ${table} (id, v) VALUES ${rows.map((v, i) => `(${i + 1}, '${v}')`).join(', ')}, (99, NULL)`);
       }
     });
-    const found = async (condition: unknown[], options: SelectOptions): Promise<string[]> => (await RowModel.find([condition as never], options)).map((r) => String(r.id));
 
     it.each(PLACES)('of %s', async (_, col, options) => {
       for (const list of lists) {
@@ -65,28 +68,72 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list and a column of no known ty
         let ids: string[] = [];
         await DBModel.transaction(async () => {
           await write();
-          ids = (await DBModel.execute('SELECT id FROM unknown_a WHERE n = 0 ORDER BY id')).rows.map((r) => String(r.id));
+          ids = (await DBModel.execute('SELECT id FROM unknown_own WHERE n = 0 ORDER BY id')).rows.map((r) => String(r.id));
           throw new Back();
         }).catch((e: unknown) => { if (!(e instanceof Back)) throw e; });
         return ids;
       };
       for (const list of lists) {
-        const [asList, each] = ['x.v IN (?, ?)', '(x.v = ? OR x.v = ?)'].map((of) => [`id IN (SELECT x.id FROM unknown_b x WHERE ${of})`, list] as never);
-        expect(await left(() => RowModel.delete([asList]))).toEqual(await left(() => RowModel.delete([each])));
-        expect(await left(() => RowModel.update([asList], [[Rows.n, 1n]]))).toEqual(await left(() => RowModel.update([each], [[Rows.n, 1n]])));
+        const [asList, each] = ['x.v IN (?, ?)', '(x.v = ? OR x.v = ?)'].map((of) => [`id IN (SELECT x.id FROM unknown_other x WHERE ${of})`, list] as never);
+        expect(await left(() => Own.delete([asList]))).toEqual(await left(() => Own.delete([each])));
+        expect(await left(() => Own.update([asList], [[Own.n, 1n]]))).toEqual(await left(() => Own.update([each], [[Own.n, 1n]])));
       }
     });
   });
 
   it('is of the column of the table it names, where two tables have one of the name', async () => {
-    await DBModel.execute('DROP TABLE IF EXISTS unknown_a, unknown_b');
-    await DBModel.execute('CREATE TABLE unknown_a (id BIGINT PRIMARY KEY, v VARCHAR(20), n BIGINT)');
-    await DBModel.execute('CREATE TABLE unknown_b (id BIGINT PRIMARY KEY, v DECIMAL(40,20))');
-    await DBModel.execute("INSERT INTO unknown_a VALUES (1, '1.5', 0), (2, '1.50', 0)");
-    await DBModel.execute('INSERT INTO unknown_b VALUES (1, 1.5), (2, 1.50000000000000001)');
-    const join: SelectOptions = { join: 'JOIN unknown_b x ON x.id = unknown_a.id', select: 'unknown_a.id AS id', order: 'unknown_a.id' };
-    const found = async (text: string): Promise<string[]> => (await RowModel.find([[text, ['1.5', '9']] as never], join)).map((r) => String(r.id));
-    expect(await found('unknown_a.v IN (?, ?)')).toEqual(['1']);
-    expect(await found('x.v IN (?, ?)')).toEqual(['1']);
+    await DBModel.execute('DROP TABLE IF EXISTS unknown_own, unknown_other');
+    await DBModel.execute('CREATE TABLE unknown_own (id BIGINT PRIMARY KEY, v VARCHAR(20), n BIGINT)');
+    await DBModel.execute('CREATE TABLE unknown_other (id BIGINT PRIMARY KEY, v DECIMAL(40,20))');
+    await DBModel.execute("INSERT INTO unknown_own VALUES (1, '1.5', 0), (2, '1.50', 0)");
+    await DBModel.execute('INSERT INTO unknown_other VALUES (1, 1.5), (2, 1.50000000000000001)');
+    const join: SelectOptions = { ...joined, join: 'JOIN unknown_other x ON x.id = unknown_own.id' };
+    expect(await found(['unknown_own.v IN (?, ?)', ['1.5', '9']], join)).toEqual(['1']);
+    expect(await found(['x.v IN (?, ?)', ['1.5', '9']], join)).toEqual(['1']);
+  });
+
+  it('of tuples, and of a value compared with columns', async () => {
+    for (const table of ['unknown_own', 'unknown_other']) {
+      await DBModel.execute(`DROP TABLE IF EXISTS ${table}`);
+      await DBModel.execute(`CREATE TABLE ${table} (id BIGINT PRIMARY KEY, at DATETIME, n BIGINT, v DECIMAL(40,20), s VARCHAR(40))`);
+      await DBModel.execute(`INSERT INTO ${table} VALUES (1, '2026-01-02 03:04:05', 1, 0.1, '${NOON}'), (2, '2026-01-02 12:04:05', 1, 0.10000000000000001, '2026-01-02 03:04:05'), (3, '2021-01-01', 1, 5, 'x')`);
+    }
+    const x: SelectOptions = { ...joined, join: 'JOIN unknown_other x ON x.id = unknown_own.id' };
+    const OLD = '2020-01-01T00:00:00+00:00';
+    for (const [list, each, values, given, options] of [
+      ['(at, n) IN ((?, 1), (?, ?))', '((at = ? AND n = 1) OR (at = ? AND n = ?))', [NOON, OLD, 1], undefined, { order: 'id' }],
+      ['n = ? AND (at, id) IN ((?, ?), (?, ?)) AND id < ?', 'n = ? AND ((at = ? AND id = ?) OR (at = ? AND id = ?)) AND id < ?', [1, NOON, 1, OLD, 1, 9], undefined, { order: 'id' }],
+      ['? IN (x.at, x.s)', '(x.at = ? OR x.s = ?)', [NOON, NOON], [NOON], x], ['? IN (x.v, x.n)', '(x.v = ? OR x.n = ?)', ['0.1', '0.1'], ['0.1'], x],
+    ] as [string, string, unknown[], unknown[] | undefined, SelectOptions][]) {
+      expect(await found([list, given ?? values], options), list).toEqual(await found([each, values], options));
+      if (!list.startsWith('n = ')) expect(await found([list.replace(' IN ', ' NOT IN '), given ?? values], options), `not ${list}`).toEqual(await found([`NOT ${each}`, values], options));
+    }
+    expect(await found(['? IN (x.v, x.n)', '0.1'], x)).toEqual(['1']);
+  });
+
+  it('a time with an offset in a list written out, of a column declared as one of times', async () => {
+    await DBModel.execute('DROP TABLE IF EXISTS unknown_own');
+    await DBModel.execute('CREATE TABLE unknown_own (id BIGINT PRIMARY KEY, at DATETIME, n BIGINT)');
+    await DBModel.execute("INSERT INTO unknown_own VALUES (1, '2026-01-02 03:04:05', 0), (2, '2026-01-02 12:04:05', 0)");
+    const order = { order: 'id' };
+    expect(await found(['at IN (?, ?)', [NOON, '2020-01-01 00:00:00']], order)).toEqual(['1']);
+    expect(await found(['at NOT IN (?, ?)', [NOON, '2020-01-01 00:00:00']], order)).toEqual(['2']);
+    expect(await found(['unknown_own.at IN (?, ?) AND n = ?', [NOON, null, 0]], order)).toEqual(['1']);
+  });
+
+  it('a quoted text and a comment beside a list stay as they are written', async () => {
+    const TEXTS = ['x AND (v) IN z', '(v) IN (1)', 'a OR (v) BETWEEN b', 'WHERE (v)', "it's AND (v) IN y", 'x\\ AND (v) IN z', "x\\' AND (v) IN z"];
+    const quote = (text: string, by: string, escape: string): string => by + text.replaceAll('\\', '\\\\').replaceAll(by, escape + by) + by;
+    for (const [i, text] of TEXTS.entries()) {
+      await DBModel.execute('DROP TABLE IF EXISTS unknown_own');
+      await DBModel.execute('CREATE TABLE unknown_own (id BIGINT PRIMARY KEY, v DECIMAL(40,20), s VARCHAR(40))');
+      await DBModel.transaction(() => DBModel.execute('INSERT INTO unknown_own VALUES (1, 1.5, ?), (2, 1.5, ?), (3, 1.50000000000000001, ?)', [text, 'other', text]));
+      for (const by of ["'", '"']) for (const escape of [by, '\\']) for (const list of ['v IN (?, ?)', '(v) IN (?, ?)']) {
+        const [is, isNot] = ['=', '<>'].map((op) => `s ${op} ${quote(text, by, escape)} AND ${list}`);
+        expect(await found([is, ['1.5', '9.25']], { select: 'id', order: 'id' }), `${i} ${is}`).toEqual(['1']);
+        expect(await found([isNot, ['1.5', '9.25']], { select: 'id', order: 'id' }), `${i} ${isNot}`).toEqual(['2']);
+      }
+    }
+    for (const comment of ["/* it's AND (v) IN */", '-- AND (v) IN\n', "# it's AND (v) IN\n"]) expect(await found([`s = 'other' AND ${comment} (v) IN (?, ?)`, ['1.5', '9.25']], { select: 'id', order: 'id' }), comment).toEqual(['2']);
   });
 });

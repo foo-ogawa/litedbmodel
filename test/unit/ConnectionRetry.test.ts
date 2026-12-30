@@ -26,6 +26,7 @@ function makeError(message: string, code?: string): Error {
   return err;
 }
 
+// @verifies TX-8, TX-8-1
 describe('isConnectionError', () => {
   it('returns true for "Connection terminated unexpectedly"', () => {
     expect(isConnectionError(makeError('Connection terminated unexpectedly'))).toBe(true);
@@ -57,6 +58,7 @@ describe('isConnectionError', () => {
 
   it('returns true for "Connection lost" (MySQL)', () => {
     expect(isConnectionError(makeError('Connection lost: The server closed the connection.'))).toBe(true);
+    expect(isConnectionError(makeError("Can't add new command when connection is in closed state"))).toBe(true);
   });
 
   it('returns true for PROTOCOL_CONNECTION_LOST (MySQL)', () => {
@@ -65,6 +67,11 @@ describe('isConnectionError', () => {
 
   it('returns true for PG SQLSTATE 57P01 (admin_shutdown: the server ended the connection)', () => {
     expect(isConnectionError(makeError('terminating connection due to administrator command', '57P01'))).toBe(true);
+  });
+
+  it('returns true for MySQL 4031 (the server ended a connection nobody used)', () => {
+    const error = Object.assign(new Error('The client was disconnected by the server because of inactivity.'), { code: 'ER_CLIENT_INTERACTION_TIMEOUT', errno: 4031 });
+    expect(isConnectionError(error)).toBe(true);
   });
 
   it('returns false for normal query errors', () => {
@@ -90,6 +97,7 @@ describe('isConnectionError', () => {
 
 const RETRY_LIMIT = 3; // the default retryLimit: at most this many connections are probed for a re-send
 
+// @verifies TX-8, TX-11
 describe.each([
   {
     name: 'PostgresDriver',
@@ -126,7 +134,7 @@ describe.each([
     expect(sent(query)).toEqual([STMT, 'SELECT 1', STMT]);
     expect(result.rows).toEqual(mockRows);
     expect(result.rowCount).toBe(1);
-    expect(pool.destroyed()).toBe(0);
+    expect(pool.destroyed()).toBe(1); // the request's connection that hit the connection error
   });
 
   it('destroys a connection that fails the probe and re-sends on the next one that passes', async () => {
@@ -144,7 +152,7 @@ describe.each([
 
     expect(sent(query)).toEqual([STMT, 'SELECT 1', 'SELECT 1', STMT]);
     expect(result.rows).toEqual(mockRows);
-    expect(pool.destroyed()).toBe(1);
+    expect(pool.destroyed()).toBe(2); // the request's connection that hit the connection error, and the one that failed the probe
   });
 
   it('throws when every probed connection fails, after at most retryLimit connections', async () => {
@@ -155,7 +163,7 @@ describe.each([
 
     await expect(driver.execute('SELECT 1')).rejects.toThrow(connectionError().message);
     expect(sent(query)).toEqual(['SELECT 1', ...Array(RETRY_LIMIT).fill('SELECT 1')]);
-    expect(pool.destroyed()).toBe(RETRY_LIMIT);
+    expect(pool.destroyed()).toBe(RETRY_LIMIT + 1); // the request's connection that hit the connection error, and every probed one
   });
 
   it('getConnection(checkAttempts) — the transaction retry after a connection error — replaces a connection that fails the probe', async () => {
@@ -184,7 +192,7 @@ describe.each([
     expect(query).toHaveBeenCalledTimes(1);
   });
 
-  it('does not re-send a write after a connection error in executeWrite()', async () => {
+  it('[TX-8] does not re-send a write after a connection error in executeWrite()', async () => {
     const query = vi.fn().mockRejectedValue(connectionError());
     const driver = make();
     (driver as unknown as { pool: unknown }).pool = fakePool(query);

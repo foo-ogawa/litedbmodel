@@ -2,14 +2,14 @@
 
 # Interface: ColumnDecorator\<Value\>
 
-Defined in: [decorators.ts:358](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L358)
+Defined in: [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts)
 
 What a `@column.*` decorator may be applied to, under EITHER protocol.
 
 Both overloads are typed: `Value` is the decorated field's declared TS type, so a family whose read
 contract yields a `string` (`@column.datetime()`, `@column.bigint()`, …) will not compile onto a
 field declared `Date` / `bigint`. That is the compile-time half of the fix for the "declared type ≠
-value `find()` returns" defect (issue #286), and it holds under BOTH protocols — the legacy
+value `find()` returns" defect, and it holds under BOTH protocols — the legacy
 property decorator receives the prototype, whose property types a mapped type can constrain.
 
 ## Type Parameters
@@ -24,12 +24,11 @@ property decorator receives the prototype, whose property types a mapped type ca
 <This extends Partial<Record<Key, Value>>, Key extends string | symbol>(target: This, propertyKey: Key): void;
 ```
 
-Defined in: [decorators.ts:365](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L365)
+Defined in: [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts)
 
 Legacy (`experimentalDecorators`) property decorator. The prototype it receives IS typed, so the
 decorated property's declared type is constrained here too — `@column.datetime() x?: Date` does
-not compile under either protocol. (It was believed legacy carried no type information; it does,
-and the majority of models are compiled that way.)
+not compile under either protocol.
 
 ### Type Parameters
 
@@ -55,7 +54,7 @@ and the majority of models are compiled that way.)
 <This>(value: undefined, context: ClassFieldDecoratorContext<This, Value>): void;
 ```
 
-Defined in: [decorators.ts:370](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L370)
+Defined in: [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts)
 
 TC39 standard class-field decorator.
 
@@ -76,3 +75,7 @@ TC39 standard class-field decorator.
 
 `void`
 
+
+<!--@embedoc:api_examples name="ColumnDecorator"-->
+<!-- no example -->
+<!--@embedoc:end-->

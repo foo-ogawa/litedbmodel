@@ -18,8 +18,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	bc "github.com/foo-ogawa/behavior-contracts/go"
 )
 
 // staleProxy forwards TCP to `upstream`. stale() turns every connection open at that moment into a dead
@@ -191,8 +189,8 @@ func txRetryAfterKilledPool(t *testing.T, dialect string, open func(addr string)
 
 	opts := DefaultTransactionOptions()
 	opts.RetryDurationMs = 1
-	_, err = Transaction(ContextForDB(db), dialect, opts, func(txCtx *ExecutionContext) (int, error) {
-		_, e := Run(txCtx, fmt.Sprintf(insertSQL, tbl), []any{"after-kill"}, WriteIntent())
+	_, err = Transaction(testCtxDB(db), dialect, opts, func(txCtx *ExecutionContext) (int, error) {
+		_, e := seamRun(txCtx, fmt.Sprintf(insertSQL, tbl), []any{"after-kill"}, writeIntent())
 		return 0, e
 	})
 	if err != nil {
@@ -207,7 +205,8 @@ func txRetryAfterKilledPool(t *testing.T, dialect string, open func(addr string)
 	}
 }
 
-func TestTxRetryAfterKilledPoolLivePG(t *testing.T) {
+// @verifies TX-11-01, FR-032-02
+func TestTxRetryAfterKilledPoolLive_postgres(t *testing.T) {
 	if !txIsoEnabled() {
 		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
 	}
@@ -223,7 +222,8 @@ func TestTxRetryAfterKilledPoolLivePG(t *testing.T) {
 		"CREATE TABLE %s (id serial PRIMARY KEY, label text NOT NULL)", "INSERT INTO %s (label) VALUES ($1)")
 }
 
-func TestTxRetryAfterKilledPoolLiveMySQL(t *testing.T) {
+// @verifies TX-11-01, FR-032-02
+func TestTxRetryAfterKilledPoolLive_mysql(t *testing.T) {
 	if !txIsoEnabled() {
 		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
 	}
@@ -245,7 +245,8 @@ func TestTxRetryAfterKilledPoolLiveMySQL(t *testing.T) {
 // statement in flight with `FATAL 57P01 terminating connection due to administrator command` and closes the
 // connection — what a restart or a failover sends. That is a connection error ([IsConnectionError]), so the
 // transaction is retried on another connection and commits once.
-func TestTxRetryAfterAdminShutdownLivePG(t *testing.T) {
+// @verifies TX-8-1, TX-11-01, FR-032-02
+func TestTxRetryAfterAdminShutdownLive_postgres(t *testing.T) {
 	if !txIsoEnabled() {
 		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
 	}
@@ -265,24 +266,24 @@ func TestTxRetryAfterAdminShutdownLivePG(t *testing.T) {
 	opts := DefaultTransactionOptions()
 	opts.RetryDurationMs = 1
 	attempts := 0
-	_, err := Transaction(ContextForDB(db), "postgres", opts, func(txCtx *ExecutionContext) (int, error) {
+	_, err := Transaction(testCtxDB(db), "postgres", opts, func(txCtx *ExecutionContext) (int, error) {
 		attempts++
 		if attempts == 1 {
-			rows, e := Execute(txCtx, "SELECT pg_backend_pid() AS id", nil, ReadIntent())
+			rows, e := seamExecute(txCtx, "SELECT pg_backend_pid() AS id", nil, readIntent())
 			if e != nil {
 				return 0, e
 			}
-			pid := cellInt(wireToValue(rows[0]).(*bc.Obj), "id")
+			pid := cellInt(rowOf(rows[0]), "id")
 			// Terminate this connection while a statement is in flight on it.
 			go func() {
 				time.Sleep(200 * time.Millisecond)
 				_, _ = admin.Exec(fmt.Sprintf("SELECT pg_terminate_backend(%d)", pid))
 			}()
-			if _, e := Execute(txCtx, "SELECT pg_sleep(5)", nil, ReadIntent()); e != nil {
+			if _, e := seamExecute(txCtx, "SELECT pg_sleep(5)", nil, readIntent()); e != nil {
 				return 0, e
 			}
 		}
-		_, e := Run(txCtx, "INSERT INTO "+tbl+" (label) VALUES ($1)", []any{"after-admin-shutdown"}, WriteIntent())
+		_, e := seamRun(txCtx, "INSERT INTO "+tbl+" (label) VALUES ($1)", []any{"after-admin-shutdown"}, writeIntent())
 		return 0, e
 	})
 	if err != nil {
@@ -297,5 +298,41 @@ func TestTxRetryAfterAdminShutdownLivePG(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("committed rows = %d, want 1", n)
+	}
+}
+
+// A connection the server ends while a request holds it: the statement in flight fails and the process goes on, the
+// connection does not go back to the pool, and the next statement runs on a new one. The pool has room for one connection, so
+// a dead one that stayed in it would be the one the next statement gets.
+// docs/architecture.md@87c4c954 lines 309-310: the connection is destroyed when it is returned.
+// @verifies TX-5
+func TestAConnectionTheServerEndedIsDiscardedLivePG(t *testing.T) {
+	if !txIsoEnabled() {
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
+	}
+	admin := openPgIso(t)
+	defer admin.Close()
+	db := openPgIso(t)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
+	backend := func() int64 {
+		rows, err := seamExecute(ctx, "SELECT pg_backend_pid() AS id", nil, readIntent())
+		if err != nil {
+			t.Fatalf("backend: %v", err)
+		}
+		return cellInt(rowOf(rows[0]), "id")
+	}
+	ended := backend()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		_, _ = admin.Exec(fmt.Sprintf("SELECT pg_terminate_backend(%d)", ended))
+	}()
+	if _, err := seamExecute(ctx, "SELECT pg_sleep(5)", nil, readIntent()); !IsConnectionError(err) {
+		t.Fatalf("the statement in flight: err = %v, want a connection error", err)
+	}
+	if now := backend(); now == ended {
+		t.Fatalf("the next statement ran on the ended backend %d", now)
 	}
 }

@@ -1,32 +1,21 @@
 /**
- * litedbmodel v2 SCP — read-row de-box type derivation (spec §4.1; issues #58/#59).
+ * litedbmodel v2 SCP — read-row de-box type derivation (issues #58/#59).
  *
  * The read-column coverage + de-box SSoT for the op-independent leaf path. It resolves a read's
- * projection ONCE into two projections of the SAME column-type resolution:
+ * projection ONCE:
  *
  *   - {@link deriveReadRow} — the read ROW `{arr:{obj:{outputKey: <read-de-boxed scalar>}}}` (the
  *     bc `outType` bc's native emitter reads for the typed de-box, #154) PLUS the TS-leaf
  *     `materializers` coercion map. Array columns read as `{arr:<element>}` (the SSoT array split
  *     {@link import('../coltype').arrayElementType}); the element rides the SAME de-box scalar.
- *   - {@link outputType} — composes the component `outputType` by walking the `output` Φ-expression
- *     against a `nodeId → outType` map.
  *
- * Spec §4.1 discipline: an ambiguous/unmappable projection is a HARD ERROR (no-assume, no-fallback)
+ * Fail-closed: an ambiguous/unmappable projection is a HARD ERROR (no-assume, no-fallback)
  * — a `*` projection, a computed column (typed reads only), or an undeclared/unknown-type column
  * THROWS via {@link parseProjectionColumn} + the coltype SSoT; never a boxed/untyped output.
  */
 
-import type { PortableType } from 'behavior-contracts/runtime';
-import { sqlTypeToMaterializeClass, keyArrayElemScalar, arrayElementType, sqlTypeIsNotNull, type MaterializeClass, type ColumnTypeResolver } from '../coltype';
-import { IN_SENTINEL } from './tx';
-
-
-function opKey(node: unknown): string | undefined {
-  if (node === null || typeof node !== 'object' || Array.isArray(node)) return undefined;
-  const keys = Object.keys(node as object);
-  return keys.length === 1 ? keys[0] : undefined;
-}
-
+import { sqlTypeToMaterializeClass, isExactNumber, keyArrayElemScalar, arrayElementType, sqlTypeIsNotNull, type MaterializeClass, type ColumnTypeResolver, type PortableType } from '../coltype';
+import { Unsupported } from '../unsupported';
 
 /**
  * A parsed `select`-list entry (issue #59). Either a SCHEMA-COLUMN reference (bare / qualified /
@@ -34,6 +23,7 @@ function opKey(node: unknown): string | undefined {
  * (a function / aggregate / literal / cast — no underlying schema column). `*` is neither; it throws
  * (the concrete column list is unknown, so nothing can be typed).
  */
+// @implements GEN-14
 export type ProjectionEntry =
   | {
       readonly kind: 'column';
@@ -61,12 +51,13 @@ export type ProjectionEntry =
  * round: the read path leaves it raw; the codegen path (which needs every struct field typed) rejects
  * it. This ONE parser guarantees every shape is classified identically for both paths.
  */
+// @implements TYPE-1, GEN-14
 export function parseProjectionColumn(col: string, table: string, at: string): ProjectionEntry {
   const raw = col.trim();
   if (raw === '*' || raw.endsWith('.*')) {
-    throw new Error(
+    throw new Unsupported(
       `outtype: ${at}: SELECT on '${table}' projects '${raw}' (a wildcard). A typed de-box needs the ` +
-        `concrete column list to build the row struct + type each column — spec §4.1 is column-typed. ` +
+        `concrete column list to build the row struct + type each column — the row is typed by column. ` +
         `Project explicit columns (no-assume, no-fallback).`,
     );
   }
@@ -95,11 +86,14 @@ export function parseProjectionColumn(col: string, table: string, at: string): P
 
 
 /** The read row TYPE (SSoT) + its TS-leaf coercion map — two projections of ONE column resolution. */
+// @implements TYPE-1, COL-2
 export interface ReadRow {
   /** The read row `{arr:{obj:{outputKey: readScalar}}}` — the SINGLE row-type representation (#141). */
   readonly outType: PortableType;
   /** `outputKey → MaterializeClass` (non-passthrough only) — the TS-leaf coercion derived from the SAME row. */
   readonly materializers: Record<string, MaterializeClass>;
+  /** The output keys of the exact-number (DECIMAL / NUMERIC) columns, whose read scalar is a string. */
+  readonly decimals: readonly string[];
 }
 
 /**
@@ -117,6 +111,7 @@ export interface ReadRow {
  * column or unknown SQL type throws. A COMPUTED projection (`COUNT(*)`, cast, literal) is left RAW
  * (omitted from BOTH) — #59: "the read path leaves it raw".
  */
+// @implements TYPE-1, GEN-14, GEN-16, COL-2, COL-9
 export function deriveReadRow(
   table: string,
   projection: readonly string[],
@@ -125,6 +120,7 @@ export function deriveReadRow(
 ): ReadRow {
   const obj: Record<string, PortableType> = {};
   const materializers: Record<string, MaterializeClass> = {};
+  const decimals: string[] = [];
   for (const col of projection) {
     const entry = parseProjectionColumn(col, table, at); // throws on `*` / `t.*`
     if (entry.kind === 'computed') continue; // computed column: read raw (no de-box / no typed field), #59
@@ -135,7 +131,7 @@ export function deriveReadRow(
     // may be NULL, so the read scalar rides under `opt` (bc conforms `null`/absent OR the de-boxed
     // scalar). A `NOT NULL` column is non-null by SQL contract → the raw scalar (no `opt`), so a
     // RETURNING primary key can be consumed in a value position (a `.map` param) without an
-    // optional-narrowing coalesce (spec §4.1 nullability — the SSoT is the declared column constraint).
+    // optional-narrowing coalesce (nullability — the SSoT is the declared column constraint).
     // Array-aware (F2 #105): a projected ARRAY column reads as a `{arr:<de-boxed element>}` list (the
     // driver hands over a JS array; the whole value is passthrough — see `sqlTypeToMaterializeClass`),
     // a scalar column as its read-de-boxed scalar. SSoT array split ({@link arrayElementType}); the
@@ -145,60 +141,8 @@ export function deriveReadRow(
     obj[outputKey] = sqlTypeIsNotNull(sqlType) ? scalar : { opt: scalar };
     const klass = sqlTypeToMaterializeClass(sqlType);
     if (klass !== 'passthrough') materializers[outputKey] = klass; // omit passthrough (no-op coercion)
+    if (isExactNumber(sqlType)) decimals.push(outputKey);
   }
-  return { outType: { arr: { obj } }, materializers };
+  return { outType: { arr: { obj } }, materializers, decimals };
 }
 
-/**
- * Derive the component `outputType` by walking the `output` Φ-expression against a `nodeId →
- * outType` map. `{ref:[id]}` resolves to that node's outType; `{obj:{k:expr,…}}` /
- * `{arr:expr}` / `{opt:expr}` recurse structurally. A `ref` to an unknown id, or an operator the
- * typed output path does not cover, is a HARD ERROR (no-assume, no-fallback) — the output must be
- * a pure composition of typed node results, never a boxed dynamic tree.
- */
-export function outputType(output: unknown, byNode: Map<string, PortableType>, at: string): PortableType {
-  const op = opKey(output);
-  if (op === 'ref' || op === 'refOpt') {
-    const path = (output as Record<string, unknown[]>)[op];
-    if (!Array.isArray(path) || path.length === 0 || typeof path[0] !== 'string') {
-      throw new Error(`outtype: ${at}: a '${op}' output must reference a node id`);
-    }
-    // A node-result ref is a single-segment path `[nodeId]`. A deeper path (field access on a node
-    // result) cannot be typed here without walking into the row struct — out of the bench's scope.
-    if (path.length !== 1 || (path[0] as string).startsWith('$') || path[0] === IN_SENTINEL) {
-      throw new Error(
-        `outtype: ${at}: output ref path ${JSON.stringify(path)} is not a bare node-result reference; ` +
-          `field access / input refs at the output position are not supported by the typed de-box path. No-assume, no-fallback.`,
-      );
-    }
-    const t = byNode.get(path[0] as string);
-    if (t === undefined) throw new Error(`outtype: ${at}: output references node '${path[0]}' which has no derived outType`);
-    return t;
-  }
-  if (op === 'obj') {
-    const obj = (output as { obj: unknown }).obj;
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`outtype: ${at}: 'obj' output must be a record`);
-    const out: Record<string, PortableType> = {};
-    for (const [k, expr] of Object.entries(obj as Record<string, unknown>)) {
-      if (k === '__proto__') throw new Error(`outtype: ${at}: '__proto__' key forbidden in output obj`);
-      out[k] = outputType(expr, byNode, `${at}.obj.${k}`);
-    }
-    return { obj: out };
-  }
-  if (op === 'arr') {
-    const arr = (output as { arr: unknown }).arr;
-    // An `{arr:<expr>}` output whose single element expr types the element (the typed corpus uses
-    // homogeneous arrays). An `{arr:[…]}` literal list is not a typed homogeneous array here.
-    if (Array.isArray(arr)) throw new Error(`outtype: ${at}: an '{arr:[…]}' literal list output cannot be typed as a homogeneous array. No-assume, no-fallback.`);
-    return { arr: outputType(arr, byNode, `${at}.arr`) };
-  }
-  if (op === 'opt') {
-    const inner = (output as { opt: unknown }).opt;
-    return { opt: outputType(inner, byNode, `${at}.opt`) };
-  }
-  throw new Error(
-    `outtype: ${at}: output expression ${JSON.stringify(output)} is not a typed composition ` +
-      `(ref / obj / arr / opt of node results). The typed de-box path does not build a dynamic ` +
-      `Value output tree — no-assume, no-fallback.`,
-  );
-}

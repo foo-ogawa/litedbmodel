@@ -149,6 +149,7 @@ describe.skipIf(skipIntegrationTests).each(['DATETIME', 'DATETIME(3)', 'TIMESTAM
       off();
     }
     expect(statements.filter((s) => s.startsWith('SELECT'))).toHaveLength(5);
-    expect(statements.filter((s) => s.includes('CAST('))).toEqual([]);
+    // A list of one is written as one of several is.
+    expect(statements.filter((s) => s.includes('CAST('))).toEqual([expect.stringContaining('IN (CAST(? AS DATETIME(6)))')]);
   });
 });

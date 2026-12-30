@@ -12,13 +12,14 @@ import {
 } from '../../src';
 import { isColumn } from '../../src/Column';
 
+// @verifies QM-1-01, QM-1
 describe('Query-Based Models', () => {
   describe('static QUERY property', () => {
     it('should recognize a model with QUERY as query-based', () => {
       @model('user_stats')
       class UserStats extends DBModel {
-        @column.number() id?: number;
-        @column.number() post_count?: number;
+        @column.bigint() id?: bigint;
+        @column.bigint() post_count?: bigint;
 
         static QUERY = `
           SELECT users.id, COUNT(posts.id) as post_count
@@ -34,7 +35,7 @@ describe('Query-Based Models', () => {
     it('should not be query-based without QUERY', () => {
       @model('users')
       class RegularModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
       }
 
       expect(RegularModel.isQueryBased()).toBe(false);
@@ -45,7 +46,7 @@ describe('Query-Based Models', () => {
     it('should throw error on getUpdateTableName for query-based models', () => {
       @model('derived')
       class QueryModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
 
         static QUERY = `SELECT id FROM users`;
       }
@@ -58,8 +59,8 @@ describe('Query-Based Models', () => {
     it('should generate CTE-based SQL for query-based models', () => {
       @model('user_stats')
       class UserStatsModel extends DBModel {
-        @column.number() id?: number;
-        @column.number() post_count?: number;
+        @column.bigint() id?: bigint;
+        @column.bigint() post_count?: bigint;
 
         static QUERY = `SELECT users.id, COUNT(posts.id) as post_count FROM users LEFT JOIN posts ON users.id = posts.user_id GROUP BY users.id`;
       }
@@ -78,7 +79,7 @@ describe('Query-Based Models', () => {
     it('should not use CTE for regular models', () => {
       @model('users')
       class RegularModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
       }
 
@@ -92,7 +93,7 @@ describe('Query-Based Models', () => {
     it('should use custom alias from TABLE_NAME', () => {
       @model('my_custom_alias')
       class CustomAliasModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
 
         static QUERY = `SELECT id FROM users`;
       }
@@ -108,8 +109,8 @@ describe('Query-Based Models', () => {
     it('should create a bound model with query parameters', () => {
       @model('sales_report')
       class SalesReportModel extends DBModel {
-        @column.number() product_id?: number;
-        @column.number() total_revenue?: number;
+        @column.bigint() product_id?: bigint;
+        @column.decimal() total_revenue?: string;
 
         static forPeriod(startDate: string, endDate: string) {
           return this.withQuery({
@@ -130,14 +131,14 @@ describe('Query-Based Models', () => {
       const Q1Report = SalesReport.forPeriod('2024-01-01', '2024-04-01');
 
       // Check that the bound model has the query params
-      expect(Q1Report.getQueryParams()).toEqual(['2024-01-01', '2024-04-01']);
+      expect(Q1Report._resolveQuery()?.params ?? []).toEqual(['2024-01-01', '2024-04-01']);
       expect(Q1Report.isQueryBased()).toBe(true);
     });
 
     it('should preserve TABLE_NAME in bound model', () => {
       @model('my_model')
       class MyModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
 
         static forDate(date: string) {
           return this.withQuery({
@@ -156,7 +157,7 @@ describe('Query-Based Models', () => {
     it('should preserve Column properties in bound model', () => {
       @model('test_model')
       class TestModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
 
         static withDateFilter(date: string) {
@@ -178,7 +179,7 @@ describe('Query-Based Models', () => {
     it('should prepend query params to condition params', () => {
       @model('filtered')
       class FilteredModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() status?: string;
 
         static QUERY = `SELECT * FROM users`;
@@ -206,7 +207,7 @@ describe('Query-Based Models', () => {
     it('should create independent bound models', () => {
       @model('report')
       class ReportModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
 
         static forYear(year: number) {
           return this.withQuery({
@@ -220,11 +221,11 @@ describe('Query-Based Models', () => {
       const Report2024 = ReportModel.forYear(2024);
 
       // Models should have different params
-      expect(Report2023.getQueryParams()).toEqual([2023]);
-      expect(Report2024.getQueryParams()).toEqual([2024]);
+      expect(Report2023._resolveQuery()?.params ?? []).toEqual([2023]);
+      expect(Report2024._resolveQuery()?.params ?? []).toEqual([2024]);
       
       // Original model should not have params
-      expect(ReportModel.getQueryParams()).toEqual([]);
+      expect(ReportModel._resolveQuery()?.params ?? []).toEqual([]);
     });
   });
 
@@ -232,8 +233,8 @@ describe('Query-Based Models', () => {
     it('should generate CTE-based COUNT SQL', () => {
       @model('stats')
       class StatsModel extends DBModel {
-        @column.number() id?: number;
-        @column.number() value?: number;
+        @column.bigint() id?: bigint;
+        @column.bigint() value?: bigint;
 
         static QUERY = `SELECT id, value FROM source_table`;
       }
@@ -250,23 +251,23 @@ describe('Query-Based Models', () => {
     it('should allow using Column references in QUERY string', () => {
       @model('users')
       class UserModel extends DBModel {
-        @column.number() id?: number;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
       }
       const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
       @model('posts')
       class PostModel extends DBModel {
-        @column.number() id?: number;
-        @column.number() user_id?: number;
+        @column.bigint() id?: bigint;
+        @column.bigint() user_id?: bigint;
       }
       const Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
 
       // Using Column references in QUERY
       @model('user_post_stats')
       class UserPostStatsModel extends DBModel {
-        @column.number() user_id?: number;
-        @column.number() post_count?: number;
+        @column.bigint() user_id?: bigint;
+        @column.bigint() post_count?: bigint;
 
         // Column.toString() returns the column name
         static QUERY = `

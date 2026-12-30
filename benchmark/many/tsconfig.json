@@ -1,0 +1,5 @@
+{
+  "extends": "../crosslang/ts-cell/tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "outDir": "../../benchmark-build" },
+  "include": ["*.ts", "gen/**/*.ts"]
+}

@@ -6,11 +6,15 @@
 function dbNow(): DBImmediateValue;
 ```
 
-Defined in: [DBValues.ts:560](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L560)
+Defined in: [DBValues.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts)
 
-Create a NOW() value
+The current time of the database (`NOW()`; `CURRENT_TIMESTAMP` on SQLite), to write or to compare with
 
 ## Returns
 
-`DBImmediateValue`
+[`DBImmediateValue`](../classes/DBImmediateValue.md)
 
+
+<!--@embedoc:api_examples name="dbNow"-->
+<!-- no example -->
+<!--@embedoc:end-->

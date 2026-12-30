@@ -9,24 +9,16 @@ use PHPUnit\Framework\TestCase;
 /**
  * Frozen-corpus conformance test (WS7d #33; leaf/emitter cutover #144) — the §10 language axis.
  *
- * The PHP leg runs the module bc GENERATED for it from the SAME declaration the TS leg runs, bound
- * to a LIVE PostgreSQL / MySQL through the op-agnostic leaf transport. A leaf-executed module needs
- * a live in-process handle, so there is nothing to replay from a serialized bundle and no in-proc
- * substitute for this bar: the runner IS the test, and this class drives it.
+ * The PHP leg runs the module bc GENERATED for it from the SAME declaration the TS leg runs. These tests need no
+ * server: the supported version, the three databases carrying the SAME declared endpoints, and generated modules that
+ * expose them. A drifted corpus fails here.
  *
- * Two levels, so a plain `phpunit` (no docker) still guards everything that needs no server:
- *
- *   - the corpus CONTRACT — supported version, both live dialects carrying the SAME declared
- *     endpoints, and a seeded schema. A drifted corpus fails here with no database in the loop.
- *   - the live BAR — the whole runner against real PG + MySQL, asserting the statements the leaf
- *     handed the driver, the FULL nested result (relation children and their field values) and the
- *     post-write DB state. Gated behind LITEDBMODEL_LIVEDB=1 (+ `npm run docker:livedb:up`):
- *
- *         LITEDBMODEL_LIVEDB=1 ./vendor/bin/phpunit --filter ConformanceCorpusTest
+ * The run of the vectors against the databases is that of `conformance/livedb-run.ts`, which starts
+ * `php/conformance/livedb_runner.php`.
  */
 final class ConformanceCorpusTest extends TestCase
 {
-    private const LIVE_DIALECTS = ['postgres', 'mysql'];
+    private const LIVE_DIALECTS = ['sqlite', 'postgres', 'mysql'];
 
     private static function corpus(): \stdClass
     {
@@ -34,12 +26,14 @@ final class ConformanceCorpusTest extends TestCase
         return json_decode((string) file_get_contents($path), false, 512, JSON_THROW_ON_ERROR);
     }
 
+    // @verifies GEN-2-01
     public function testCorpusIsTheSupportedVersion(): void
     {
         // The runner pins the same constant; a bump must land on both sides together.
         self::assertSame(5, self::corpus()->corpusVersion);
     }
 
+    // @verifies CONF-1-01, GEN-2-01
     public function testCorpusCoversBothLiveDialectsWithTheSameCases(): void
     {
         $byDialect = [];
@@ -50,10 +44,12 @@ final class ConformanceCorpusTest extends TestCase
             self::assertNotEmpty($byDialect[$d] ?? [], "the corpus carries no {$d} vectors");
             ksort($byDialect[$d]);
         }
-        // The SAME declared endpoints on both servers — what makes the §10 comparison meaningful.
+        // The SAME declared endpoints on every database — what makes the §10 comparison meaningful.
         self::assertSame(array_keys($byDialect['postgres']), array_keys($byDialect['mysql']));
+        self::assertSame(array_keys($byDialect['postgres']), array_keys($byDialect['sqlite']));
     }
 
+    // @verifies GEN-1-01, FR-022-02
     public function testEveryVectorNamesAnEndpointTheGeneratedModuleExposes(): void
     {
         $root = dirname(__DIR__, 2);
@@ -69,17 +65,5 @@ final class ConformanceCorpusTest extends TestCase
                 }
             }
         }
-    }
-
-    public function testLiveDbConformanceAllVectorsPass(): void
-    {
-        if (getenv('LITEDBMODEL_LIVEDB') !== '1') {
-            self::markTestSkipped('set LITEDBMODEL_LIVEDB=1 + docker up');
-        }
-        $runner = dirname(__DIR__, 2) . '/php/conformance/livedb_runner.php';
-        $out = [];
-        $status = 0;
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runner) . ' 2>&1', $out, $status);
-        self::assertSame(0, $status, implode("\n", $out));
     }
 }

@@ -1,262 +1,190 @@
 /**
- * The DECORATED models + DECLARED endpoints the emitter tests lower — an ORM user's whole input.
+ * What an application writes: models, and `@behavior` methods over them. The tests of `lowerBehaviors` generate these.
  *
- * There is no SQL here and no SCP here: `@model` / `@column` / `@hasMany` are metadata collectors and
- * the endpoints name model columns, relations and parameters. Everything the generated modules execute
- * is derived from exactly this by `emitBehaviorModule`.
- *
- * Every column DECLARES its type with a `@column.*` family, so these models lower identically under
- * every toolchain — nothing here depends on compiler-emitted metadata.
+ * There is no SQL here but in the raw-SQL features (a query-based model, `` sql`…` ``).
  */
 
-import type { ColumnsOf } from '../../src';
 import 'reflect-metadata';
-import { model, column, hasMany, belongsTo } from '../../src/decorators';
-import type { DeriveColumnsOptions, ModelClassLike } from '../../src/scp/decorator-adapter';
-import type { EndpointSet } from '../../src/scp';
+import { behavior, type Int } from 'behavior-contracts';
+import { belongsTo, column, DBModel, hasMany, model, parentRef, sql, SKIP, type ColumnsOf } from '../../src';
 
 @model('e2e_users')
-export class User {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (User.id) is CHECKED instead of resolving to an implicit any.
-  declare static id: ColumnsOf<User>['id'];
-  @column.number() id?: number;
+export class UserModel extends DBModel {
+  @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
   @column.text() name?: string;
 
   @hasMany(() => [User.id, Post.author_id], { order: () => Post.id.asc() })
-  declare posts: Promise<Post[]>;
+  declare posts: Promise<PostModel[]>;
 }
+export const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
 @model('e2e_posts')
-export class Post {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (Post.id) is CHECKED instead of resolving to an implicit any.
-  declare static id: ColumnsOf<Post>['id'];
-  declare static author_id: ColumnsOf<Post>['author_id'];
-  declare static title: ColumnsOf<Post>['title'];
-  @column.number() id?: number;
-  @column.number() author_id?: number;
+export class PostModel extends DBModel {
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() author_id?: bigint;
   @column.text() title?: string;
 
   @hasMany(() => [Post.id, Comment.post_id], { order: () => Comment.id.asc() })
-  declare comments: Promise<Comment[]>;
+  declare comments: Promise<CommentModel[]>;
 
   @belongsTo(() => [Post.author_id, User.id])
-  declare author: Promise<User | null>;
+  declare author: Promise<UserModel | null>;
 }
+export const Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
 
 @model('e2e_comments')
-export class Comment {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (Comment.id) is CHECKED instead of resolving to an implicit any.
-  declare static id: ColumnsOf<Comment>['id'];
-  declare static post_id: ColumnsOf<Comment>['post_id'];
-  declare static body: ColumnsOf<Comment>['body'];
-  @column.number() id?: number;
-  @column.number() post_id?: number;
+export class CommentModel extends DBModel {
+  @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
+  @column.bigint() post_id?: bigint;
   @column.text() body?: string;
 }
+export const Comment = CommentModel as typeof CommentModel & ColumnsOf<CommentModel>;
 
-/** Composite-key models — the two-column relation key path. */
+/** A key of two columns. */
 @model('e2e_tenant_users')
-export class TenantUser {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (TenantUser.tenant_id) is CHECKED instead of resolving to an implicit any.
-  declare static tenant_id: ColumnsOf<TenantUser>['tenant_id'];
-  declare static user_id: ColumnsOf<TenantUser>['user_id'];
-  @column.number() tenant_id?: number;
-  @column.number() user_id?: number;
+export class TenantUserModel extends DBModel {
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) user_id?: bigint;
   @column.text() name?: string;
 
-  @hasMany(
-    () => [
-      [TenantUser.tenant_id, TenantPost.tenant_id],
-      [TenantUser.user_id, TenantPost.user_id],
-    ],
-    { order: () => TenantPost.title.asc() },
-  )
-  declare posts: Promise<TenantPost[]>;
+  @hasMany(() => [[TenantUser.tenant_id, TenantPost.tenant_id], [TenantUser.user_id, TenantPost.user_id]], { order: () => TenantPost.title.asc() })
+  declare posts: Promise<TenantPostModel[]>;
 }
+export const TenantUser = TenantUserModel as typeof TenantUserModel & ColumnsOf<TenantUserModel>;
 
 @model('e2e_tenant_posts')
-export class TenantPost {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (TenantPost.tenant_id) is CHECKED instead of resolving to an implicit any.
-  declare static tenant_id: ColumnsOf<TenantPost>['tenant_id'];
-  declare static user_id: ColumnsOf<TenantPost>['user_id'];
-  declare static title: ColumnsOf<TenantPost>['title'];
-  @column.number() tenant_id?: number;
-  @column.number() user_id?: number;
+export class TenantPostModel extends DBModel {
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) user_id?: bigint;
   @column.text() title?: string;
 }
+export const TenantPost = TenantPostModel as typeof TenantPostModel & ColumnsOf<TenantPostModel>;
 
-// ── The TWO-CONNECTION model set (#217 named-DB routing) ────────────────────────────────────────
-//
-// A single-DB declaration cannot tell a honored connection name from a dropped one: both run against
-// the one database. So the named-DB fixture is deliberately a TWO-database one — `NamedUser` lives in
-// the connection called `analytics`, `NamedPost` in the default — and the two tables exist in
-// DIFFERENT databases, so a statement that lands on the wrong one finds NO table at all.
-//
-// This is the v1 shape: a v1 model picks its database by extending a `createDBBase(config)` base class,
-// and `LazyRelation.ts:236` loads a relation on the TARGET model's driver. `NamedPost.author` is
-// therefore a CROSS-DB relation — the parent page reads from the default connection, the batched child
-// SELECT must run on `analytics`.
+/** The posts of an author, from a query with a parameter. */
+@model('derived')
+export class AuthorPostModel extends DBModel {
+  @column.bigint() id?: bigint;
+  @column.text() title?: string;
 
-/** The connection name the `analytics`-side models declare (registered by the routing config). */
+  static of(author: bigint) {
+    return this.withQuery({ sql: 'SELECT id, title FROM e2e_posts WHERE author_id = ?', params: [author] });
+  }
+}
+export const AuthorPost = AuthorPostModel as typeof AuthorPostModel & ColumnsOf<AuthorPostModel>;
+
+export class Blog {
+  /** Two levels of relations: three statements, however many users there are. */
+  @behavior static async usersWithPosts() {
+    const users = await User.find([], { order: User.id.asc() });
+    for (const user of users) for (const post of await user.posts) await post.comments;
+    return users;
+  }
+
+  @behavior static async usersByIds(ids: bigint[]) {
+    return await User.find([[User.id, ids]], { order: User.id.asc() });
+  }
+
+  @behavior static async feed(authorId: bigint, title?: string, minId?: bigint) {
+    return await Post.find([
+      [Post.author_id, authorId],
+      [sql`${Post.title} LIKE ?`, title ?? SKIP],
+      [sql`${Post.id} >= ?`, minId ?? SKIP],
+    ], { order: Post.id.asc() });
+  }
+
+  @behavior static async authorsWithAnyPost() {
+    return await User.find([User.exists([[Post.author_id, parentRef(User.id)]])], { order: User.id.asc() });
+  }
+
+  @behavior static async usersWhoWrote(title: string) {
+    return await User.find([User.inSubquery([[User.id, Post.author_id]], [[Post.title, title]])], { order: User.id.asc() });
+  }
+
+  @behavior static async postsOfAuthorView(author: bigint) {
+    return await AuthorPost.of(author).find([], { order: AuthorPost.id.asc() });
+  }
+
+  @behavior static async pagedPosts(limit: Int, offset: Int) {
+    return await Post.find([], { select: 'id, title', order: Post.id.asc(), limit, offset });
+  }
+
+  @behavior static async lockedPosts(authorId: bigint) {
+    return await Post.find([[Post.author_id, authorId]], { select: 'id, title', order: Post.id.asc(), forShare: true });
+  }
+
+  @behavior static async tenantPostsByKeys(keys: { tenant_id: bigint; user_id: bigint }[]) {
+    return await TenantPost.findById({ values: keys.map((k) => [k.tenant_id, k.user_id]) }, { order: 'tenant_id ASC, user_id ASC' });
+  }
+
+  @behavior static async tenantUsersWithPosts() {
+    const users = await TenantUser.find([], { order: [TenantUser.tenant_id.asc(), TenantUser.user_id.asc()] });
+    for (const user of users) await user.posts;
+    return users;
+  }
+
+  @behavior static async createUser(name: string) {
+    return await User.create([[User.name, name]], { returning: true });
+  }
+
+  @behavior static async renameUser(name: string, id: bigint) {
+    await User.update([[User.id, id]], [[User.name, name]]);
+  }
+
+  @behavior static async removeUser(id: bigint) {
+    await User.delete([[User.id, id]]);
+  }
+
+  @behavior static async createComments(rows: { post_id: bigint | null; body: string | null }[]) {
+    await Comment.createMany(rows.map((r) => [[Comment.post_id, r.post_id], [Comment.body, r.body]] as const));
+  }
+
+  @behavior static async retitlePosts(rows: { id: bigint; title: string | null }[]) {
+    await Post.updateMany(rows.map((r) => [[Post.id, r.id], [Post.title, r.title]] as const), { keyColumns: Post.id });
+  }
+
+  @behavior static async removeComments(ids: bigint[]) {
+    await Comment.delete([[Comment.id, ids]]);
+  }
+}
+
+// ── Two databases ───────────────────────────────────────────────────────────────────────────────
+//
+// `NamedUser` is in the database called `analytics`, `NamedPost` in the default one, and each table is in its own
+// database only: a statement sent to the wrong one finds no table.
+
 export const NAMED_DB = 'analytics';
 
 @model('scp217_users', { connection: NAMED_DB })
-export class NamedUser {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (NamedUser.id) is CHECKED instead of resolving to an implicit any.
-  declare static id: ColumnsOf<NamedUser>['id'];
-  @column.number() id?: number;
+export class NamedUserModel extends DBModel {
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
 }
+export const NamedUser = NamedUserModel as typeof NamedUserModel & ColumnsOf<NamedUserModel>;
 
 @model('scp217_posts')
-export class NamedPost {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (NamedPost.id) is CHECKED instead of resolving to an implicit any.
-  declare static id: ColumnsOf<NamedPost>['id'];
-  declare static author_id: ColumnsOf<NamedPost>['author_id'];
-  declare static title: ColumnsOf<NamedPost>['title'];
-  @column.number() id?: number;
-  @column.number() author_id?: number;
+export class NamedPostModel extends DBModel {
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() author_id?: bigint;
   @column.text() title?: string;
 
-  /** CROSS-DB: the target model lives in `analytics`, this one in the default connection. */
+  /** The author is in the other database. */
   @belongsTo(() => [NamedPost.author_id, NamedUser.id])
-  declare author: Promise<NamedUser | null>;
+  declare author: Promise<NamedUserModel | null>;
 }
+export const NamedPost = NamedPostModel as typeof NamedPostModel & ColumnsOf<NamedPostModel>;
 
-/**
- * The named-DB endpoints — the TWO surfaces a connection name has to reach:
- *   - `postsWithAuthor` — a CROSS-DB RELATION: the parent read runs on the default connection, the
- *     batched child SELECT on the target model's (`analytics`).
- *   - `usersOnB` / `renameUserOnB` — an ENDPOINT (read AND write) whose OWN model is on `analytics`, so
- *     every statement it issues runs there.
- * They are a SEPARATE set from {@link EMIT_ENDPOINTS} because they need a ROUTED context with two
- * connections registered; the single-connection suites must not pick them up.
- */
-export const NAMED_DB_ENDPOINTS: EndpointSet = {
-  postsWithAuthor: { kind: 'read', model: NamedPost, order: 'id ASC', with: ['author'] },
-  usersOnB: { kind: 'read', model: NamedUser, order: 'id ASC' },
-  renameUserOnB: {
-    kind: 'update',
-    model: NamedUser,
-    set: [{ column: 'name', param: 'name' }],
-    where: [{ column: 'id', op: 'eq', param: 'id' }],
-  },
-};
+export class NamedDb {
+  @behavior static async postsWithAuthor() {
+    const posts = await NamedPost.find([], { order: NamedPost.id.asc() });
+    for (const post of posts) await post.author;
+    return posts;
+  }
 
-const REGISTRY: Record<string, unknown> = { User, Post, Comment, TenantUser, TenantPost, NamedUser, NamedPost };
+  @behavior static async usersOnB() {
+    return await NamedUser.find([], { order: NamedUser.id.asc() });
+  }
 
-/** Model NAME → class, as `relationDeclOf` resolves a relation's target. */
-export const emitModels = (name: string): ModelClassLike => REGISTRY[name] as ModelClassLike;
-
-/** No column needs pinning: every one declares its SQL type through its `@column.*` family. */
-export const EMIT_COLUMN_OPTIONS: DeriveColumnsOptions = { columnTypes: {} };
-
-/**
- * The declared endpoints. Read / relation graph / IN-list / SKIP / EXISTS+parentRef / QUERY view /
- * single writes / batch writes — the whole emitted surface, declared without one character of SQL.
- */
-export const EMIT_ENDPOINTS: EndpointSet = {
-  /** Two relation levels off ONE parent read: users → posts → comments (3 queries, N+1-free). */
-  usersWithPosts: {
-    kind: 'read',
-    model: User,
-    order: 'id ASC',
-    with: [{ name: 'posts', with: ['comments'] }],
-  },
-  /** #46 — a whole key set bound as ONE param (PG `= ANY(?)`, MySQL/SQLite single-JSON). */
-  usersByIds: {
-    kind: 'read',
-    model: User,
-    where: [{ kind: 'in', column: 'id', param: 'ids' }],
-    order: 'id ASC',
-  },
-  /** SKIP — `authorId` is fixed, `title` and `minId` are present-or-absent per call. */
-  feed: {
-    kind: 'read',
-    model: Post,
-    where: [
-      { column: 'author_id', op: 'eq', param: 'authorId' },
-      { column: 'title', op: 'like', param: 'title', optional: true },
-      { column: 'id', op: 'ge', param: 'minId', optional: true },
-    ],
-    order: 'id ASC',
-  },
-  /** #97 — a correlated EXISTS subquery (the `parentRef` sugar). */
-  authorsWithAnyPost: {
-    kind: 'read',
-    model: User,
-    where: [{ kind: 'exists', model: Post, match: [{ column: 'author_id', parentColumn: 'id' }] }],
-    order: 'id ASC',
-  },
-  /** #97 — the typed IN-subquery form. */
-  usersWhoWrote: {
-    kind: 'read',
-    model: User,
-    where: [{ kind: 'subquery', columns: ['id'], model: Post, select: ['author_id'], match: [{ column: 'title', param: 'title' }] }],
-    order: 'id ASC',
-  },
-  /** #98 — a QUERY view-model: the read selects from a derived CTE, not the base table. */
-  postsOfAuthorView: {
-    kind: 'read',
-    model: Post,
-    select: ['id', 'title'],
-    view: { query: { sql: 'SELECT id, title FROM e2e_posts WHERE author_id = ?', params: [1] } },
-    order: 'id ASC',
-  },
-  /** #161 — PAGING: the page POSITION is an input, so LIMIT/OFFSET BIND instead of inlining. */
-  pagedPosts: {
-    kind: 'read',
-    model: Post,
-    select: ['id', 'title'],
-    order: 'id ASC',
-    limit: { param: 'limit' },
-    offset: { param: 'offset' },
-  },
-  /** #132 — a SHARED row lock: the read appends ` FOR SHARE` (readers coexist, writers block). */
-  lockedPosts: {
-    kind: 'read',
-    model: Post,
-    select: ['id', 'title'],
-    where: [{ column: 'author_id', op: 'eq', param: 'authorId' }],
-    order: 'id ASC',
-    lock: 'share',
-  },
-  /** #133 — a COMPOSITE key set bound with a CONSTANT number of params (PG UNNEST). */
-  tenantPostsByKeys: {
-    kind: 'read',
-    model: TenantPost,
-    select: ['tenant_id', 'user_id', 'title'],
-    where: [{ kind: 'tupleIn', columns: ['tenant_id', 'user_id'], param: 'keys' }],
-    order: 'tenant_id ASC, user_id ASC',
-  },
-  /** Composite-key relation graph (two-column key). */
-  tenantUsersWithPosts: {
-    kind: 'read',
-    model: TenantUser,
-    order: 'tenant_id ASC, user_id ASC',
-    with: ['posts'],
-  },
-  createUser: {
-    kind: 'create',
-    model: User,
-    values: [{ column: 'name', param: 'name' }],
-    returning: ['id', 'name'],
-  },
-  renameUser: {
-    kind: 'update',
-    model: User,
-    set: [{ column: 'name', param: 'name' }],
-    where: [{ column: 'id', op: 'eq', param: 'id' }],
-  },
-  removeUser: { kind: 'delete', model: User, where: [{ column: 'id', op: 'eq', param: 'id' }] },
-  createComments: { kind: 'createMany', model: Comment, columns: ['post_id', 'body'], param: 'rows' },
-  retitlePosts: { kind: 'updateMany', model: Post, keyColumns: ['id'], columns: ['title'], param: 'rows' },
-  removeComments: { kind: 'deleteMany', model: Comment, keyColumn: 'id', param: 'ids' },
-};
+  @behavior static async renameUserOnB(name: string, id: bigint) {
+    await NamedUser.update([[NamedUser.id, id]], [[NamedUser.name, name]]);
+  }
+}

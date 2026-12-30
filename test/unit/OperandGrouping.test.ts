@@ -4,7 +4,8 @@
  */
 import 'reflect-metadata';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DBModel, column, condsToRecord, hasMany, model, sql } from '../../src';
+import { DBModel, column, hasMany, model, sql } from '../../src';
+import { condsToRecord } from '../../src/Column';
 import type { ColumnsOf } from '../../src';
 import { DBConditions } from '../../src/DBConditions';
 import { compileWhere } from '../../src/scp/makesql/compile';
@@ -13,16 +14,16 @@ const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max:
 
 @model('og_item', { filter: () => [[Item.state, 'live']] })
 class ItemModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
-  @column.number() tenant?: number;
-  @column.number() age?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() tenant?: bigint;
+  @column.bigint() age?: bigint;
   @column.text() state?: string;
 }
 const Item = ItemModel as typeof ItemModel & ColumnsOf<ItemModel>;
 
 @model('og_tenant')
 class TenantModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @hasMany(() => [Tenant.id, Item.tenant], { where: () => [sql`${Item.age} = ${10} OR ${Item.age} = ${20}`] })
   declare items: Promise<ItemModel[]>;
 }
@@ -36,14 +37,15 @@ beforeAll(async () => {
 });
 
 const either = () => sql`${Item.age} = ${10} OR ${Item.age} = ${20}`;
-const ids = (rows: { id?: number }[]) => rows.map((r) => r.id).sort();
+const ids = (rows: { id?: bigint | number }[]) => rows.map((r) => r.id).sort();
 
+// @verifies COND-3, MODEL-3, COND-7
 describe('an OR inside one condition', () => {
   it('does not reach past the other conditions or the filter', async () => {
     const conds = [[Item.tenant, 1], either()] as never;
-    expect(ids(await Item.find(conds))).toEqual([1]);
+    expect(ids(await Item.find(conds))).toEqual([1n]);
     expect(await Item.count(conds)).toBe(1);
-    expect(ids(await Item.find([either()] as never))).toEqual([1, 4, 5]);
+    expect(ids(await Item.find([either()] as never))).toEqual([1n, 4n, 5n]);
   });
 
   it('does not widen update and delete', async () => {
@@ -61,7 +63,7 @@ describe('an OR inside one condition', () => {
 
   it("does not reach past a relation's key", async () => {
     const tenants = await Tenant.find([], { order: 'id' });
-    expect(await Promise.all(tenants.map(async (t) => ids(await t.items)))).toEqual([[1], [4, 5]]);
+    expect(await Promise.all(tenants.map(async (t) => ids(await t.items)))).toEqual([[1n], [4n, 5n]]);
   });
 
   it.each(['sqlite', 'mysql', 'postgres'] as const)('is grouped in the WHERE compiled for a generated module (%s)', (dialect) => {
@@ -70,6 +72,7 @@ describe('an OR inside one condition', () => {
   });
 });
 
+// @verifies COND-3, COND-7
 describe('what is written around a condition', () => {
   const text = (key: string) => new DBConditions({ [key]: true, tenant: 1 }).compile([]);
   it.each([

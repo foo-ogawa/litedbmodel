@@ -10,11 +10,17 @@
 // same open-transaction probe in two files.
 #![allow(dead_code)]
 
+pub mod connection_settings;
+pub mod large_volume;
+pub mod passthrough;
+pub mod tx_control;
+
 use std::sync::{Arc, Mutex};
 
+use litedbmodel_runtime::internal::WireValue;
+use litedbmodel_runtime::internal::{seam_execute, StatementIntent};
 use litedbmodel_runtime::{
-    seam_execute, ExecutionContext, SeamResult, SqlFailure, SqlHookFn, SqlNext, StatementIntent,
-    Value, WireValue,
+    ExecutionContext, SeamResult, SqlFailure, SqlHookFn, SqlNext, TransactionOptions, Value,
 };
 
 /// Assert the live-DB gate named `var` is open, panicking with the way to open it if it is not.
@@ -23,6 +29,7 @@ use litedbmodel_runtime::{
 /// — so `publish-crates.yml` gated a crate release on ten tests that had never executed. The gate is
 /// declared in `livedb-gates.env` and loaded by CI; a leg that cannot reach the database FAILS, the
 /// same rule the cross-language conformance runner states: NO mock, NO silent skip.
+// @implements CI-1
 pub fn require_live_db(var: &str) {
     if std::env::var(var).as_deref() != Ok("1") {
         panic!(
@@ -34,6 +41,7 @@ pub fn require_live_db(var: &str) {
 }
 
 /// `k` from the environment, or `d` when it is unset or empty.
+// @implements CI-1
 pub fn env(k: &str, d: &str) -> String {
     std::env::var(k)
         .ok()
@@ -44,8 +52,10 @@ pub fn env(k: &str, d: &str) -> String {
 /// The rust port's OWN MySQL database on the shared docker MySQL, so the other four ports running
 /// the same stack never collide with it (`test/fixtures/livedb-grants.sql` creates the `scp_%`
 /// family and grants `testuser` all of it).
+// @implements CI-1
 pub const MYSQL_DB: &str = "scp_rust";
 
+// @implements CI-1
 pub fn pg_conn_string() -> String {
     format!(
         "host={} port={} user={} password={} dbname={}",
@@ -57,6 +67,7 @@ pub fn pg_conn_string() -> String {
     )
 }
 
+// @implements CI-1
 pub fn mysql_url() -> String {
     format!(
         "mysql://{}:{}@{}:{}/{}",
@@ -73,6 +84,7 @@ pub fn mysql_url() -> String {
 /// (`test/fixtures/livedb-grants.sql` grants it the `scp_%` databases only, and the runtime under
 /// test needs nothing more). So the probe alone connects as root, exactly as the compose healthcheck
 /// does (`docker-compose.test.yml:64,73`).
+// @implements CI-1
 pub fn mysql_probe_url() -> String {
     format!(
         "mysql://{}:{}@{}:{}/{}",
@@ -86,11 +98,14 @@ pub fn mysql_probe_url() -> String {
 
 /// How many connections hold an OPEN transaction, asked of the SERVER — the one witness a pool
 /// cannot talk its caller out of. One per dialect, for [`open_tx_count`].
+// @implements TX-10
 pub const PG_OPEN_TX: &str =
     "SELECT count(*) AS c FROM pg_stat_activity WHERE state='idle in transaction'";
+// @implements TX-10
 pub const MYSQL_OPEN_TX: &str = "SELECT COUNT(*) AS c FROM information_schema.innodb_trx";
 
 /// The first cell of the first row, as an i64 — a `COUNT(*)` probe's whole result.
+// @implements TX-10
 pub fn first_i64(rows: &[WireValue]) -> i64 {
     match rows.first() {
         Some(WireValue::Row(r)) => match r.entries.first().map(|(_, v)| v) {
@@ -112,6 +127,7 @@ pub fn first_i64(rows: &[WireValue]) -> i64 {
 /// Each reading is taken 150ms after the previous one. MySQL's `information_schema.innodb_trx` is a
 /// snapshot the server refreshes only when it is read more than 100ms after its last refresh, so a
 /// reading taken sooner can predate the transaction it is asked about and report 0.
+// @implements TX-10
 pub fn open_tx_count(probe: &ExecutionContext, sql: &str) -> i64 {
     let mut last = -1;
     for _ in 0..34 {
@@ -128,11 +144,75 @@ pub fn open_tx_count(probe: &ExecutionContext, sql: &str) -> i64 {
 /// observation point, and the only one that sees the tx runtime's BEGIN/COMMIT (they are seam-issued
 /// on the pinned connection). Statements a test sends through `Driver::prepare` directly bypass the
 /// seam and are deliberately NOT recorded.
+// @implements GEN-13
 pub fn observer(
     log: Arc<Mutex<Vec<String>>>,
 ) -> SqlHookFn<impl Fn(&str, &[Value], &SqlNext) -> Result<SeamResult, SqlFailure> + Send + Sync> {
     SqlHookFn(move |sql: &str, params: &[Value], next: &SqlNext| {
         log.lock().unwrap().push(sql.to_string());
         next(sql, params)
+    })
+}
+
+/// Run a test body inside a request scope. SQL runs only inside one (`with_middleware_scope` is the
+/// batch's one line), and these suites issue theirs through a ctx they build themselves.
+// @implements REQ-1
+pub fn scoped<R>(f: impl FnOnce() -> R) -> R {
+    litedbmodel_runtime::with_middleware_scope(f)
+}
+
+/// Options for a transaction that is run once: a test that asserts how one attempt ends must not see a
+/// retry.
+// @implements TX-10
+pub fn no_retry() -> TransactionOptions {
+    TransactionOptions {
+        retry_on_error: false,
+        ..TransactionOptions::default()
+    }
+}
+
+/// [`seam_execute`] with a request scope of its own for the one statement (the connection goes back
+/// when it ends). The suites that count connections and pool slots, and see where the next request reads, issue their SQL
+/// through this, so that each statement is its own request.
+// @implements REQ-1, REQ-2
+pub fn scoped_execute(
+    ctx: &ExecutionContext,
+    sql: &str,
+    params: &[Value],
+    intent: &StatementIntent,
+) -> Result<Vec<WireValue>, SqlFailure> {
+    scoped(|| seam_execute(ctx, sql, params, intent))
+}
+
+/// [`litedbmodel_runtime::internal::seam_run`] with a request scope of its own for the one statement.
+// @implements REQ-1, REQ-2
+pub fn scoped_run(
+    ctx: &ExecutionContext,
+    sql: &str,
+    params: &[Value],
+    intent: &StatementIntent,
+) -> Result<litedbmodel_runtime::RunInfo, SqlFailure> {
+    scoped(|| litedbmodel_runtime::internal::seam_run(ctx, sql, params, intent))
+}
+
+/// One write of a test's own SQL (with no parameters) on `ctx`, through the write leaf of generated code: the
+/// write=tx check, then the write seam.
+// @implements TX-9
+pub fn run_guarded(
+    ctx: &ExecutionContext,
+    sql: &str,
+    _params: &[Value; 0],
+    _operation: &str,
+    _model: Option<&str>,
+) -> Result<i64, SqlFailure> {
+    litedbmodel_runtime::with_ambient_context(ctx, || {
+        litedbmodel_runtime::generated::write_sql(sql, vec![], "", "", 0, 0, None)
+    })
+    .map_err(|e| {
+        e.cause
+            .as_deref()
+            .and_then(|c| c.downcast_ref::<SqlFailure>())
+            .expect("the SqlFailure of the write")
+            .clone()
     })
 }

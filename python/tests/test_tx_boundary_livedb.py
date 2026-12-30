@@ -8,7 +8,7 @@ via the contextvar) against real engines:
       connection asserts EXACTLY ONE BEGIN / ONE COMMIT / ONE connection for the whole boundary. opB
       PK-collides → opA's row ALSO rolled back (ONE BEGIN + ONE ROLLBACK, zero COMMIT), read from real
       rows. (The teeth: opB's PK collision rolling back opA is the atomicity proof; each op JOINs the
-      ONE ambient tx through the guarded write seam on the pinned ctx.)
+      ONE ambient tx on the pinned ctx: ``check_write``, then ``run``.)
   (2) GUARD — write OUTSIDE transaction() → WriteOutsideTransactionError; read-only → WriteInReadOnly;
       inside → ok. All on the live path.
   (3) ISOLATION — REPEATABLE READ holds the snapshot vs READ COMMITTED sees the concurrent commit
@@ -42,12 +42,11 @@ from litedbmodel_runtime import (
     WriteInReadOnlyContextError,
     WriteOutsideTransactionError,
     context_for_driver,
-    execute,
-    run_guarded,
     transaction,
 )
-from litedbmodel_runtime import tx_options as T
-from litedbmodel_runtime.exec_context import current_context, run_with_pinned_context
+from litedbmodel_runtime.exec_context import execute
+from guarded_write import run_guarded
+from litedbmodel_runtime.exec_context import current_context, run_with_pinned_contexts
 
 ISO_TBL = "scp_tx_boundary_livedb_py"
 
@@ -167,7 +166,7 @@ def _rec_mysql_driver(sink, pool_size):
     return MysqlDriver(pool, _qmark_to_pyformat, emulate_returning=True)
 
 
-# ── write op (production guarded seam) + read-back ──────────────────────────────
+# ── write op (write check + write seam) + read-back ──────────────────────────────
 
 
 def _reset(driver, int_type):
@@ -181,14 +180,14 @@ def _read_rows(driver):
 
 
 def _op(driver, dialect, id_, worker, seq):
-    # One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`) on the ambient
-    # pinned tx ctx — the same seam a user-facing write inside ``transaction()`` rides. Live drivers
+    # One INSERT through the test helper :func:`run_guarded` (``check_write``, then ``run``, as a write leaf
+    # does) on the ambient pinned tx ctx. Live drivers
     # expect dialect placeholders (PG $N, MySQL ?), which each rewrites to %s at the seam. Outside a
     # boundary the ambient pin is absent (current_context(...) is None) so the guard fires. A fresh ctx
     # over the driver has the transaction's owner (the driver), so it resolves the pinned tx ctx.
     ph = "($1, $2, $3)" if dialect == "postgres" else "(?, ?, ?)"
     sql = f"INSERT INTO {ISO_TBL} (id, worker, seq) VALUES {ph}"
-    return run_guarded(current_context(context_for_driver(driver)), sql, [id_, worker, seq], "WRITE", ISO_TBL)
+    return run_guarded(context_for_driver(driver), sql, [id_, worker, seq], "WRITE", ISO_TBL)
 
 
 # ── (1) MULTI-OP ATOMICITY ──────────────────────────────────────────────────────
@@ -232,7 +231,7 @@ def _guard_live(driver, dialect):
     def ro_body():
         ro = current_context(ctx).with_read_only()
         with pytest.raises(WriteInReadOnlyContextError):
-            run_with_pinned_context(ro, lambda: _op(driver, dialect, 301, 3, 0))
+            run_with_pinned_contexts([ro], lambda: _op(driver, dialect, 301, 3, 0))
         return 0
     transaction(ctx, ro_body, TransactionOptions(retry_on_error=False), dialect)
     # Inside a transaction() → succeeds.
@@ -278,46 +277,75 @@ def _isolation_behavior(driver, dialect):
 # ── (4) RETRY under REAL contention ─────────────────────────────────────────────
 
 
-def _neuter_wrapped_chain():
-    """Break the `.wrapped`/`__cause__` chain traversal in the typed classifier — yield ONLY the
-    top-of-chain error. Returns a restore fn. Used to PROVE the mapped-`SqlFailure`/`.wrapped` envelope
-    is load-bearing on the live retry path (the go #83 audit teeth): the error `transaction()` classifies
-    is a mapped `SqlFailure` whose TOP level has no `.sqlstate` — so without the chain traversal (and
-    with the string fallback OFF) it can't classify → the loser can't retry → RED."""
-    orig = T._iter_error_chain
+def _retry_pg_write_skew(driver, sink):
+    driver.exec_ddl([f"DELETE FROM {ISO_TBL}"])
+    driver.exec_ddl([f"INSERT INTO {ISO_TBL} (id, worker, seq) VALUES (1, 500, 10), (2, 500, 20)"])
+    sink.reset()
+    ctx = context_for_driver(driver)
+    opts = TransactionOptions(isolation=IsolationLevel.SERIALIZABLE, retry_duration=5)
+    barrier = threading.Barrier(2)
+    errs = [None, None]
 
-    def top_only(error):
-        yield error  # NO traversal into .wrapped / __cause__ / __context__
+    def worker(i):
+        waited = False
 
-    T._iter_error_chain = top_only
-    return lambda: setattr(T, "_iter_error_chain", orig)
+        def body():
+            nonlocal waited
+            execute(current_context(ctx), f"SELECT COALESCE(SUM(seq),0) AS s FROM {ISO_TBL}", [])  # write-skew read set
+            if not waited:  # neither writes before both have read; a retry runs alone
+                waited = True
+                barrier.wait(timeout=10)
+            from litedbmodel_runtime.exec_context import run as seam_run
+            seam_run(current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = $1", [i + 1])
+            return 0
+        try:
+            transaction(ctx, body, opts, "postgres")
+        except Exception as e:
+            errs[i] = e
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    for i, e in enumerate(errs):
+        assert e is None, f"PG retry: worker {i} must eventually commit (retry absorbs 40001), got {e!r}"
+    assert sink.begins > 2, f"PG retry: the retry must have fired (>2 BEGIN for 2 workers), got {sink.begins}"
 
 
-def _retry_pg_write_skew(driver, sink, typed_only, neuter_wrapped=False, expect_red=False):
-    if typed_only:
-        T.disable_retry_string_fallback = True
-    restore = _neuter_wrapped_chain() if neuter_wrapped else (lambda: None)
-    try:
+def _retry_mysql_deadlock(driver, sink):
+    deadlock_fired = False
+    for _round in range(25):
+        if deadlock_fired:
+            break
         driver.exec_ddl([f"DELETE FROM {ISO_TBL}"])
         driver.exec_ddl([f"INSERT INTO {ISO_TBL} (id, worker, seq) VALUES (1, 500, 10), (2, 500, 20)"])
         sink.reset()
         ctx = context_for_driver(driver)
-        opts = TransactionOptions(isolation=IsolationLevel.SERIALIZABLE, retry_duration=5)
-        barrier = threading.Barrier(2)
+        opts = TransactionOptions(retry_duration=5)
+        first_done = threading.Barrier(2)
+        release = threading.Event()
         errs = [None, None]
 
         def worker(i):
+            first, second = (1, 2) if i == 0 else (2, 1)  # opposite lock order → deadlock
+            state = {"done": False}
+            from litedbmodel_runtime.exec_context import run as seam_run
+
             def body():
-                execute(current_context(ctx), f"SELECT COALESCE(SUM(seq),0) AS s FROM {ISO_TBL}", [])  # write-skew read set
-                try:
-                    barrier.wait(timeout=10)
-                except Exception:
-                    pass
-                from litedbmodel_runtime import run as seam_run
-                seam_run(current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = $1", [i + 1])
+                seam_run(current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = ?", [first])
+                if not state["done"]:
+                    state["done"] = True
+                    try:
+                        first_done.wait(timeout=10)
+                    except Exception:
+                        pass
+                    release.set()
+                    release.wait(timeout=10)
+                seam_run(current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = ?", [second])
                 return 0
             try:
-                transaction(ctx, body, opts, "postgres")
+                transaction(ctx, body, opts, "mysql")
             except Exception as e:
                 errs[i] = e
 
@@ -326,83 +354,12 @@ def _retry_pg_write_skew(driver, sink, typed_only, neuter_wrapped=False, expect_
             t.start()
         for t in threads:
             t.join()
-        if expect_red:
-            # TEETH: with the `.wrapped` chain neutered AND the string fallback off, the mapped 40001
-            # cannot be classified retryable → the loser gives up (a worker carries the 40001 error).
-            assert any(e is not None for e in errs), \
-                "TEETH FAILED: PG retry still absorbed 40001 with .wrapped chain neutered + string fallback off (envelope NOT load-bearing)"
-        else:
-            for i, e in enumerate(errs):
-                assert e is None, f"PG retry: worker {i} must eventually commit (retry absorbs 40001), got {e!r}"
-            assert sink.begins > 2, f"PG retry: the retry must have fired (>2 BEGIN for 2 workers), got {sink.begins}"
-    finally:
-        restore()
-        T.disable_retry_string_fallback = False
-
-
-def _retry_mysql_deadlock(driver, sink, typed_only, neuter_wrapped=False, expect_red=False):
-    if typed_only:
-        T.disable_retry_string_fallback = True
-    restore = _neuter_wrapped_chain() if neuter_wrapped else (lambda: None)
-    try:
-        deadlock_fired = False
-        red_seen = False
-        for _round in range(25):
-            if deadlock_fired or red_seen:
-                break
-            driver.exec_ddl([f"DELETE FROM {ISO_TBL}"])
-            driver.exec_ddl([f"INSERT INTO {ISO_TBL} (id, worker, seq) VALUES (1, 500, 10), (2, 500, 20)"])
-            sink.reset()
-            ctx = context_for_driver(driver)
-            opts = TransactionOptions(retry_duration=5)
-            first_done = threading.Barrier(2)
-            release = threading.Event()
-            errs = [None, None]
-
-            def worker(i):
-                first, second = (1, 2) if i == 0 else (2, 1)  # opposite lock order → deadlock
-                state = {"done": False}
-                from litedbmodel_runtime import run as seam_run
-
-                def body():
-                    seam_run(current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = ?", [first])
-                    if not state["done"]:
-                        state["done"] = True
-                        try:
-                            first_done.wait(timeout=10)
-                        except Exception:
-                            pass
-                        release.set()
-                        release.wait(timeout=10)
-                    seam_run(current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = ?", [second])
-                    return 0
-                try:
-                    transaction(ctx, body, opts, "mysql")
-                except Exception as e:
-                    errs[i] = e
-
-            threads = [threading.Thread(target=worker, args=(i,)) for i in range(2)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            if expect_red:
-                # TEETH: with the `.wrapped` chain neutered + string fallback off, a raced 1213 can't be
-                # classified retryable → the loser gives up. A worker carrying an error IS the RED signal.
-                if any(e is not None for e in errs):
-                    red_seen = True
-            else:
-                for i, e in enumerate(errs):
-                    assert e is None, f"MySQL retry: worker {i} must eventually commit (retry absorbs 1213), got {e!r}"
-                if sink.begins > 2:
-                    deadlock_fired = True
-        if expect_red:
-            assert red_seen, "TEETH inconclusive: no 1213 raced in 25 rounds to prove the neutered envelope goes RED"
-        elif typed_only:
-            assert deadlock_fired, "MySQL typed-path proof inconclusive: no deadlock raced in 25 rounds"
-    finally:
-        restore()
-        T.disable_retry_string_fallback = False
+        for i, e in enumerate(errs):
+            assert e is None, f"MySQL retry: worker {i} must eventually commit (retry absorbs 1213), got {e!r}"
+        if sink.begins > 2:
+            deadlock_fired = True
+    # The loser's 1213 reaches is_retryable_tx_error through the mapped SqlFailure's chain, and its number decides.
+    assert deadlock_fired, "MySQL retry proof inconclusive: no deadlock raced in 25 rounds"
 
 
 def _non_retryable_does_not_retry(driver, sink, dialect):
@@ -451,10 +408,33 @@ def _nested(driver, sink, dialect):
     assert _read_rows(driver) == [], f"{dialect} nested: an inner error rolls back the WHOLE tx (id=600 absent)"
     assert sink.commits == 0 and sink.rolls == 1, f"{dialect} nested inner error ⇒ ONE ROLLBACK zero COMMIT: {sink.commits}/{sink.rolls}"
 
+    # A failure of the inner body that the outer body catches: no savepoint, so the inner row stays in the outer
+    # transaction, which commits it.
+    driver.exec_ddl([f"DELETE FROM {ISO_TBL}"])
+    sink.reset()
+
+    def inner():
+        _op(driver, dialect, 2, 1, 1)
+        raise RuntimeError("inner body fails")
+
+    def outer3():
+        _op(driver, dialect, 1, 1, 0)
+        try:
+            transaction(ctx, inner, TransactionOptions(), dialect)
+        except RuntimeError as e:
+            _op(driver, dialect, 3, 1, 2)
+            return str(e)
+        return "not raised"
+    assert transaction(ctx, outer3, TransactionOptions(retry_on_error=False), dialect) == "inner body fails"
+    assert _read_rows(driver) == [(1, 1), (2, 1), (3, 1)], f"{dialect} nested: the outer transaction commits the inner body's row"
+    assert sink.begins == 1 and sink.commits == 1 and sink.rolls == 0, f"{dialect} nested caught failure ⇒ ONE BEGIN + ONE COMMIT: {sink.begins}/{sink.commits}/{sink.rolls}"
+
 
 # ── Entry points ─────────────────────────────────────────────────────────────────
 
 
+# @verifies FR-007-01, TX-9-01, TX-10-01, TX-10-1, TX-10-2, FR-032-05
+@pytest.mark.scope_per_tx
 def test_tx_boundary_postgres():
     sink = _Sink()
     driver = _rec_pg_driver(sink, pool_size=8)
@@ -468,27 +448,18 @@ def test_tx_boundary_postgres():
         _reset(driver, "INTEGER")
         _isolation_behavior(driver, "postgres")
         _reset(driver, "INTEGER")
-        _retry_pg_write_skew(driver, sink, typed_only=False)
-        _reset(driver, "INTEGER")
-        # REGRESSION (audit lesson): the TYPED-code path alone (string fallback disabled) must classify
-        # the live 40001 THROUGH the mapped SqlFailure/.wrapped envelope (go/rust parity — the raw
-        # psycopg SerializationFailure is mapped in transaction()'s retry handler and classified via
-        # .wrapped, exactly as go classifies via SqlFailure.Unwrap()).
-        _retry_pg_write_skew(driver, sink, typed_only=True)
-        _reset(driver, "INTEGER")
-        # TEETH: neuter the .wrapped chain traversal (+ string fallback off) → the mapped 40001 can no
-        # longer be classified → the loser gives up (RED). Proves the .wrapped envelope is genuinely
-        # load-bearing on the LIVE retry path, not dead machinery.
-        _retry_pg_write_skew(driver, sink, typed_only=True, neuter_wrapped=True, expect_red=True)
+        _retry_pg_write_skew(driver, sink)
         _reset(driver, "INTEGER")
         _non_retryable_does_not_retry(driver, sink, "postgres")
         _reset(driver, "INTEGER")
         _nested(driver, sink, "postgres")
-        print("PG TX-BOUNDARY PROOF: multi-op atomicity (1 BEGIN/COMMIT/conn + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (40001, typed-path load-bearing) + nested — all green")
+        print("PG TX-BOUNDARY PROOF: multi-op atomicity (1 BEGIN/COMMIT/conn + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (40001, decided by its number) + nested — all green")
     finally:
         driver.close()
 
 
+# @verifies FR-007-01, TX-9-01, TX-10-01, TX-10-1, TX-10-2, FR-032-05
+@pytest.mark.scope_per_tx
 def test_tx_boundary_mysql():
     sink = _Sink()
     driver = _rec_mysql_driver(sink, pool_size=8)
@@ -502,20 +473,11 @@ def test_tx_boundary_mysql():
         _reset(driver, "INT")
         _isolation_behavior(driver, "mysql")
         _reset(driver, "INT")
-        _retry_mysql_deadlock(driver, sink, typed_only=False)
-        _reset(driver, "INT")
-        # REGRESSION (audit lesson): the TYPED-code path alone must classify the live 1213 THROUGH the
-        # mapped SqlFailure/.wrapped envelope (go/rust parity: the raw PyMySQL error is mapped in
-        # transaction()'s retry handler and classified via .wrapped).
-        _retry_mysql_deadlock(driver, sink, typed_only=True)
-        _reset(driver, "INT")
-        # TEETH: neuter the .wrapped chain traversal (+ string fallback off) → a raced 1213 can no longer
-        # be classified → the loser gives up (RED). Proves the .wrapped envelope is load-bearing live.
-        _retry_mysql_deadlock(driver, sink, typed_only=True, neuter_wrapped=True, expect_red=True)
+        _retry_mysql_deadlock(driver, sink)
         _reset(driver, "INT")
         _non_retryable_does_not_retry(driver, sink, "mysql")
         _reset(driver, "INT")
         _nested(driver, sink, "mysql")
-        print("MYSQL TX-BOUNDARY PROOF: multi-op atomicity (1 BEGIN/COMMIT/conn + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (1213, typed-path load-bearing) + nested — all green")
+        print("MYSQL TX-BOUNDARY PROOF: multi-op atomicity (1 BEGIN/COMMIT/conn + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (1213, decided by its number) + nested — all green")
     finally:
         driver.close()

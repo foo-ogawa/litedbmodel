@@ -1,14 +1,15 @@
 // Phase B (#83, go) — LIVE-DB integration tests for the public Transaction() boundary + the
 // tx-completeness primitives on REAL Postgres (:5433) + MySQL (:3307). The go mirror of rust's
 // tests/tx_boundary.rs + the tx_isolation live proof. These exercise the UNMODIFIED production path
-// (Transaction → TransactionDecided → WithTransactionDecidedIsolated on an OWNED *sql.Tx, each op
-// JOINing via the guarded write seam RunGuarded) against real engines:
+// (Transaction → TransactionDecided → withTransactionDecidedIsolated on an OWNED *sql.Tx, each op
+// JOINing the ambient tx; the test helper seamRunGuarded issues each write as a write leaf does: checkWrite,
+// then seamRun) against real engines:
 //
 //	(1) MULTI-OP ATOMICITY — Transaction(func(){ opA-insert; opB-insert }) → both commit; a recording
 //	    driver asserts EXACTLY ONE BeginTx / ONE COMMIT / ONE *sql.Tx for the whole boundary. opB
 //	    PK-collides → opA's row ALSO rolled back (ONE BeginTx + ONE ROLLBACK, zero COMMIT), verified
 //	    by reading DB rows. (The teeth: TestBoundaryJoinMutationRED documents the disable-join RED.)
-//	(2) GUARD — write OUTSIDE Transaction() → WriteOutsideTransactionError; read-only → WriteInReadOnly;
+//	(2) GUARD — write OUTSIDE Transaction() → WriteOutsideTransactionError; read-only → writeInReadOnly;
 //	    inside → succeeds. All on the live path.
 //	(3) ISOLATION — REPEATABLE READ holds the snapshot vs READ COMMITTED sees the concurrent commit
 //	    (behavioral, both dialects).
@@ -33,7 +34,6 @@ import (
 	"sync"
 	"testing"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
 	pgxstd "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -78,7 +78,7 @@ func openPgRec(t *testing.T) (*sql.DB, *recSink) {
 	if err != nil {
 		t.Fatalf("pg connect: %v", err)
 	}
-	db.SetMaxOpenConns(DefaultPoolSize)
+	db.SetMaxOpenConns(defaultPoolSize)
 	if err := db.Ping(); err != nil {
 		t.Fatalf("pg ping: %v", err)
 	}
@@ -95,7 +95,7 @@ func openMysqlRec(t *testing.T) (*sql.DB, *recSink) {
 	if err != nil {
 		t.Fatalf("mysql connect: %v", err)
 	}
-	db.SetMaxOpenConns(DefaultPoolSize)
+	db.SetMaxOpenConns(defaultPoolSize)
 	if err := db.Ping(); err != nil {
 		t.Fatalf("mysql ping: %v", err)
 	}
@@ -153,10 +153,7 @@ func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 	}
 	out := make([][2]int64, 0, len(rows))
 	for _, r := range rows {
-		obj, ok := wireToValue(r).(*bc.Obj)
-		if !ok {
-			continue
-		}
+		obj := rowOf(r)
 		out = append(out, [2]int64{cellInt(obj, "id"), cellInt(obj, "worker")})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -169,9 +166,8 @@ func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 }
 
 // cellInt coerces a scanned column (float64 per scanCell, or int64 / string from PG/MySQL) to int64.
-func cellInt(o *bc.Obj, k string) int64 {
-	v, _ := o.Get(k)
-	switch t := v.(type) {
+func cellInt(row map[string]any, k string) int64 {
+	switch t := row[k].(type) {
 	case int64:
 		return t
 	case float64:
@@ -195,13 +191,13 @@ func insertRowSQL(dialect string) string {
 	return fmt.Sprintf("INSERT INTO %s (id, worker, seq) VALUES (?, ?, ?)", isoTbl)
 }
 
-// boundaryInsert runs ONE guarded INSERT through the PRODUCTION guarded write seam ([RunGuarded]),
-// JOINing the ambient tx (the guard passes inside a Transaction()) — the same seam a user-facing write
-// rides. The insert runs on the outer Transaction()'s owned connection (no new BEGIN), so N of them in
-// one boundary are ONE physical transaction (one BEGIN, one COMMIT, one owned conn).
+// boundaryInsert runs ONE INSERT through the test helper [seamRunGuarded] (the write check [checkWrite],
+// then [seamRun], as a write leaf does), JOINing the ambient tx (the check passes inside a
+// Transaction()). The insert runs on the outer Transaction()'s owned connection (no new BEGIN), so N of
+// them in one boundary are ONE physical transaction (one BEGIN, one COMMIT, one owned conn).
 func boundaryInsert(t *testing.T, txCtx *ExecutionContext, dialect string, id, worker, seq int64) error {
 	t.Helper()
-	_, err := RunGuarded(txCtx, insertRowSQL(dialect), []any{id, worker, seq}, "WRITE", isoTbl)
+	_, err := seamRunGuarded(txCtx, insertRowSQL(dialect), []any{id, worker, seq}, "WRITE", isoTbl)
 	return err
 }
 
@@ -211,7 +207,8 @@ func boundaryInsert(t *testing.T, txCtx *ExecutionContext, dialect string, id, w
 func multiOpAtomicityCommit(t *testing.T, db *sql.DB, sink *recSink, dialect string) {
 	sink.reset()
 
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	_, err := Transaction(ctx, dialect, DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
 		if err := boundaryInsert(t, txCtx, dialect, 100, 1, 0); err != nil { // opA
 			return 0, err
@@ -245,7 +242,8 @@ func multiOpAtomicityRollback(t *testing.T, db *sql.DB, sink *recSink, dialect s
 	}
 	sink.reset()
 
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	_, err := Transaction(ctx, dialect, DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
 		if err := boundaryInsert(t, txCtx, dialect, 200, 2, 0); err != nil { // opA — valid
 			return 0, err
@@ -272,16 +270,17 @@ func multiOpAtomicityRollback(t *testing.T, db *sql.DB, sink *recSink, dialect s
 // ── (2) write=tx GUARD on the live path ────────────────────────────────────────
 
 func guardLive(t *testing.T, db *sql.DB, dialect string) {
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	// Outside any Transaction() → WriteOutsideTransactionError, no row written.
-	_, err := RunGuarded(ctx, insertRowSQL(dialect), []any{int64(300), int64(3), int64(0)}, "WRITE", isoTbl)
+	_, err := seamRunGuarded(ctx, insertRowSQL(dialect), []any{int64(300), int64(3), int64(0)}, "WRITE", isoTbl)
 	if f, ok := err.(*SqlFailure); !ok || f.Kind != "write_outside_transaction" {
 		t.Errorf("%s: bare write must be WriteOutsideTransactionError, got %v", dialect, err)
 	}
-	// Read-only-scoped write inside a Transaction() → WriteInReadOnly (read-only first).
+	// Read-only-scoped write inside a Transaction() → writeInReadOnly (read-only first).
 	_, _ = Transaction(ctx, dialect, DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
 		ro := txCtx.WithReadOnly()
-		_, e := RunGuarded(ro, insertRowSQL(dialect), []any{int64(301), int64(3), int64(0)}, "WRITE", isoTbl)
+		_, e := seamRunGuarded(ro, insertRowSQL(dialect), []any{int64(301), int64(3), int64(0)}, "WRITE", isoTbl)
 		if f, ok := e.(*SqlFailure); !ok || f.Kind != "write_in_read_only_context" {
 			t.Errorf("%s: read-only write must be WriteInReadOnly, got %v", dialect, e)
 		}
@@ -315,25 +314,22 @@ func isolationBehavior(t *testing.T, db *sql.DB, dialect string) {
 		}
 	}
 	readSeqDirect := func(txCtx *ExecutionContext) int64 {
-		rows, err := Execute(txCtx, fmt.Sprintf("SELECT seq FROM %s WHERE id = 1", isoTbl), nil, ReadIntent())
+		rows, err := seamExecute(txCtx, fmt.Sprintf("SELECT seq FROM %s WHERE id = 1", isoTbl), nil, readIntent())
 		if err != nil {
 			t.Fatalf("%s read seq: %v", dialect, err)
 		}
 		if len(rows) == 0 {
 			return -1
 		}
-		o, ok := wireToValue(rows[0]).(*bc.Obj)
-		if !ok {
-			return -1
-		}
-		return cellInt(o, "seq")
+		return cellInt(rowOf(rows[0]), "seq")
 	}
 
 	// REPEATABLE READ: the two in-tx reads MUST match despite the concurrent commit.
 	reset()
 	o := DefaultTransactionOptions()
 	o.Isolation = IsolationRepeatableRead
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	_, err := Transaction(ctx, dialect, o, func(txCtx *ExecutionContext) (int, error) {
 		first := readSeqDirect(txCtx)
 		// A concurrent committed UPDATE (its own connection) between the two reads.
@@ -375,14 +371,7 @@ func isolationBehavior(t *testing.T, db *sql.DB, dialect string) {
 // retryPgWriteSkew — two concurrent SERIALIZABLE txs each read the sum then write their own row;
 // PG raises 40001 on the loser. With retryOnError the loser re-runs the WHOLE boundary and BOTH
 // eventually commit. Proven behaviorally (both rows present) + the retry actually fired (>2 BeginTx).
-// `typedOnly` disables the message-substring fallback in IsRetryableTxError so the run PROVES the
-// typed-code path (errors.As on the concrete *pgconn.PgError, reachable via SqlFailure.Unwrap())
-// classifies the live 40001 on its own — the regression guard the audit demanded.
-func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
-	if typedOnly {
-		disableRetryStringFallback = true
-		defer func() { disableRetryStringFallback = false }()
-	}
+func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink) {
 	if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s", isoTbl)); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
@@ -391,12 +380,13 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
 	}
 	sink.reset()
 
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.Isolation = IsolationSerializable
 	o.RetryDurationMs = 5
 
-	// Neither writes until BOTH have read: one that commits before the other begins leaves nothing to serialize.
+	// Neither worker writes before both have read: only then does each miss the write of the other. A retry does not wait.
 	var bothRead sync.WaitGroup
 	bothRead.Add(2)
 	var wg sync.WaitGroup
@@ -405,19 +395,21 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			var first sync.Once
-			defer first.Do(bothRead.Done)
-			_, e := Transaction(ctx, "postgres", o, func(txCtx *ExecutionContext) (int, error) {
+			read := sync.OnceFunc(bothRead.Done)
+			defer read()            // a worker that fails before it reads does not hold the other up
+			wctx := ctx.withScope() // each worker is a separate request
+			defer wctx.closeScope()
+			_, e := Transaction(wctx, "postgres", o, func(txCtx *ExecutionContext) (int, error) {
 				// Read the sum of both rows (the write-skew read set).
-				rows, err := Execute(txCtx, fmt.Sprintf("SELECT COALESCE(SUM(seq),0) AS s FROM %s", isoTbl), nil, ReadIntent())
+				rows, err := seamExecute(txCtx, fmt.Sprintf("SELECT COALESCE(SUM(seq),0) AS s FROM %s", isoTbl), nil, readIntent())
 				if err != nil {
 					return 0, err
 				}
 				_ = rows
-				first.Do(bothRead.Done)
+				read()
 				bothRead.Wait()
 				// Write our own row based on the read set → write-skew (PG placeholder = $1).
-				_, err = Run(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = $1", isoTbl), []any{int64(i + 1)}, WriteIntent())
+				_, err = seamRun(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = $1", isoTbl), []any{int64(i + 1)}, writeIntent())
 				return 0, err
 			})
 			errs[i] = e
@@ -435,18 +427,13 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
 	if begins <= 2 {
 		t.Errorf("PG retry: the retry must have fired (>2 BEGIN for 2 workers), got begins=%d", begins)
 	}
-	t.Logf("PG write-skew retry (typedOnly=%v): both committed after %d BEGIN (retry absorbed 40001)", typedOnly, begins)
+	t.Logf("PG write-skew retry: both committed after %d BEGIN (retry absorbed 40001)", begins)
 }
 
 // retryMysqlDeadlock — two concurrent txs update two rows in OPPOSITE order → InnoDB deadlock (1213);
-// the loser retries and BOTH commit. `typedOnly` disables the string fallback so the run PROVES the
-// typed-code path (errors.As on the concrete *mysql.MySQLError via SqlFailure.Unwrap()) classifies
-// the live 1213 on its own.
-func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
-	if typedOnly {
-		disableRetryStringFallback = true
-		defer func() { disableRetryStringFallback = false }()
-	}
+// the loser retries and BOTH commit. The loser's 1213 reaches isRetryableTxError as the concrete
+// *mysql.MySQLError through SqlFailure.Unwrap(), and its number decides; a deadlock must race in the run.
+func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink) {
 	if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s", isoTbl)); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
@@ -455,14 +442,15 @@ func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool)
 	}
 	sink.reset()
 
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 5
 
 	// Run the deadlock scenario, repeating up to N rounds until a retry actually fires (a deadlock
 	// raced). A two-party barrier (firstDone) ensures BOTH workers hold their first row-lock before
-	// either grabs the second → InnoDB detects the cycle and raises 1213 on the loser. When typedOnly,
-	// a genuine deadlock MUST race so the typed classifier is truly exercised.
+	// either grabs the second → InnoDB detects the cycle and raises 1213 on the loser. A genuine
+	// deadlock MUST race so the classifier is truly exercised.
 	deadlockFired := false
 	for round := 0; round < 25 && !deadlockFired; round++ {
 		sink.reset()
@@ -482,8 +470,10 @@ func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool)
 					first, second = 2, 1 // opposite lock order → deadlock
 				}
 				done := false
-				_, e := Transaction(ctx, "mysql", o, func(txCtx *ExecutionContext) (int, error) {
-					if _, err := Run(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = ?", isoTbl), []any{first}, WriteIntent()); err != nil {
+				wctx := ctx.withScope() // each worker is a separate request
+				defer wctx.closeScope()
+				_, e := Transaction(wctx, "mysql", o, func(txCtx *ExecutionContext) (int, error) {
+					if _, err := seamRun(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = ?", isoTbl), []any{first}, writeIntent()); err != nil {
 						return 0, err
 					}
 					// Signal "first lock held" exactly once per worker; wait until BOTH have.
@@ -494,7 +484,7 @@ func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool)
 						releaseOnce.Do(func() { close(release) })
 						<-release
 					}
-					_, err := Run(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = ?", isoTbl), []any{second}, WriteIntent())
+					_, err := seamRun(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = ?", isoTbl), []any{second}, writeIntent())
 					return 0, err
 				})
 				errs[i] = e
@@ -510,14 +500,11 @@ func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool)
 		begins, _, _ := sink.txControlCounts()
 		if begins > 2 {
 			deadlockFired = true
-			t.Logf("MySQL deadlock retry (typedOnly=%v): both committed after %d BEGIN (retry absorbed 1213)", typedOnly, begins)
+			t.Logf("MySQL deadlock retry: both committed after %d BEGIN (retry absorbed 1213)", begins)
 		}
 	}
-	if typedOnly && !deadlockFired {
-		t.Errorf("MySQL typed-path proof inconclusive: no deadlock raced in 25 rounds (cannot confirm the typed 1213 classifier fired)")
-	}
 	if !deadlockFired {
-		t.Logf("MySQL deadlock retry: no deadlock raced (both committed serially); typed path unexercised this run")
+		t.Errorf("MySQL retry proof inconclusive: no deadlock raced in 25 rounds (cannot confirm the 1213 classifier fired)")
 	}
 }
 
@@ -531,7 +518,8 @@ func nonRetryableDoesNotRetry(t *testing.T, db *sql.DB, sink *recSink, dialect s
 		t.Fatalf("preseed: %v", err)
 	}
 	sink.reset()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions() // retry ON
 	o.RetryDurationMs = 5
 	_, err := Transaction(ctx, dialect, o, func(txCtx *ExecutionContext) (int, error) {
@@ -554,7 +542,8 @@ func nestedOneBeginCommit(t *testing.T, db *sql.DB, sink *recSink, dialect strin
 		t.Fatalf("clear: %v", err)
 	}
 	sink.reset()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	_, err := Transaction(ctx, dialect, DefaultTransactionOptions(), func(outer *ExecutionContext) (int, error) {
 		if err := boundaryInsert(t, outer, dialect, 500, 5, 0); err != nil {
 			return 0, err
@@ -603,7 +592,8 @@ func nestedOneBeginCommit(t *testing.T, db *sql.DB, sink *recSink, dialect strin
 
 // ── Entry points ───────────────────────────────────────────────────────────────
 
-func TestTxBoundaryPostgres(t *testing.T) {
+// @verifies TX-10-01, TX-10-1, TX-9-01, GEN-3-01, FR-007-01
+func TestTxBoundary_postgres(t *testing.T) {
 	if !txIsoEnabled() {
 		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
 	}
@@ -618,19 +608,16 @@ func TestTxBoundaryPostgres(t *testing.T) {
 	resetIso(t, db, "INTEGER")
 	isolationBehavior(t, db, "postgres")
 	resetIso(t, db, "INTEGER")
-	retryPgWriteSkew(t, db, sink, false)
-	resetIso(t, db, "INTEGER")
-	// REGRESSION (audit #83): the TYPED-code path alone (string fallback disabled) must classify the
-	// live 40001 — proving errors.As reaches the concrete *pgconn.PgError through SqlFailure.Unwrap().
-	retryPgWriteSkew(t, db, sink, true)
+	retryPgWriteSkew(t, db, sink)
 	resetIso(t, db, "INTEGER")
 	nonRetryableDoesNotRetry(t, db, sink, "postgres")
 	resetIso(t, db, "INTEGER")
 	nestedOneBeginCommit(t, db, sink, "postgres")
-	t.Log("PG TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (40001, typed-path load-bearing) + nested — all green")
+	t.Log("PG TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (40001, decided by its number) + nested — all green")
 }
 
-func TestTxBoundaryMysql(t *testing.T) {
+// @verifies TX-10-01, TX-10-1, TX-9-01, GEN-3-01, FR-007-01
+func TestTxBoundary_mysql(t *testing.T) {
 	if !txIsoEnabled() {
 		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
 	}
@@ -645,14 +632,10 @@ func TestTxBoundaryMysql(t *testing.T) {
 	resetIso(t, db, "INT")
 	isolationBehavior(t, db, "mysql")
 	resetIso(t, db, "INT")
-	retryMysqlDeadlock(t, db, sink, false)
-	resetIso(t, db, "INT")
-	// REGRESSION (audit #83): the TYPED-code path alone (string fallback disabled) must classify the
-	// live 1213 — proving errors.As reaches the concrete *mysql.MySQLError through SqlFailure.Unwrap().
-	retryMysqlDeadlock(t, db, sink, true)
+	retryMysqlDeadlock(t, db, sink)
 	resetIso(t, db, "INT")
 	nonRetryableDoesNotRetry(t, db, sink, "mysql")
 	resetIso(t, db, "INT")
 	nestedOneBeginCommit(t, db, sink, "mysql")
-	t.Log("MYSQL TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (1213, typed-path load-bearing) + nested — all green")
+	t.Log("MYSQL TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (1213, decided by its number) + nested — all green")
 }

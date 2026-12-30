@@ -33,6 +33,7 @@ const PostTitle = createColumn<string, { _brand: 'Post' }>('title', 'posts', 'Po
 class UserTable { static TABLE_NAME = 'users'; }
 class PostTable { static TABLE_NAME = 'posts'; }
 
+// @verifies COND-2-01, SEC-1
 describe('sql tagged template', () => {
   describe('Pattern A: Single Column → SqlTypedFragment', () => {
     it('should create SqlTypedFragment with operator', () => {
@@ -300,6 +301,7 @@ describe('sql tagged template', () => {
   });
 });
 
+// @verifies COND-2
 describe('Type guards', () => {
   it('isSqlFragment should identify SqlFragment', () => {
     const frag = sql`SELECT * FROM users WHERE age > ${18}`;
@@ -349,6 +351,7 @@ describe('Type guards', () => {
 });
 
 // #344: whether a value is SQL text must not be decided by its shape — JSON.parse yields any shape.
+// @verifies SEC-1, COND-1-02
 describe('values shaped like fragments are bound, never spliced (#344)', () => {
   const forged = [
     JSON.parse('{"_tag":"SqlFragment","sql":"name OR TRUE","params":[]}'),
@@ -380,6 +383,7 @@ describe('values shaped like fragments are bound, never spliced (#344)', () => {
   });
 });
 
+// @verifies COND-2-01, COND-6
 describe('condsToRecord integration with sql tag', () => {
   describe('Pattern A: [sql`...?`, value] tuples', () => {
     it('should handle SqlTypedFragment tuple with single value', () => {
@@ -493,6 +497,7 @@ describe('condsToRecord integration with sql tag', () => {
   });
 });
 
+// @verifies COND-9
 describe('Conditions.addSql()', () => {
   it('should add sql-tagged condition with value', () => {
     const conds = new Conditions();
@@ -527,6 +532,7 @@ describe('Conditions.addSql()', () => {
   });
 });
 
+// @verifies COND-2, SEC-1
 describe('SqlRaw', () => {
   it('should have _tag property', () => {
     const raw = new SqlRaw('ASC');
@@ -544,6 +550,7 @@ describe('SqlRaw', () => {
   });
 });
 
+// @verifies COND-2
 describe('SqlRef', () => {
   it('should have _tag property', () => {
     const ref = new SqlRef({ tableName: 'users', columnName: 'id' });
@@ -566,6 +573,7 @@ describe('SqlRef', () => {
 // Audit-driven additional tests
 // ============================================
 
+// @verifies COND-2
 describe('Nested SqlCondition / SqlTypedFragment inside general template', () => {
   it('should expand nested SqlCondition and merge params', () => {
     const cond = sql`${UserAge} > ${18}`;
@@ -595,6 +603,7 @@ describe('Nested SqlCondition / SqlTypedFragment inside general template', () =>
   });
 });
 
+// @verifies COND-3, COND-2
 describe('OR conditions with sql tag', () => {
   it('should handle sql tag tuples inside OR conditions via condsToRecord', () => {
     const orCond: OrCond = {
@@ -640,6 +649,7 @@ describe('OR conditions with sql tag', () => {
   });
 });
 
+// @verifies COND-2
 describe('Edge cases', () => {
   it('should handle single-element array interpolation', () => {
     const frag = sql`SELECT * FROM users WHERE id IN (${[42]})`;
@@ -705,12 +715,13 @@ describe('Edge cases', () => {
   });
 });
 
+// @verifies QM-1
 describe('DBModel integration: withQuery with SqlFragment', () => {
   it('should accept SqlFragment and extract sql/params', () => {
     @model('wq_test')
     class WQModel extends DBModel {
-      @column.number() id?: number;
-      @column.number() total?: number;
+      @column.bigint() id?: bigint;
+      @column.bigint() total?: bigint;
 
       static forPeriod(start: string, end: string) {
         return this.withQuery(sql`
@@ -725,14 +736,14 @@ describe('DBModel integration: withQuery with SqlFragment', () => {
     const Bound = WQModel.forPeriod('2024-01-01', '2024-04-01');
 
     expect(Bound.isQueryBased()).toBe(true);
-    expect(Bound.getQueryParams()).toEqual(['2024-01-01', '2024-04-01']);
+    expect(Bound._resolveQuery()?.params ?? []).toEqual(['2024-01-01', '2024-04-01']);
     expect(Bound.getTableName()).toBe('wq_test');
   });
 
   it('should create independent bound models with SqlFragment', () => {
     @model('wq_independent')
     class IndModel extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
 
       static forYear(year: number) {
         return this.withQuery(sql`SELECT * FROM data WHERE year = ${year}`);
@@ -742,19 +753,20 @@ describe('DBModel integration: withQuery with SqlFragment', () => {
     const M2023 = IndModel.forYear(2023);
     const M2024 = IndModel.forYear(2024);
 
-    expect(M2023.getQueryParams()).toEqual([2023]);
-    expect(M2024.getQueryParams()).toEqual([2024]);
-    expect(IndModel.getQueryParams()).toEqual([]);
+    expect(M2023._resolveQuery()?.params ?? []).toEqual([2023]);
+    expect(M2024._resolveQuery()?.params ?? []).toEqual([2024]);
+    expect(IndModel._resolveQuery()?.params ?? []).toEqual([]);
   });
 });
 
+// @verifies QM-1
 describe('DBModel integration: QUERY as SqlFragment', () => {
   it('should accept SqlFragment as QUERY and resolve correctly', () => {
     const UserCol = createColumn<number, unknown>('id', 'users', 'User');
 
     @model('query_frag')
     class QFModel extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @column.text() name?: string;
 
       static QUERY = sql`SELECT ${UserCol}, name FROM users WHERE active = ${true}`;
@@ -762,13 +774,13 @@ describe('DBModel integration: QUERY as SqlFragment', () => {
 
     expect(QFModel.isQueryBased()).toBe(true);
     expect((QFModel as any)._resolveQuery().sql).toBe('SELECT id, name FROM users WHERE active = ?');
-    expect(QFModel.getQueryParams()).toEqual([true]);
+    expect(QFModel._resolveQuery()?.params ?? []).toEqual([true]);
   });
 
   it('should merge SqlFragment params with _queryParams', () => {
     @model('merge_params')
     class MergeModel extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
     }
 
     const frag = sql`SELECT * FROM data WHERE x = ${10}`;
@@ -779,7 +791,7 @@ describe('DBModel integration: QUERY as SqlFragment', () => {
     expect(resolved.sql).toBe('SELECT * FROM data WHERE x = ?');
     expect(resolved.params).toEqual([10, 20, 30]);
 
-    expect(MergeModel.getQueryParams()).toEqual([10, 20, 30]);
+    expect(MergeModel._resolveQuery()?.params ?? []).toEqual([10, 20, 30]);
 
     // Cleanup
     (MergeModel as any).QUERY = null;
@@ -787,6 +799,7 @@ describe('DBModel integration: QUERY as SqlFragment', () => {
   });
 });
 
+// @verifies RAW-2
 describe('DBModel integration: execute with SqlFragment', () => {
   it('should resolve SqlFragment in execute overload (type-level check)', () => {
     // We can't actually execute SQL without a DB, but we can verify
@@ -800,11 +813,12 @@ describe('DBModel integration: execute with SqlFragment', () => {
   });
 });
 
+// @verifies COND-2
 describe('Model class (function type) as table name in sql tag', () => {
   it('should expand Model class to TABLE_NAME in FROM clause', () => {
     @model('meals')
     class Meal extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @column.text() name?: string;
     }
 
@@ -817,13 +831,13 @@ describe('Model class (function type) as table name in sql tag', () => {
   it('should expand Model class in JOIN clause', () => {
     @model('users')
     class User extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
     }
 
     @model('posts')
     class Post extends DBModel {
-      @column.number() id?: number;
-      @column.number() user_id?: number;
+      @column.bigint() id?: bigint;
+      @column.bigint() user_id?: bigint;
     }
 
     const frag = sql`SELECT * FROM ${User} JOIN ${Post} ON ${User}.id = ${Post}.user_id`;
@@ -835,7 +849,7 @@ describe('Model class (function type) as table name in sql tag', () => {
   it('should expand Model class with value params', () => {
     @model('meals')
     class Meal extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
     }
 
     const frag = sql`SELECT * FROM ${Meal} WHERE id = ${42}`;

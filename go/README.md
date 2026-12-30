@@ -1,46 +1,119 @@
 # litedbmodel/go
 
-The Go leg of the litedbmodel v2 SCP multi-language runtime. It is the shared runtime a
-`bc generate`d native module binds to — semantics-identical to the TS reference (`src/scp`).
+<!--@embedoc:explanation id="DOC-53"-->
+The Go runtime of litedbmodel: the package that the code `generateBehaviors` makes from your models calls.
 
-**Status: implemented.** There is no litedbmodel-owned bundle/read-graph/tx-plan execution (the
-self-built `SqlBundle`/`ReadGraph` surface was removed in #227): a BC-generated native module drives
-the closed-set orchestration and calls the leaf handlers directly. The leg passes the full frozen
-conformance corpus (SQL byte-for-byte across all three dialects) against real in-proc SQLite + the
-live PG/MySQL cross-language pass.
+```bash
+go get github.com/foo-ogawa/litedbmodel/go/v2
+```
 
-## What it does
+API reference: [docs/api/go](../docs/api/go/README.md).
+<!--@embedoc:end-->
 
-- **`litedbmodel_runtime/`** — the shared runtime the generated native module binds to:
-  - `leaf_transport.go` — the op-agnostic leaf transport (`executeSQL` / `pluck` / `group`), the
-    SOLE leaf catalog, plus the render-layer placeholder resolution (`finalizeSQL` — `?`→`$N`
-    quote-aware + the deferred PG array-cast) that a statement's final SQL passes through.
-  - `exec_context.go` / `middleware.go` — the `ExecutionContext` + the central `Execute`/`Run`/
-    `RunGuarded` seam every SQL funnels through, and the middleware chain.
-  - `connection_routing.go` / `pool_factory.go` / `livedb.go` — connection routing / reader-writer
-    pool / writer-sticky / per-execution tx ownership, and the live PG/MySQL drivers.
-  - `dialect.go` — the closed dialect strategy (SSoT): `orderByNulls` (native NULLS for PG/SQLite,
-    `IS NULL` emulation for MySQL), the placeholder finalize form — ported from `src/scp/dialect.ts`.
-  - `grouping.go` / `wire/` — the shared grouping SSoT + the de-box wire layer.
-  - `errors.go` / `sqldb.go` / `value.go` — SQLite→SqlFailure mapping, the `database/sql` seam +
-    value marshalling, and the bigint-safe conformance value codec.
-  - `runtime.go` — the package doc + the `Version` constant (the in-source version mirror).
+## Usage
 
-## bc runtime-core is CONSUMED, not reimplemented
+<!--@embedoc:explanation id="DOC-54"-->
+Generate the package from your repository class with [`generateBehaviors`](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/functions/generateBehaviors.md) (`lang: 'go'`).
+The generated functions take a `context.Context` first. The examples below call the package generated from the
+benchmark model (a `benchmark_users` table).
+For the class in [Generate code from your models](https://github.com/foo-ogawa/litedbmodel/blob/main/README.md#generate-code-from-your-models), the function is `userrepo.WithPosts(ctx, id)`.
+<!--@embedoc:end-->
 
-The generic Expression-IR evaluation AND the plan/map/wire/output orchestration live in the
-bc-GENERATED native module (compiled from the declared endpoints), which calls the leaf handlers by
-straight-line native code. The runtime delegates to the shared common core
-`github.com/foo-ogawa/behavior-contracts/go`, **consumed via the published VCS tag `go/v0.2.0`**
-(mirroring graphddb). No local `replace` onto a sibling checkout — the `check-no-local-deps` gate
-forbids `../`-escaping deps.
+<!--@embedoc:code_snippet file="go/examples/usage_test.go" region="readme-imports" lang="go"-->
+```go
+import (
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
+	repo "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchsqlite" // your generated package
+)
+```
+<!--@embedoc:end-->
 
-behavior-contracts is a **private** repo: `go build` needs `GOPRIVATE=github.com/foo-ogawa/*` plus
-authenticated git access (wired in `.github/workflows/conformance.yml`, mirroring graphddb's go
-leg). The in-proc SQLite is the pure-Go `modernc.org/sqlite` driver (no cgo).
+<!--@embedoc:explanation id="DOC-55"-->
+Configure the database once, at start-up. `Driver` is `postgres` (default), `mysql` or `sqlite`; PostgreSQL and
+MySQL also take `Host`, `Port`, `User` and `Password`
+([`DBModel.SetConfig`](../docs/api/go/README.md)). MySQL's TLS and public key settings are `DBConfig.Mysql`, and PostgreSQL's TLS is
+`DBConfig.Postgres`, or `PGSSLMODE` without it
+([TLS](../docs/usage.md#tls-in-the-go-python-php-and-rust-runtimes)):
+<!--@embedoc:end-->
 
-## Versioning
+<!--@embedoc:code_snippet file="go/examples/usage_test.go" region="readme-config" lang="go"-->
+```go
+// once, at start-up
+err = litedbmodel_runtime.DBModel.SetConfig(litedbmodel_runtime.DBConfig{
+	Driver: "sqlite", Database: path,
+}, litedbmodel_runtime.DBConfigOptions{})
+```
+<!--@embedoc:end-->
 
-Go publishes by VCS tag, not a manifest version field. `scripts/sync-versions.mjs` mirrors
-`package.json`'s version into the `Version` constant in `runtime.go`; the release tag is
-`go/v<version>`.
+<!--@embedoc:explanation id="DOC-56"-->
+SQL runs inside a connection scope: one connection per pool for a unit of work. Outside one, a call fails with
+`SqlOutsideScopeError`. A `net/http` server writes nothing more, because the context of a request is its scope:
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="go/examples/usage_test.go" region="readme-web" lang="go"-->
+```go
+func showUser(w http.ResponseWriter, r *http.Request) {
+	// a request's context is its connection scope: nothing else to write
+	user, err := repo.FindUnique(r.Context(), r.PathValue("email"))
+	switch {
+	case err != nil:
+		http.Error(w, "query failed", http.StatusInternalServerError)
+	case user == nil:
+		http.NotFound(w, r)
+	default:
+		fmt.Fprint(w, *user.Name)
+	}
+}
+```
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-57"-->
+A batch job or a queue worker opens the scope with `Middleware.Run`. A write runs inside a transaction:
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="go/examples/usage_test.go" region="readme-run" lang="go"-->
+```go
+// a batch job or a queue worker has no request: one connection scope for the whole unit of work
+err = litedbmodel_runtime.Middleware.Run(context.Background(), func(ctx context.Context) error {
+	// a write runs inside a transaction: COMMIT when the function returns nil, ROLLBACK otherwise
+	err := litedbmodel_runtime.DBModel.Transaction(ctx, func(ctx context.Context) error {
+		_, err := repo.Create(ctx, "ann@example.com", "Ann")
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	user, err = repo.FindUnique(ctx, "ann@example.com")
+	return err
+})
+```
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-58"-->
+`DBModel.Transaction` commits when the function returns `nil`, and rolls back otherwise. When a statement in it fails and the database rolls
+the transaction back, the call fails even if the function goes on (a failure of kind `transaction_rolled_back`):
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="go/examples/usage_test.go" region="readme-transaction" lang="go"-->
+```go
+// a transaction is a connection scope of its own
+err = litedbmodel_runtime.DBModel.Transaction(ctx, func(ctx context.Context) error {
+	user, err := repo.FindUnique(ctx, "ann@example.com")
+	if err != nil {
+		return err
+	}
+	_, err = repo.Update(ctx, user.Id, "Anne")
+	return err
+})
+```
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-97"-->
+Pass the context the function receives to the SQL inside it. A statement given the outer context waits for the transaction to
+end, so inside the function it fails at the wait limit.
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-142"-->
+In Go on PostgreSQL, a statement with `*` takes two round trips inside a transaction, so that a change to the columns of a
+table does not break the transaction. Where such a read is time-critical, list the columns in its `select`.
+<!--@embedoc:end-->

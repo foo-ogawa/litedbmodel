@@ -22,8 +22,9 @@ namespace LiteDbModel\Runtime;
  *      the base {@see ExecutionContext} BEFORE routing, so a named-DB tx runs entirely on ONE pinned
  *      writer conn). A statement naming a DIFFERENT database than the tx opened on is REJECTED there
  *      rather than routed ({@see assertTxDbAgrees()}) — a transaction cannot span two databases.
- *   2. **writer scope / writer-sticky** — inside {@see withWriter}, or within `writerStickyDuration`
- *      after a transaction (read-your-writes), a READ goes to the WRITER pool (Phase C — here).
+ *   2. **writer scope** — inside a {@see withWriter} of the database, or in a request scope that already used
+ *      this database's writer
+ *      ({@see ConnectionScope}), a READ goes to the WRITER pool (Phase C — here).
  *   3. **read=reader / write=writer** — otherwise a read goes to the reader pool, a write to the
  *      writer pool (reader/writer separation; single-pool config ⇒ reader === writer).
  *   4. **named-DB routing** — the target pool is selected by `intent.db` (the connection NAME the
@@ -36,7 +37,7 @@ namespace LiteDbModel\Runtime;
  * Single DB, `reader === writer` (one pool), empty config, unnamed connection ⇒ BYTE-IDENTICAL to the
  * Phase A/B single-PDO behavior. The existing {@see Context::forPdo()} / {@see Context::of()} path is
  * UNCHANGED — routing is an OPT-IN extension via {@see setConfig()} / a {@see RoutingConfig}. A
- * registry built from ONE pool routes every intent to that one pool, and the writer-sticky clock only
+ * registry built from ONE pool routes every intent to that one pool, and the writer scope only
  * ever diverts to a pool that is the SAME object — so nothing observable changes.
  *
  * ## PHP "pool" honesty — what pool sizing / keepAlive map to (READ THIS)
@@ -46,11 +47,11 @@ namespace LiteDbModel\Runtime;
  * `PDO::ATTR_PERSISTENT` (a per-worker connection cached across requests by the SAPI), but NOT an
  * in-process concurrent pool the way pg/mysql2 do. So:
  *
- *   - **queryTimeout** — REAL. Applied as a session `statement_timeout` (PG) / `max_execution_time`
- *     (MySQL) so a runaway query is aborted by the SERVER. Fully honored ({@see ConfiguredPdoPool}).
- *   - **searchPath / charset** — REAL. Applied as session statements on checkout WITH reset on release
- *     (no session leak if a persistent PDO is reused within/across requests). Fully honored.
- *   - **connection routing / reader-writer selection / named-DB / withWriter / writer-sticky /
+ *   - **queryTimeout** — REAL. Set when the connection is made: a `statement_timeout` startup option (PG) /
+ *     a `max_execution_time` in the init command (MySQL), so a runaway query is aborted by the SERVER.
+ *   - **searchPath / charset** — REAL. Set when the connection is made (PG startup options, the MySQL init
+ *     command); no statement runs for them afterwards.
+ *   - **connection routing / reader-writer selection / named-DB / withWriter /
  *     closeAllPools** — REAL. Independent of pool sizing.
  *   - **keepAlive** — REAL where meaningful: {@see PDO::ATTR_PERSISTENT} (a keep-open persistent
  *     connection) is the PHP analogue of a warm pooled connection; the {@see PdoPoolFactory} maps
@@ -79,13 +80,9 @@ namespace LiteDbModel\Runtime;
  *     right after it (PHP runs one request per process, so nothing else reads it meanwhile).
  *     The other half of the knob, waiting for a free connection when the pool is at `maxPool`, has
  *     nothing to wait on in PHP (no in-process pool).
- *   - **idleTimeoutMillis** — **N/A in PHP**. There is no pool holding spare connections: the process
- *     holds its one `\PDO` from construction until the request ends (or, with `keepAlive`, the SAPI
- *     keeps the persistent connection for the worker), and `\PDO` has no idle-close setting. The
- *     server-side idle limits (PG `idle_session_timeout`, MySQL `wait_timeout`) would terminate the
- *     connection the process still holds, so its next statement fails ("terminating connection due to
- *     idle-session timeout" / error 4031) instead of a fresh connection being opened. The field is
- *     accepted for cross-lang parity and is not read by {@see PdoPoolFactory}.
+ *   - **idleTimeoutMillis** — **N/A in PHP**. There is no pool holding spare connections: the process holds its one
+ *     `\PDO` until the request or command ends (or, with `keepAlive`, PHP keeps the persistent connection), and
+ *     `\PDO` has no idle-close setting. The field is accepted for parity and is not read by {@see PdoPoolFactory}.
  */
 
 // ── The runtime config (C3) — mirrors the TS ConnectionConfig / v1 DBConfig ────────
@@ -96,9 +93,12 @@ namespace LiteDbModel\Runtime;
  * is optional with a documented default. See the file docblock for which knobs are REAL in PHP and
  * which are documented-N/A (`minPool`/`maxPool` = N/A; `keepAliveInitialDelayMillis` = N/A).
  */
+// @implements CONF-1, CONF-8, TX-6
 final class ConnectionConfig
 {
     /**
+     * The settings of one connection; a field left out takes its default.
+     *
      * @param 'postgres'|'mysql'|'sqlite' $driver Driver dialect for this connection. @default 'postgres'
      * @param ?string $host DB host (server-based dialects).
      * @param ?int $port DB port.
@@ -115,11 +115,19 @@ final class ConnectionConfig
      * @param int $connectTimeoutMillis Upper bound in MILLISECONDS on opening a connection, applied as
      *        {@see PDO::ATTR_TIMEOUT} rounded UP to whole seconds (PG: the whole connect; MySQL: the TCP
      *        connect — see the file docblock). 0 ⇒ no limit. @default 30000
-     * @param int $idleTimeoutMillis N/A in PHP (no pool holding idle connections; see the file
-     *        docblock). Accepted for parity; INERT. @default 10000
-     * @param ?string $searchPath PG `search_path` set as a session statement on checkout (schema routing).
-     * @param ?string $charset MySQL connection charset / PG client_encoding set on each session.
+     * @param int $idleTimeoutMillis N/A in PHP (no pool holding idle connections; see the file docblock).
+     *        Accepted for parity; INERT. @default 10000
+     * @param ?string $searchPath PG `search_path`, set when the connection is made (schema routing).
+     * @param ?string $charset MySQL connection charset / PG client_encoding, set when the connection is made.
+     * @param ?MysqlOptions $mysql TLS and public key settings of a MySQL connection; on another driver, the
+     *        constructor fails.
+     * @param ?int $busyTimeoutMillis SQLite: how long a statement waits on a locked database, applied as
+     *        {@see PDO::ATTR_TIMEOUT} rounded UP to whole seconds; the other drivers do not read it.
+     *        null ⇒ PDO's own (60 s). @default null
+     * @param ?PostgresOptions $postgres TLS settings of a PostgreSQL connection; on another driver, `ssl` in them
+     *        fails the constructor.
      */
+    // @implements CONF-1, CONF-8, TX-6, TX-12
     public function __construct(
         public readonly string $driver = 'postgres',
         public readonly ?string $host = null,
@@ -136,7 +144,17 @@ final class ConnectionConfig
         public readonly int $idleTimeoutMillis = 10000,
         public readonly ?string $searchPath = null,
         public readonly ?string $charset = null,
+        public readonly ?MysqlOptions $mysql = null,
+        public readonly ?PostgresOptions $postgres = null,
+        public readonly ?int $busyTimeoutMillis = null,
     ) {
+        // A TLS setting must not be dropped without notice.
+        if ($mysql !== null && $driver !== 'mysql') {
+            throw new SqlFailure(SqlFailure::KIND_DRIVER, 'fail', null, "litedbmodel: Mysql settings (TLS, public key) apply to MySQL only (driver $driver)");
+        }
+        if ($postgres?->ssl !== null && $driver !== 'postgres') {
+            throw new SqlFailure(SqlFailure::KIND_DRIVER, 'fail', null, "litedbmodel: Postgres settings (TLS) apply to PostgreSQL only (driver $driver)");
+        }
     }
 }
 
@@ -147,11 +165,15 @@ final class ConnectionConfig
  * public surface matches (a `resolve` step + a resolved type) and to make the "defaults applied"
  * boundary explicit.
  */
+// @implements CONF-8
 final class ResolvedConnectionConfig
 {
     /**
+     * The settings a pool is built from, with every field set.
+     *
      * @param 'postgres'|'mysql'|'sqlite' $driver
      */
+    // @implements CONF-8
     public function __construct(
         public readonly string $driver,
         public readonly ?string $host,
@@ -168,6 +190,9 @@ final class ResolvedConnectionConfig
         public readonly int $idleTimeoutMillis,
         public readonly ?string $searchPath,
         public readonly ?string $charset,
+        public readonly ?MysqlOptions $mysql,
+        public readonly ?PostgresOptions $postgres = null,
+        public readonly ?int $busyTimeoutMillis = null,
     ) {
     }
 }
@@ -175,7 +200,10 @@ final class ResolvedConnectionConfig
 /**
  * Apply the C3 defaults (queryTimeout=0, keepAlive=false, minPool=0, maxPool=10,
  * connectTimeoutMillis=30000, idleTimeoutMillis=10000).
+ *
+ * @internal
  */
+// @implements CONF-8
 function resolveConnectionConfig(?ConnectionConfig $config = null): ResolvedConnectionConfig
 {
     $c = $config ?? new ConnectionConfig();
@@ -195,110 +223,42 @@ function resolveConnectionConfig(?ConnectionConfig $config = null): ResolvedConn
         idleTimeoutMillis: $c->idleTimeoutMillis,
         searchPath: $c->searchPath,
         charset: $c->charset,
+        mysql: $c->mysql,
+        postgres: $c->postgres,
+        busyTimeoutMillis: $c->busyTimeoutMillis,
     );
-}
-
-/**
- * The SESSION statements a connection must run at checkout to honor a {@see ResolvedConnectionConfig}
- * (issued once per acquired connection, in order). This is the per-dialect mapping, pure (no
- * connection contact) so it is testable in isolation — mirrors the TS `sessionStatements`:
- *
- *   - **statement timeout** (`queryTimeout` > 0): PG `SET statement_timeout = <ms>`; MySQL
- *     `SET SESSION max_execution_time = <ms>` (both server-side, ms).
- *   - **searchPath**: PG `SET search_path TO <path>`; MySQL has no schema search path ⇒ ignored.
- *   - **charset**: MySQL `SET NAMES <charset>`; PG `SET client_encoding TO <charset>`.
- *
- * A key with no value emits nothing (⇒ empty array for an all-default config ⇒ the session is
- * untouched, backward-compatible). sqlite has no server session ⇒ empty.
- *
- * @return list<string>
- */
-function sessionStatements(ResolvedConnectionConfig $config): array
-{
-    $out = [];
-    $dialect = $config->driver;
-    if ($dialect === 'sqlite') {
-        return $out;
-    }
-    if ($config->queryTimeout > 0) {
-        $out[] = $dialect === 'postgres'
-            ? "SET statement_timeout = {$config->queryTimeout}"
-            : "SET SESSION max_execution_time = {$config->queryTimeout}";
-    }
-    if ($config->searchPath !== null && $dialect === 'postgres') {
-        $out[] = "SET search_path TO {$config->searchPath}";
-    }
-    if ($config->charset !== null) {
-        $out[] = $dialect === 'mysql'
-            ? "SET NAMES {$config->charset}"
-            : "SET client_encoding TO {$config->charset}";
-    }
-    return $out;
-}
-
-/**
- * The RESET statements that undo {@see sessionStatements()} on release (per dialect), so a session
- * knob (`statement_timeout` / `search_path` / `client_encoding` / `max_execution_time` / charset) set
- * for THIS configured connection does NOT leak to the next caller that draws the SAME underlying
- * connection. In PHP the SAME persistent `\PDO` is reused within (and, with ATTR_PERSISTENT, across)
- * requests, so `RESET` / `SET … DEFAULT` restores the server default and prevents a session leak. Only
- * the knobs `config` actually set are reset (an all-default config ⇒ nothing to reset). Mirrors the TS
- * `sessionResetStatements`.
- *
- * @return list<string>
- */
-function sessionResetStatements(ResolvedConnectionConfig $config): array
-{
-    $out = [];
-    $dialect = $config->driver;
-    if ($dialect === 'sqlite') {
-        return $out;
-    }
-    if ($config->queryTimeout > 0) {
-        $out[] = $dialect === 'postgres' ? 'RESET statement_timeout' : 'SET SESSION max_execution_time = DEFAULT';
-    }
-    if ($config->searchPath !== null && $dialect === 'postgres') {
-        $out[] = 'RESET search_path';
-    }
-    if ($config->charset !== null) {
-        $out[] = $dialect === 'mysql' ? 'SET NAMES DEFAULT' : 'RESET client_encoding';
-    }
-    return $out;
 }
 
 // ── The PHP "pool" (a \PDO holder) — the AsyncConnectionPool analogue ──────────────
 
 /**
  * The PHP analogue of the TS {@see AsyncConnectionPool}: a provider that hands out a {@see Connection}
- * for a statement + applies/undoes the per-connection {@see ResolvedConnectionConfig} session knobs.
+ * for a statement.
  *
  * PHP is 1-request-1-process with a single `\PDO` per connection target — there is NO in-process
  * concurrent connection pool (see the file docblock). So a "pool" here is a holder over ONE `\PDO`:
- * `acquire()` returns the {@see Connection} view (applying the session statements when the connection
- * is realized within this request), and `release()` runs the RESET statements so a reused (persistent)
- * `\PDO` does not leak this config's session state. The routing ctx calls `acquire()` per statement; a
- * poisoned (timed-out) connection is dropped (`release(destroy: true)`), matching the TS
- * `configuredPool` release semantics.
+ * `acquire()` returns the {@see Connection} view and `release()` gives it back; a poisoned connection is
+ * dropped (`release(destroy: true)`).
+ *
+ * @internal
  */
+// @implements REQ-2, CONF-8
 interface PdoPool
 {
-    /**
-     * Check out a {@see Connection} for a statement. Applies the config's {@see sessionStatements()}
-     * on the `\PDO` (so the statement runs under this connection's configured session).
-     */
+    /** Check out a {@see Connection}. */
+    // @implements REQ-2, CONF-8
     public function acquire(): Connection;
 
-    /**
-     * Return a connection. `$destroy` ⇒ the connection is poisoned (e.g. a fired statement timeout
-     * aborted it) and the reset is SKIPPED; otherwise the config's {@see sessionResetStatements()} run
-     * so the connection's session state does not leak to the next caller (persistent-PDO reuse).
-     */
+    /** Return a connection. `$destroy` ⇒ the connection is poisoned and dropped. */
+    // @implements REQ-2, CONF-8
     public function release(Connection $conn, bool $destroy = false): void;
 
     /** Close the underlying connection(s) — the {@see PoolCloser} target. */
+    // @implements CONF-1-1
     public function close(): void;
 
     /** The connection's driver dialect (so the tx runtime picks the isolation prelude for the right engine). */
+    // @implements TX-10-1
     public function driver(): string;
 
     /**
@@ -307,109 +267,56 @@ interface PdoPool
      * target connection's writer `\PDO`: the tx-pin comes first in `connectionFor` for every statement
      * of the tx's own database, and a statement naming a DIFFERENT database is rejected rather than run on it.
      */
+    // @implements RW-1, GEN-6
     public function backingDriver(): PdoDriver;
 }
 
 /**
- * A {@see PdoPool} over a single {@see PdoDriver} (one `\PDO`). This is where C3's session knobs
- * (`queryTimeout`/`searchPath`/`charset`) become REAL per-server effects: on `acquire()` the session
- * statements run on the `\PDO`; on a clean `release()` the reset statements restore the defaults so a
- * reused persistent `\PDO` never leaks this config's state. An all-default config ⇒ ZERO extra
- * statements ⇒ a transparent passthrough (byte-identical to the Phase A/B path).
+ * A {@see PdoPool} over a {@see PdoDriver}, which opens another connection in the place of one that `release()` destroys.
+ * The connection's session settings (queryTimeout / searchPath / charset) are made when the `\PDO` is
+ * constructed ({@see PdoPoolFactory::connectFromConfig()}), not on checkout.
  *
- * If a session statement itself fails (e.g. an invalid search_path), the checkout throws and the
- * connection is left unconfigured (the config never partially applied). On release, a poisoned
- * connection (`$destroy = true`) SKIPS the reset (a reset on an aborted-by-timeout connection would
- * itself fail); a clean connection is reset. This mirrors the TS {@see configuredPool} exactly.
+ * @internal
  */
-final class ConfiguredPdoPool implements PdoPool
-{
-    /** @var list<string> the session statements to apply on checkout (empty ⇒ passthrough). */
-    private readonly array $session;
-    /** @var list<string> the reset statements to run on a clean release. */
-    private readonly array $reset;
-
-    public function __construct(
-        private readonly PdoDriver $backing,
-        private readonly ResolvedConnectionConfig $config,
-    ) {
-        $this->session = sessionStatements($config);
-        $this->reset = sessionResetStatements($config);
-    }
-
-    public function acquire(): Connection
-    {
-        $pdo = $this->backing->pdo();
-        foreach ($this->session as $stmt) {
-            // A failed session setup leaves the connection unconfigured; the throw propagates so a
-            // mis-configured connection is never used with a half-applied config.
-            $pdo->exec($stmt);
-        }
-        return $this->backing->connection();
-    }
-
-    public function release(Connection $conn, bool $destroy = false): void
-    {
-        if ($destroy) {
-            // A poisoned/aborted connection: skip the reset (it would itself fail on an aborted conn).
-            return;
-        }
-        $pdo = $this->backing->pdo();
-        foreach ($this->reset as $stmt) {
-            $pdo->exec($stmt);
-        }
-    }
-
-    public function close(): void
-    {
-        // \PDO has no explicit close; dropping the last reference closes it — the PoolCloser drops the
-        // driver ref (setConfig's close()). Nothing to do here.
-    }
-
-    public function driver(): string
-    {
-        return $this->config->driver;
-    }
-
-    public function backingDriver(): PdoDriver
-    {
-        return $this->backing;
-    }
-}
-
-/**
- * A trivial {@see PdoPool} over a {@see PdoDriver} with NO session config (the backward-compat /
- * unconfigured path): `acquire()` is a plain connection handout, `release()` is a no-op. Used for a
- * pool wrapped around a raw `\PDO` with an all-default config, and by
- * {@see ConnectionRegistry::singleDefault()} when built from a bare {@see PdoDriver}.
- */
+// @implements RW-1
 final class PlainPdoPool implements PdoPool
 {
+    // @implements RW-1
     public function __construct(
         private readonly PdoDriver $backing,
         private readonly string $driver = 'postgres',
     ) {
     }
 
+    // @implements REQ-2
     public function acquire(): Connection
     {
         return $this->backing->connection();
     }
 
+    // @implements REQ-2
     public function release(Connection $conn, bool $destroy = false): void
     {
-        // no-op: no session config to reset.
+        // The connection keeps its settings.
+        if ($destroy) {
+            $this->backing->abandon();
+        } else {
+            $this->backing->endLeftOpen();
+        }
     }
 
+    // @implements CONF-1-1
     public function close(): void
     {
     }
 
+    // @implements TX-10-1
     public function driver(): string
     {
         return $this->driver;
     }
 
+    // @implements RW-1, GEN-6
     public function backingDriver(): PdoDriver
     {
         return $this->backing;
@@ -420,13 +327,17 @@ final class PlainPdoPool implements PdoPool
 
 /**
  * A reader/writer pool PAIR for ONE named connection (C1). `reader` serves read-intent statements;
- * `writer` serves write-intent statements, `withWriter` reads, and writer-sticky reads. When a
+ * `writer` serves write-intent statements, `withWriter` reads, and the reads after the scope used the writer. When a
  * connection has no separate replica, `reader === writer` is the SAME {@see PdoPool} object — routing
  * then always lands on that one pool (the single-pool backward-compat case). Mirrors the TS
  * {@see ReaderWriterPools}.
+ *
+ * @internal
  */
+// @implements RW-1
 final class ReaderWriterPools
 {
+    // @implements RW-1
     public function __construct(
         public readonly PdoPool $reader,
         public readonly PdoPool $writer,
@@ -434,6 +345,7 @@ final class ReaderWriterPools
     }
 
     /** Build a pair where reader === writer (single-pool, backward-compat). */
+    // @implements RW-1
     public static function single(PdoPool $pool): ReaderWriterPools
     {
         return new ReaderWriterPools($pool, $pool);
@@ -442,7 +354,12 @@ final class ReaderWriterPools
 
 // ── The connection registry (C2) — name → reader/writer pools ──────────────────────
 
-/** The reserved name of the DEFAULT (unnamed) connection. An `intent.db` of `null` uses this. */
+/**
+ * The reserved name of the DEFAULT (unnamed) connection. An `intent.db` of `null` uses this.
+ *
+ * @internal
+ */
+// @implements GEN-6
 const DEFAULT_CONNECTION = 'default';
 
 /**
@@ -453,7 +370,10 @@ const DEFAULT_CONNECTION = 'default';
  * a DIFFERENT database than the statement's model declares (#217). `null` (the default connection) is
  * the single-connection case itself and passes. Mirrors the TS `assertRoutableNamedDb` / go
  * `namedDBUnroutable` / rust + python `assert_routable_named_db`.
+ *
+ * @internal
  */
+// @implements GEN-6
 function effectiveConnection(?string $db): string
 {
     return $db ?? DEFAULT_CONNECTION;
@@ -472,7 +392,10 @@ function effectiveConnection(?string $db): string
  * `$txDb` is the transaction's own connection name ({@see RoutingExecutionContext::connectionName()}). An
  * UNNAMED statement agrees with any transaction — the ordinary in-body statement, which every named-DB tx
  * gate pins — and one naming the SAME database agrees too. Mirrors the TS `assertTxDbAgrees`.
+ *
+ * @internal
  */
+// @implements GEN-6, GEN-6-1
 function assertTxDbAgrees(?string $db, ?string $txDb): void
 {
     if ($db === null) {
@@ -490,6 +413,8 @@ function assertTxDbAgrees(?string $db, ?string $txDb): void
     );
 }
 
+/** @internal */
+// @implements GEN-6, GEN-6-1
 function assertRoutableNamedDb(?string $db, string $contextDescription): void
 {
     if (effectiveConnection($db) === DEFAULT_CONNECTION) {
@@ -512,37 +437,33 @@ function assertRoutableNamedDb(?string $db, string $contextDescription): void
  *
  * A single-DB deployment registers exactly one connection under {@see DEFAULT_CONNECTION} with
  * `reader === writer` ⇒ every intent routes to that one pool ⇒ byte-identical to Phase A/B.
+ *
+ * @internal
  */
+// @implements GEN-6, RW-1
 final class ConnectionRegistry
 {
     /** @var array<string, ReaderWriterPools> name → reader/writer pools. */
-    private readonly array $connections;
+    private array $connections;
 
     /**
      * @param array<string, ReaderWriterPools> $connections
      */
+    // @implements GEN-6
     public function __construct(array $connections)
     {
         $this->connections = $connections;
     }
 
-    /**
-     * Build a registry from ONE pool as the default connection (reader === writer). The backward-compat
-     * path: a {@see RoutingExecutionContext} built from a single pool wraps it here so its
-     * `connectionFor` routes every intent to that one pool.
-     */
-    public static function singleDefault(PdoPool $pool): ConnectionRegistry
+    /** Register `$name` → its pools in this registry (a name already registered is replaced). */
+    // @implements GEN-6
+    public function register(string $name, ReaderWriterPools $pools): void
     {
-        return new ConnectionRegistry([DEFAULT_CONNECTION => ReaderWriterPools::single($pool)]);
-    }
-
-    /** Fluent builder: start from a default connection's pools, then `->add(name, pools)` more. */
-    public static function fromDefault(ReaderWriterPools $pools): ConnectionRegistryBuilder
-    {
-        return (new ConnectionRegistryBuilder())->add(DEFAULT_CONNECTION, $pools);
+        $this->connections[$name] = $pools;
     }
 
     /** The reader/writer pair for `$name` (or {@see DEFAULT_CONNECTION} when `null`). Loud on a missing name. */
+    // @implements GEN-6, GEN-6-1
     public function pairFor(?string $name): ReaderWriterPools
     {
         $key = effectiveConnection($name);
@@ -558,31 +479,34 @@ final class ConnectionRegistry
         return $pair;
     }
 
+    /** The driver of the database `$name` names; `null` when none is registered under it ({@see pairFor()} says so). */
+    // @implements GEN-6
+    public function driverOf(string $name): ?string
+    {
+        return ($this->connections[$name] ?? null)?->writer->driver();
+    }
+
     /** The registered connection names (for diagnostics / closeAllPools). @return list<string> */
+    // @implements GEN-6
     public function names(): array
     {
         return array_values(array_keys($this->connections));
     }
-
-    /** Every DISTINCT pool object across all connections (a shared reader===writer counts once). @return list<PdoPool> */
-    public function distinctPools(): array
-    {
-        $seen = [];
-        foreach ($this->connections as $pair) {
-            $seen[spl_object_id($pair->reader)] = $pair->reader;
-            $seen[spl_object_id($pair->writer)] = $pair->writer;
-        }
-        return array_values($seen);
-    }
 }
 
-/** Incremental {@see ConnectionRegistry} builder (name → pools). Mirrors the TS ConnectionRegistryBuilder. */
+/**
+ * Incremental {@see ConnectionRegistry} builder (name → pools). Mirrors the TS ConnectionRegistryBuilder.
+ *
+ * @internal
+ */
+// @implements GEN-6
 final class ConnectionRegistryBuilder
 {
     /** @var array<string, ReaderWriterPools> */
     private array $connections = [];
 
     /** Register `$name` → its reader/writer pools (chainable). Re-adding a name overwrites it. */
+    // @implements GEN-6
     public function add(string $name, ReaderWriterPools $pools): ConnectionRegistryBuilder
     {
         $this->connections[$name] = $pools;
@@ -590,6 +514,7 @@ final class ConnectionRegistryBuilder
     }
 
     /** Finalize into an immutable {@see ConnectionRegistry}. */
+    // @implements GEN-6
     public function build(): ConnectionRegistry
     {
         if (count($this->connections) === 0) {
@@ -601,56 +526,76 @@ final class ConnectionRegistryBuilder
     }
 }
 
-// ── Writer-sticky + withWriter (C1) ────────────────────────────────────────────────
+// ── withWriter (C1) ────────────────────────────────────────────────────────────────
 
 /**
  * The ambient "route reads to the writer" marker (mirror v1 `withWriter` writer context / the TS
- * `writerScopeStore` AsyncLocalStorage). PHP is 1-request-1-process (no threads / async continuation),
- * so a process-scoped counter is the honest, race-free equivalent — only ONE execution scope is live.
- * {@see withWriter()} increments it for the scope's duration and restores it in a `finally`.
+ * `writerScopeStore` AsyncLocalStorage): the names of the connections whose reads go to the writer. PHP is
+ * 1-request-1-process (no threads / async continuation), so a process-scoped set is the honest, race-free
+ * equivalent — only ONE execution scope is live. {@see withWriter()} adds a name for the scope's duration and
+ * removes it in a `finally`.
+ *
+ * @internal
  */
+// @implements RW-3
 final class WriterScope
 {
-    private static int $depth = 0;
+    /** @var array<string,true> */
+    private static array $names = [];
 
-    /** Enter a writer scope (nestable). */
-    public static function enter(): void
+    /** Enter the writer scope of the connection `$name`. */
+    // @implements RW-3
+    public static function enter(string $name): void
     {
-        self::$depth++;
+        self::$names[$name] = true;
     }
 
-    /** Leave a writer scope. */
-    public static function leave(): void
+    /** Leave the writer scope of the connection `$name`. */
+    // @implements RW-3
+    public static function leave(string $name): void
     {
-        if (self::$depth > 0) {
-            self::$depth--;
-        }
+        unset(self::$names[$name]);
     }
 
-    /** Is the current scope inside a {@see withWriter()} scope? */
+    /** Is the current scope inside a {@see withWriter()} scope of the connection `$name`? */
+    // @implements RW-3, MDB-1
+    public static function has(string $name): bool
+    {
+        return isset(self::$names[$name]);
+    }
+
+    /** Is the current scope inside a {@see withWriter()} scope of any connection? */
+    // @implements RW-3
     public static function active(): bool
     {
-        return self::$depth > 0;
+        return self::$names !== [];
     }
-}
-
-/** True if the current execution scope is inside a {@see withWriter()} scope. */
-function inWriterScope(): bool
-{
-    return WriterScope::active();
 }
 
 /**
- * Run `$fn` with reads pinned to the WRITER pool (mirror v1 `DBModel.withWriter` / the TS
- * `withWriter`): every read `$fn` issues resolves the writer pool (read-your-writes without
- * replication lag), and — because this ALSO enters a read-only scope (via the ambient read-only ctx) —
- * ANY write funneled through the guarded write seam inside `$fn` throws
- * {@see WriteInReadOnlyContextError}. Nested `withWriter` is idempotent (already in a writer scope ⇒
- * just run `$fn`). Inside a transaction the tx-owned connection already wins in `connectionFor`, so a
- * `withWriter` there is a no-op on routing (matches v1).
+ * True if the current execution scope is inside a {@see withWriter()} scope of the connection `$db`
+ * (`null` ⇒ the default connection).
  *
- * The write-reject half rides the AMBIENT read-only ctx ({@see TxAmbient}): {@see withWriter()} pins a
- * read-only-scoped ctx for `$fn`'s duration so {@see checkWriteAllowedAmbient()} rejects a write. If
+ * @internal
+ */
+// @implements RW-3
+function inWriterScope(?string $db = null): bool
+{
+    return WriterScope::has(effectiveConnection($db));
+}
+
+/**
+ * Run `$fn` with the reads of the connection `$db` (`null` ⇒ the default connection) pinned to its WRITER
+ * pool (mirror v1 `DBModel.withWriter` / the TS `withWriter`): every read of that database `$fn` issues
+ * resolves its writer pool (read-your-writes without replication lag); the reads of the other databases keep
+ * their own routing. Because this ALSO enters a read-only scope (via the ambient read-only ctx), ANY write
+ * that passes the write check (`checkWrite`) inside `$fn` throws {@see WriteInReadOnlyContextError}. Nested
+ * `withWriter` of the same database is idempotent (already in its writer scope ⇒ just run `$fn`). Inside a
+ * transaction the tx-owned connection already wins in `connectionFor`, so a `withWriter` there is a no-op on
+ * routing (matches v1).
+ *
+ * The write-reject half rides the AMBIENT read-only ctx ({@see TxAmbient}): the outermost {@see withWriter()}
+ * pins a read-only-scoped ctx for `$fn`'s duration so {@see checkWrite()} rejects a write. If
  * a ctx is passed explicitly, the read-only marker is derived from the ctx pinned for its owner (the
  * open transaction, so the scope keeps its connection) or from the ctx itself; without one it is
  * derived from every ctx already pinned in this scope. With neither, the writer scope still diverts
@@ -659,91 +604,212 @@ function inWriterScope(): bool
  *
  * @param callable():mixed $fn
  */
-function withWriter(callable $fn, ?ExecutionContext $ctx = null): mixed
+// @implements RW-3
+function withWriter(callable $fn, ?ExecutionContext $ctx = null, ?string $db = null): mixed
 {
-    if (inWriterScope()) {
+    $name = effectiveConnection($db);
+    if (WriterScope::has($name)) {
         return $fn();
     }
-    WriterScope::enter();
+    $range = OpenRanges::enter('a withWriter');
+    $outer = WriterScope::active();
+    WriterScope::enter($name);
     // Pin a read-only-scoped ambient ctx so the write-reject half fires (v1's single writerContext is
-    // BOTH writer-routing AND read-only). Prefer an explicit ctx (its owner's pinned tx, if one is open);
-    // else derive from every ctx pinned in this scope.
-    $bases = $ctx !== null ? [currentContext($ctx) ?? $ctx] : TxAmbient::pinned();
+    // BOTH writer-routing AND read-only); an enclosing withWriter has pinned it already. Prefer an explicit
+    // ctx (its owner's pinned tx, if one is open); else derive from every ctx pinned in this scope.
+    $bases = $outer ? [] : ($ctx !== null ? [currentContext($ctx) ?? $ctx] : TxAmbient::pinned());
     $prev = null;
     foreach ($bases as $base) {
         $before = TxAmbient::set($base->withReadOnly());
         $prev ??= $before;
     }
     try {
-        return $fn();
+        return ConnectionScope::within($fn); // outside a request scope, the writer scope is one by itself
     } finally {
-        if ($prev !== null) {
+        if (OpenRanges::leave($range) && $prev !== null) {
             TxAmbient::restore($prev);
         }
-        WriterScope::leave();
+        WriterScope::leave($name);
     }
 }
 
+
+// ── The request scope's connections (one per pool) ─────────────────────────────────
+
 /**
- * A writer-sticky CLOCK (C1, read-your-writes; v1 `_shouldUseWriterSticky` :344 + `_lastTransactionTime`
- * / the TS {@see WriterStickyClock}). After a transaction (or a bare write) COMMITs, reads within
- * `stickyDurationMs` route to the WRITER pool so a just-committed row is visible despite reader-replica
- * lag. The ctx owns ONE clock instance; the tx runtime `mark()`s it on every successful write/commit;
- * `connectionFor` reads `isSticky()`.
+ * The connections of ONE request scope. For every pool a statement resolves to, the scope checks out ONE
+ * connection at the first statement and runs every later statement of that pool on it. A database whose pools
+ * a scope never resolves to holds no connection. A transaction BEGINs on the writer pool's connection and does
+ * not return it at COMMIT.
  *
- * `useWriterAfterTransaction = false` disables it entirely (`isSticky()` always false). A single-pool
- * deployment (reader === writer) is unaffected by stickiness — the diverted pool is the same object.
- * The clock is INJECTABLE (`$now`) so tests advance it deterministically (mirrors the TS injectable
- * `now`); it defaults to a millisecond wall clock.
+ * Once a scope has used a database's WRITER (a transaction, a write, a {@see withWriter()} read)
+ * every later read of that database runs on the writer until the scope ends —
+ * the one direction reader → writer. The next scope starts on the reader.
+ *
+ * The scope is the span of the outermost {@see Leaves::withTransport()} or {@see withMiddlewareScope()}
+ * ({@see open()}); the connections go back to their pools when it ends ({@see close()}). Outside both, in a SAPI
+ * whose process ends with its request ({@see ONE_REQUEST_SAPIS}), the process is the scope: the process's
+ * statements share one scope that is never closed, and its connections end with the process. In any other SAPI, such
+ * as `cli`, a statement outside an opened scope is a
+ * {@see SqlOutsideScopeError}: the process's scope would carry the connections and the writer marks of one unit of
+ * work into the next. A nested scope joins the open one and returns nothing when it ends.
+ *
+ * PHP is single-threaded, so the scope needs no lock; statements run one after another on a connection, and a
+ * statement issued while a transaction is open on the same routing config runs inside it
+ * ({@see outerTransaction()}).
+ *
+ * @internal
  */
-final class WriterStickyClock
+// @implements REQ-2, REQ-3, REQ-4, RW-2
+final class ConnectionScope
 {
-    /**
-     * `null` until the first `mark()` — absence, NOT a value sentinel. The injectable clock legitimately
-     * returns 0 (rust's `SystemClock` does right after process start), so encoding "never marked" as the
-     * value `0.0` would mis-classify a `mark()` at clock t=0 as unmarked and leak the read-your-writes
-     * read to the reader replica. Absence must be distinct from the value 0.
-     */
-    private ?float $lastWriteAt = null;
-    private readonly bool $enabled;
-    private readonly int $stickyDurationMs;
-    /** @var callable():float the injectable clock (ms); defaults to a wall clock. */
-    private $now;
+    /** The SAPIs ({@see PHP_SAPI}) whose process ends with its request. */
+    private const ONE_REQUEST_SAPIS = ['fpm-fcgi', 'cgi-fcgi', 'apache2handler', 'litespeed', 'cli-server', 'frankenphp'];
 
-    /**
-     * @param callable():float|null $now injectable millisecond clock (tests advance it).
-     */
-    public function __construct(
-        bool $useWriterAfterTransaction = true,
-        int $writerStickyDuration = 5000,
-        ?callable $now = null,
-    ) {
-        $this->enabled = $useWriterAfterTransaction;
-        $this->stickyDurationMs = $writerStickyDuration;
-        $this->now = $now ?? static fn (): float => microtime(true) * 1000.0;
+    /** The scope an outermost withTransport / withMiddlewareScope opened, or null. */
+    private static ?ConnectionScope $open = null;
+    /** The number of the latest request scope opened. */
+    private static int $requests = 0;
+    /** The scope of the process, for statements outside any opened scope. */
+    private static ?ConnectionScope $process = null;
+
+    /** @var array<int, array{pool: PdoPool, conn: Connection}> the held connection per pool object. */
+    private array $held = [];
+    /** @var array<int, ReaderWriterPools> the databases (pool pairs) whose writer this scope has used. */
+    private array $writerUsed = [];
+
+    /** The scope statements run in: the opened one, else the process's; in neither, {@see SqlOutsideScopeError}. */
+    // @implements REQ-2
+    public static function current(): ConnectionScope
+    {
+        return self::$open ?? self::process() ?? throw new SqlOutsideScopeError();
     }
 
-    /** Record that a write/commit just happened (the tx runtime calls this on success). */
-    public function mark(): void
+    /** The scope of the process, in a SAPI whose process ends with its request; null in any other. */
+    // @implements REQ-1
+    private static function process(): ?ConnectionScope
     {
-        if ($this->enabled) {
-            $this->lastWriteAt = ($this->now)();
+        return self::$process ?? (in_array(PHP_SAPI, self::ONE_REQUEST_SAPIS, true) ? self::$process = new ConnectionScope() : null);
+    }
+
+    /**
+     * `$fn`, in the scope statements run in; where there is none, in a scope of its own that ends with it (a
+     * transaction outside a request scope is one by itself).
+     *
+     * @template T
+     * @param callable():T $fn
+     * @return T
+     */
+    // @implements REQ-1
+    public static function within(callable $fn): mixed
+    {
+        $own = self::$open === null && self::process() === null ? self::open() : null;
+        try {
+            return $fn();
+        } finally {
+            $own?->close();
         }
     }
 
-    /** Is a read currently sticky-to-writer (within `writerStickyDuration` of the last write)? */
-    public function isSticky(): bool
+    /** Open a scope, or return null when one is already open (the caller then joins it). */
+    // @implements REQ-2, REQ-4
+    public static function open(): ?ConnectionScope
     {
-        if (!$this->enabled || $this->lastWriteAt === null) {
-            return false;
+        if (self::$open !== null) {
+            return null;
         }
-        return (($this->now)() - $this->lastWriteAt) < $this->stickyDurationMs;
+        self::$requests++;
+        return self::$open = new ConnectionScope();
     }
 
-    /** Reset the clock (e.g. between tests / on closeAllPools). */
-    public function reset(): void
+    /** The number of the request in progress: each scope {@see open()} opens is one. */
+    // @implements REQ-2
+    public static function request(): int
     {
-        $this->lastWriteAt = null;
+        return self::$requests;
+    }
+
+    /** End an opened scope: every held connection goes back to its pool. */
+    // @implements REQ-2, REQ-4, RW-2
+    public function close(): void
+    {
+        if (self::$open === $this) {
+            self::$open = null;
+            // A statement that outlives the scope runs in the process's scope, where there is one, on the writer of a
+            // database this scope used the writer of.
+            $process = $this->writerUsed === [] ? null : self::process();
+            foreach ($process === null ? [] : $this->writerUsed as $pair) {
+                $process->markWriter($pair);
+            }
+        }
+        $held = $this->held;
+        $this->held = [];
+        foreach ($held as $h) {
+            $h['pool']->release($h['conn'], false);
+        }
+    }
+
+    /** The scope's connection of `$pool`: checked out at the first call. */
+    // @implements REQ-2
+    public function connection(PdoPool $pool): Connection
+    {
+        $id = spl_object_id($pool);
+        if (!isset($this->held[$id])) {
+            $this->held[$id] = ['pool' => $pool, 'conn' => $pool->acquire()];
+        }
+        return $this->held[$id]['conn'];
+    }
+
+    /** Has the scope a connection of `$pool`? */
+    // @implements REQ-2, TX-16
+    public function holds(PdoPool $pool): bool
+    {
+        return isset($this->held[spl_object_id($pool)]);
+    }
+
+    /**
+     * Let go of `$pool` everywhere: the connection of it the open scope and the process's scope hold, and the
+     * writer marks that name it. Called when the pool is closed.
+     */
+    // @implements REQ-2
+    public static function release(PdoPool $pool): void
+    {
+        foreach ([self::$open, self::$process] as $scope) {
+            if ($scope === null) {
+                continue;
+            }
+            $scope->discard($pool);
+            foreach ($scope->writerUsed as $id => $pair) {
+                if ($pair->reader === $pool || $pair->writer === $pool) {
+                    unset($scope->writerUsed[$id]);
+                }
+            }
+        }
+    }
+
+    /** Drop the scope's connection of `$pool` (poisoned — no reset); the next statement checks out a new one. */
+    // @implements REQ-2, TX-4
+    public function discard(PdoPool $pool): void
+    {
+        $id = spl_object_id($pool);
+        $h = $this->held[$id] ?? null;
+        if ($h !== null) {
+            unset($this->held[$id]);
+            $pool->release($h['conn'], true);
+        }
+    }
+
+    /** The scope has used the writer of the database `$pair`. */
+    // @implements REQ-3, RW-2
+    public function markWriter(ReaderWriterPools $pair): void
+    {
+        $this->writerUsed[spl_object_id($pair)] = $pair;
+    }
+
+    // @implements REQ-3, RW-2
+    public function usedWriter(ReaderWriterPools $pair): bool
+    {
+        return isset($this->writerUsed[spl_object_id($pair)]);
     }
 }
 
@@ -751,14 +817,15 @@ final class WriterStickyClock
 
 /**
  * The routing configuration a {@see RoutingExecutionContext} carries to complete its
- * `connectionFor(intent)` resolution (steps 2-4): the multi-DB {@see ConnectionRegistry} + the
- * {@see WriterStickyClock}. Mirrors the TS {@see RoutingConfig}.
+ * `connectionFor(intent)` resolution (steps 2-4): the multi-DB {@see ConnectionRegistry}. Mirrors the TS {@see RoutingConfig}.
  */
+// @implements RW-1, GEN-6
 final class RoutingConfig
 {
+    /** The connections statements are routed to. */
+    // @implements RW-1, GEN-6
     public function __construct(
         public readonly ConnectionRegistry $registry,
-        public readonly WriterStickyClock $sticky,
     ) {
     }
 }
@@ -770,19 +837,24 @@ final class RoutingConfig
  *
  *   1. **named-DB** (`intent.db`) selects the {@see ReaderWriterPools} pair (loud on unknown name).
  *   2. within that pair: a WRITE ⇒ the writer pool.
- *   3. a READ in a {@see withWriter()} scope OR within writer-sticky ⇒ the writer pool (read-your-writes).
+ *   3. a READ in a {@see withWriter()} scope of that database, OR in a request scope
+ *      ({@see ConnectionScope}) that already used this database's writer ⇒ the writer pool (read-your-writes).
+ *      A scope marks the database as writer-used whenever this resolves to the writer.
  *   4. otherwise a READ ⇒ the reader pool.
  *
  * Single-pool (reader === writer) ⇒ every branch returns the same pool (backward-compat).
+ *
+ * @internal
  */
+// @implements RW-1, RW-2, REQ-3, RW-3, GEN-6
 function resolvePool(StatementIntent $intent, RoutingConfig $routing): PdoPool
 {
     $pair = $routing->registry->pairFor($intent->db);
-    if ($intent->write) {
-        return $pair->writer; // writes always to the writer
-    }
-    if (inWriterScope() || $routing->sticky->isSticky()) {
-        return $pair->writer; // read-your-writes
+    $scope = ConnectionScope::current();
+    if ($intent->write || inWriterScope($intent->db) || $scope->usedWriter($pair)) {
+        // The writer; the database then stays on its writer until the scope ends.
+        $scope->markWriter($pair);
+        return $pair->writer;
     }
     return $pair->reader; // plain read → reader
 }
@@ -791,7 +863,7 @@ function resolvePool(StatementIntent $intent, RoutingConfig $routing): PdoPool
 
 /**
  * A {@see ExecutionContext} that completes `connectionFor(intent)`'s steps 2-4 (reader/writer split,
- * writer-sticky/withWriter, named-DB routing) from a {@see RoutingConfig}. The tx-pin (step 1) is
+ * withWriter, named-DB routing) from a {@see RoutingConfig}. The tx-pin (step 1) is
  * inherited from the base {@see ExecutionContext}: a tx-scoped ctx's pinned connection is resolved
  * FIRST, so a named-DB transaction runs entirely on ONE pinned writer conn — and a statement naming a
  * DIFFERENT database is rejected there rather than routed.
@@ -801,11 +873,14 @@ function resolvePool(StatementIntent $intent, RoutingConfig $routing): PdoPool
  * releases it — the PHP analogue of the TS `PooledAsyncContext.connectionFor` acquire/run/release, with
  * PHP's release running SYNCHRONOUSLY after the statement via a {@see RoutedConnection} wrapper.
  *
- * `withConnection` (the tx pin) preserves the routing so a read issued AFTER the tx (writer-sticky)
+ * `withConnection` (the tx pin) preserves the routing so a read issued AFTER the tx (on the writer the scope used)
  * still routes. Inside the tx the pinned connection serves every statement of the tx's own database — an unnamed one, or
  * one naming the connection the tx opened on; a statement naming a DIFFERENT database is rejected
  * ({@see assertTxDbAgrees()}) — a transaction cannot span two databases.
+ *
+ * @internal
  */
+// @implements RW-1, GEN-6
 final class RoutingExecutionContext extends ExecutionContext
 {
     /**
@@ -816,6 +891,7 @@ final class RoutingExecutionContext extends ExecutionContext
      *        rides here — the php analogue of the go / python / rust ctx `connection` field and of the TS
      *        ALS pin's own name. {@see connectionFor()} compares the two.
      */
+    // @implements RW-1, GEN-6
     public function __construct(
         PdoDriver $driver,
         MiddlewareChain $middleware,
@@ -833,18 +909,30 @@ final class RoutingExecutionContext extends ExecutionContext
      * ctx over this config resolves its statements through the same registry and so joins it, while a ctx
      * over another config does not.
      */
+    // @implements TX-10-2
     public function pinOwner(): object
     {
         return $this->routing;
     }
 
-    /** The routing config (so the tx runtime can reach the registry/sticky clock). */
+    /** The routing config (so the tx runtime can reach the registry). */
+    // @implements RW-1
     public function routing(): RoutingConfig
     {
         return $this->routing;
     }
 
+    /** Derive a ctx of the database `$connection` that runs outside the transactions that are open. */
+    // @implements GEN-6, MDB-1
+    public function outsideTransactions(?string $connection): self
+    {
+        $ctx = new self($this->driver(), $this->middleware, $this->routing, null, $this->readOnly(), $connection);
+        $ctx->outside = true;
+        return $ctx;
+    }
+
     /** The NAMED database this ctx's transaction opened on (`null` ⇒ the default connection). */
+    // @implements GEN-6
     public function connectionName(): ?string
     {
         return $this->connection;
@@ -858,6 +946,7 @@ final class RoutingExecutionContext extends ExecutionContext
      * (applying session config), runs the statement, and releases it (session reset) — one acquire per
      * statement, mirroring the TS per-statement owned-connection wrapper.
      */
+    // @implements RW-1, GEN-6, TX-10-2
     public function connectionFor(StatementIntent $intent): Connection
     {
         // STEP 1 (§3): the tx-owned (pinned) connection, for every statement of the tx's own database (a statement
@@ -875,25 +964,26 @@ final class RoutingExecutionContext extends ExecutionContext
             assertTxDbAgrees($intent->db, $this->connection);
             return $pinned;
         }
-        $outer = outerTransaction($this);
-        if ($outer !== null) {
+        $outer = TxAmbient::for($this, $intent->db);
+        if ($outer?->inTransaction() === true) {
             return $outer->connectionFor($intent); // resolve the ambient tx's pinned connection
         }
-        // STEPS 2-4 (§3): named-DB → reader/writer split → writer-sticky/withWriter. `resolvePool`
+        // STEPS 2-4 (§3): named-DB → reader/writer split → withWriter. `resolvePool`
         // returns WHICH pool serves this intent; the returned wrapper acquires/runs/releases one owned
         // connection per statement (per-statement acquire, mirroring the TS wrapper).
         $pool = resolvePool($intent, $this->routing);
-        return new RoutedConnection($pool);
+        return new RoutedConnection($pool, ConnectionScope::current());
     }
 
     /**
      * Derive a tx-scoped ctx pinning `$conn` — preserving the routing config + read-only marker so a
-     * writer-sticky read AFTER the tx still routes. Overrides the base so the derived ctx is a
+     * read AFTER the tx still routes. Overrides the base so the derived ctx is a
      * {@see RoutingExecutionContext} (not a plain one).
      */
+    // @implements RW-1, GEN-6
     public function withConnection(Connection $conn, bool $tx): ExecutionContext
     {
-        return new RoutingExecutionContext(
+        $derived = new RoutingExecutionContext(
             $this->driver(),
             $this->middleware,
             $this->routing,
@@ -901,6 +991,8 @@ final class RoutingExecutionContext extends ExecutionContext
             $this->readOnly(),
             $this->connection,
         );
+        $derived->given = $this->given;
+        return $derived;
     }
 
     /**
@@ -911,6 +1003,13 @@ final class RoutingExecutionContext extends ExecutionContext
      * failed the agreement check ({@see assertTxDbAgrees()}) and one naming the DEFAULT ran on B — both
      * halves of #217 reopened, reachable from {@see withWriter()} (which derives exactly this ctx).
      */
+    // @implements TX-9
+    public function callerTransaction(): bool
+    {
+        return false; // the pools are this runtime's own
+    }
+
+    // @implements RW-3, GEN-6
     public function withReadOnly(): ExecutionContext
     {
         return new RoutingExecutionContext(
@@ -925,59 +1024,81 @@ final class RoutingExecutionContext extends ExecutionContext
 }
 
 /**
- * A {@see Connection} view over a resolved {@see PdoPool}: each `execute`/`run` `acquire()`s a
- * connection from the pool (applying the config's session statements), runs the statement, and
- * `release()`s it (running the reset statements so a persistent-PDO reuse does not leak session state).
- * On a statement error the connection is released DESTROYED (poisoned — e.g. a fired statement timeout
- * aborted it), skipping the reset. This is the PHP analogue of the TS
- * `PooledAsyncContext.connectionFor` per-statement acquire/run/release wrapper.
+ * A {@see Connection} view over a resolved {@see PdoPool}. It runs every statement on the scope's
+ * ({@see ConnectionScope}) one connection of the pool, which `acquire()`s it at the first statement (applying
+ * the config's session statements) and `release()`s it when the scope ends (running the reset statements so a
+ * persistent-PDO reuse does not leak session state). When a statement fails because the connection failed
+ * ({@see isConnectionError()}), the connection is dropped DESTROYED, skipping the reset, and the next
+ * statement checks out a new one; any other SQL failure keeps the same connection.
+ *
+ * @internal
  */
+// @implements REQ-2
 final class RoutedConnection implements Connection
 {
-    public function __construct(private readonly PdoPool $pool)
+    // @implements REQ-2
+    public function __construct(private readonly PdoPool $pool, private readonly ConnectionScope $scope)
     {
     }
 
-    public function execute(string $sql, array $params): array
+    /**
+     * @template T
+     * @param callable(Connection): T $f
+     * @return T
+     */
+    // @implements REQ-2
+    private function on(callable $f): mixed
     {
-        $conn = $this->pool->acquire();
         try {
-            $rows = $conn->execute($sql, $params);
+            return $f($this->scope->connection($this->pool));
         } catch (\Throwable $e) {
-            $this->pool->release($conn, true); // poisoned (e.g. aborted-by-timeout) — skip reset, drop it
+            // Only a failed connection is dropped (no reset); an SQL failure leaves the connection usable.
+            if (isConnectionError($e)) {
+                $this->scope->discard($this->pool);
+            }
             throw $e;
         }
-        $this->pool->release($conn, false);
-        return $rows;
     }
 
-    public function run(string $sql, array $params): RunInfo
+    /**
+     * The server may have closed a connection that is open since an earlier scope, which the first statement of this one tells:
+     * a read that can be sent again ({@see isResendableStatement()}) runs once more, on another connection.
+     */
+    // @implements REQ-2, TX-8, TX-16
+    public function execute(string $sql, array $params, ?ReadSpec $spec = null): array
     {
-        $conn = $this->pool->acquire();
+        $first = !$this->scope->holds($this->pool);
+        $kept = false;
+        $read = static function (Connection $c) use ($sql, $params, $spec, $first, &$kept): array {
+            $kept = $first && $c instanceof PdoDriver && $c->isOpen();
+            return $spec === null ? $c->execute($sql, $params) : $c->execute($sql, $params, $spec);
+        };
         try {
-            $info = $conn->run($sql, $params);
+            return $this->on($read);
         } catch (\Throwable $e) {
-            $this->pool->release($conn, true);
-            throw $e;
+            if (!$kept || !isConnectionError($e) || !isResendableStatement($sql)) {
+                throw $e;
+            }
+            return $this->on($read);
         }
-        $this->pool->release($conn, false);
-        return $info;
     }
 
+    // @implements REQ-2
+    public function run(string $sql, array $params, bool $byHand = false): RunInfo
+    {
+        return $this->on(static fn (Connection $c): RunInfo => $byHand ? $c->run($sql, $params, true) : $c->run($sql, $params));
+    }
+
+    // @implements REQ-2
     public function control(string $sql): void
     {
         // Phase D #96: a runtime tx-control statement. In a routed deployment tx-control is issued on
         // the PINNED tx connection (a {@see TxConnectionAdapter}, which wins in `connectionFor`), so
         // this non-tx routed path is not the tx-control terminal in practice; it is implemented
         // faithfully (acquire → control → release) to satisfy the {@see Connection} contract.
-        $conn = $this->pool->acquire();
-        try {
-            $conn->control($sql);
-        } catch (\Throwable $e) {
-            $this->pool->release($conn, true);
-            throw $e;
-        }
-        $this->pool->release($conn, false);
+        $this->on(static function (Connection $c) use ($sql): void {
+            $c->control($sql);
+        });
     }
 }
 
@@ -989,35 +1110,47 @@ final class RoutedConnection implements Connection
  *
  * In PHP a factory constructs a `\PDO` from the config's connection params and applies the CONSTRUCTION
  * knobs that ARE meaningful here — `keepAlive` → {@see PDO::ATTR_PERSISTENT} (a warm persistent
- * connection) and `connectTimeoutMillis` → {@see PDO::ATTR_TIMEOUT}. Pool sizing (`minPool`/`maxPool`),
- * `idleTimeoutMillis` and `keepAliveInitialDelayMillis` are N/A in PHP (no in-process pool / no
- * per-probe TCP keepalive delay in \PDO — see the file docblock) and are NOT read by
+ * connection), `connectTimeoutMillis` → {@see PDO::ATTR_TIMEOUT}. Pool sizing (`minPool`/`maxPool`),
+ * `idleTimeoutMillis` and `keepAliveInitialDelayMillis` are N/A in PHP (no in-process pool / no per-probe TCP
+ * keepalive delay in \PDO — see the file docblock) and are NOT read by
  * {@see PdoPoolFactory} — they are inert by construction, not by a silently-dropped knob.
  *
  * `$role` ('reader'|'writer') lets a factory build a distinct replica connection for the reader vs. the
  * writer (a real reader/writer split would target different hosts via role-varied config); a factory
  * that returns the SAME pool for both roles collapses to single-pool (reader === writer).
  */
+// @implements CONF-1, CONF-8
 interface PoolFactory
 {
     /**
+     * Build the pool of one role (`reader` or `writer`) from the resolved config, with its closer.
+     *
      * @return array{pool: PdoPool, close: PoolCloser}
      */
+    // @implements CONF-1, CONF-8
     public function build(ResolvedConnectionConfig $config, string $role): array;
 }
 
 /** A pool CLOSER — closes a pool's underlying connection(s) (PHP: drop the last \PDO ref via the holder). */
+// @implements CONF-1-1
 final class PoolCloser
 {
     /** @var callable():void */
     private $close;
 
-    /** @param callable():void $close */
+    /**
+     * A closer that runs `$close`.
+     *
+     * @param callable():void $close
+     */
+    // @implements CONF-1-1
     public function __construct(callable $close)
     {
         $this->close = $close;
     }
 
+    /** Close the pool. */
+    // @implements CONF-1-1
     public function __invoke(): void
     {
         ($this->close)();
@@ -1028,76 +1161,142 @@ final class PoolCloser
  * The reference {@see PoolFactory} for `\PDO` (PG / MySQL / SQLite). Constructs a `\PDO` from the
  * {@see ResolvedConnectionConfig} connection params, applying `keepAlive` → {@see PDO::ATTR_PERSISTENT}
  * (the PHP analogue of a warm pooled connection) and `connectTimeoutMillis` → {@see PDO::ATTR_TIMEOUT}
- * AT CONSTRUCTION. Wraps it in a {@see PdoDriver} and a {@see ConfiguredPdoPool} so the SESSION knobs (queryTimeout/searchPath/charset) apply on checkout.
- * For PG it returns a {@see PgLivePdo} (`$N`→`?` placeholder rewrite); for MySQL a {@see MysqlLivePdo}
- * (RETURNING emulation) — so the routed pools carry the SAME dialect adaptation the LiveDb path does.
+ * at construction, which is at the first use of the pool. Wraps it in a {@see PdoDriver} and a {@see PlainPdoPool}; the session knobs (queryTimeout/searchPath/charset) are set at construction.
+ * PostgreSQL gets a {@see PgLivePdo} (a `\PDO` that takes `$N` placeholders); MySQL and SQLite get a plain `\PDO`.
  *
- * Pool sizing (`minPool`/`maxPool`), `idleTimeoutMillis` + `keepAliveInitialDelayMillis` are N/A in PHP
- * and are NOT read here (documented; see the file docblock) — no in-process pool to cap or to hold idle
- * connections, no per-probe keepalive delay.
+ * Pool sizing (`minPool`/`maxPool`), `idleTimeoutMillis` + `keepAliveInitialDelayMillis` are N/A in PHP and are NOT read here
+ * (documented; see the file docblock) — no in-process pool to cap, no per-probe keepalive delay.
  *
  * A caller may inject a pre-built `\PDO` (e.g. a shared test connection over the docker port) via
  * {@see PdoPoolFactory::forExisting()} so the reader/writer pair can wrap the SAME live connection —
  * routing is then observable independently of a real replica split (as the TS recording pools do).
  */
+// @implements CONF-1, CONF-8
 final class PdoPoolFactory implements PoolFactory
 {
     /** @var (callable(ResolvedConnectionConfig, string): \PDO)|null an override that supplies the \PDO. */
     private $connect;
 
     /**
+     * A factory of `\PDO` pools.
+     *
      * @param (callable(ResolvedConnectionConfig, string): \PDO)|null $connect override the \PDO construction
      *        (e.g. wrap a shared/existing connection). Default: construct from the config.
      */
+    // @implements CONF-1
     public function __construct(?callable $connect = null)
     {
         $this->connect = $connect;
     }
 
+    /** Once a request: PDO has no way to stop a statement of SQLite. */
+    // @implements TX-6-1
+    private static function warnNoSqliteTimeout(): void
+    {
+        static $warned = false;
+        if (!$warned) {
+            $warned = true;
+            \error_log('litedbmodel: queryTimeout is not applied to SQLite: PDO cannot stop a statement');
+        }
+    }
+
     /** A factory that hands out an EXISTING `\PDO` for BOTH roles (single-pool over a shared connection). */
+    // @implements RW-1, CONF-1
     public static function forExisting(\PDO $pdo): PdoPoolFactory
     {
         return new PdoPoolFactory(static fn (ResolvedConnectionConfig $c, string $role): \PDO => $pdo);
     }
+    /** The pool of `$role` with its closer. Its `\PDO` (the override given to the constructor, else one made from `$config`) is opened at the first use. */
 
+    // @implements CONF-1, CONF-8
     public function build(ResolvedConnectionConfig $config, string $role): array
     {
         $open = fn (): \PDO => $this->connect !== null ? ($this->connect)($config, $role) : self::connectFromConfig($config);
-        $driver = new PdoDriver($open(), $open);
-        $pool = new ConfiguredPdoPool($driver, $config);
-        // \PDO has no explicit close; dropping the last ref closes it. The closer holds the driver ref
-        // (keeping the \PDO alive) and drops it on close() → GC closes the connection.
-        $held = $driver;
-        $close = new PoolCloser(static function () use (&$held): void {
-            $held = null; // drop the last ref → the \PDO is closed by GC.
-        });
-        return ['pool' => $pool, 'close' => $close];
+        if ($config->driver === 'sqlite' && $config->queryTimeout > 0) {
+            self::warnNoSqliteTimeout();
+        }
+        // A TLS path that is no file, under which no connection can be made, fails at the setup, before the first use.
+        $ssl = $this->connect === null && $config->driver === 'mysql' ? $config->mysql?->ssl : null;
+        if ($ssl !== null && self::namesNoFile($ssl->rejectUnauthorized ? $ssl->ca : null, $ssl->cert, $ssl->key)) {
+            throw self::tlsPathFailure(0);
+        }
+        $driver = new PdoDriver(null, $open);
+        $pool = new PlainPdoPool($driver, $config->driver);
+        return ['pool' => $pool, 'close' => new PoolCloser($driver->close(...))];
+    }
+
+    /**
+     * One `-c name=value` of the PostgreSQL `options` startup parameter. The value is escaped for libpq's
+     * options syntax: a whitespace character or a backslash is preceded by a backslash, so a value such as
+     * `app, public` stays one value.
+     */
+    // @implements CONF-8
+    private static function pgStartupOption(string $name, string $value): string
+    {
+        return "-c {$name}=" . preg_replace('/[\s\\\\]/', '\\\\$0', $value);
     }
 
     /**
      * Construct a `\PDO` from the config's connection params, applying `keepAlive` →
      * {@see PDO::ATTR_PERSISTENT} and, for the server dialects, `connectTimeoutMillis` →
-     * {@see PDO::ATTR_TIMEOUT} (whole seconds, rounded up) at construction. PG → {@see PgLivePdo},
-     * MySQL → {@see MysqlLivePdo} (the dialect-adapting subclasses), SQLite → a plain `\PDO` (where
-     * `ATTR_TIMEOUT` is the busy-lock wait, not a connect bound, so it is not set).
+     * {@see PDO::ATTR_TIMEOUT} (whole seconds, rounded up) at construction. PG → {@see PgLivePdo}, MySQL and SQLite → a
+     * plain `\PDO`. On SQLite `ATTR_TIMEOUT` is the busy-lock wait, not a connect bound: it is set from
+     * `busyTimeoutMillis`, when that is given.
      */
-    private static function connectFromConfig(ResolvedConnectionConfig $config): \PDO
+    // @implements CONF-1, CONF-8, CONF-2, CONF-5, CONF-10, TX-12, TX-12-01
+    public static function connectFromConfig(ResolvedConnectionConfig $config): \PDO
     {
         $opts = [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION];
         // keepAlive → a persistent connection (the PHP analogue of a warm pooled connection).
         if ($config->keepAlive) {
-            $opts[\PDO::ATTR_PERSISTENT] = true;
+            // PDO shares a persistent connection by DSN, user and password. What MySQL is given beside them joins that key.
+            $opts[\PDO::ATTR_PERSISTENT] = $config->driver === 'mysql' ? hash('sha256', serialize([$config->mysql, $config->charset, $config->queryTimeout])) : true;
         }
         $connectTimeoutSeconds = (int) ceil($config->connectTimeoutMillis / 1000);
         switch ($config->driver) {
             case 'postgres':
                 $dsn = "pgsql:host={$config->host};port={$config->port};dbname={$config->database}";
+                $dsn .= $config->postgres?->dsnParameters() ?? '';
+                // queryTimeout / searchPath / charset travel with the connection startup: no statement is run for them.
+                $startup = [];
+                if ($config->queryTimeout > 0) {
+                    $startup[] = self::pgStartupOption('statement_timeout', (string) $config->queryTimeout);
+                }
+                if ($config->searchPath !== null) {
+                    $startup[] = self::pgStartupOption('search_path', $config->searchPath);
+                }
+                if ($startup !== []) {
+                    // The options string is quoted in the DSN: `\` and `'` are escaped there.
+                    $dsn .= ";options='" . addcslashes(implode(' ', $startup), "\\'") . "'";
+                }
+                if ($config->charset !== null) {
+                    // A parameter of its own: a connection pooler may refuse `options`.
+                    $dsn .= ";client_encoding='" . addcslashes($config->charset, "\\'") . "'";
+                }
                 $opts[\PDO::ATTR_TIMEOUT] = $connectTimeoutSeconds;
-                return new PgLivePdo($dsn, (string) $config->user, (string) $config->password, $opts);
+                $open = static fn (): PgLivePdo => new PgLivePdo($dsn, (string) $config->user, (string) $config->password, $opts);
+                if ($config->keepAlive) {
+                    // PDO opens another connection in the place of a persistent one that broke while nobody used it. For one of
+                    // PostgreSQL it reads what the server sent, no more than a part at a time: the first time what the server
+                    // said, the second the end of the connection. Nothing is sent. For one of MySQL it asks the server.
+                    $open();
+                }
+                return $open();
             case 'mysql':
                 $dsn = "mysql:host={$config->host};port={$config->port};dbname={$config->database}";
                 $opts[\PDO::ATTR_TIMEOUT] = $connectTimeoutSeconds;
                 $opts[\PDO::ATTR_EMULATE_PREPARES] = false;
+                // One init statement, made with the connection, sets the configured character set and query timeout.
+                $init = array_filter([
+                    $config->charset !== null ? "NAMES {$config->charset}" : null,
+                    $config->queryTimeout > 0 ? "SESSION max_execution_time = {$config->queryTimeout}" : null,
+                ]);
+                if ($init !== []) {
+                    $opts[\PDO::MYSQL_ATTR_INIT_COMMAND] = 'SET ' . implode(', ', $init);
+                }
+                // An UPDATE's affected-row count is the number of rows it matched, as on the TypeScript connection.
+                $opts[LiveDb::mysqlFoundRows()] = true;
+                $opts += $config->mysql?->pdoAttributes() ?? [];
                 // connectTimeoutMillis = 0 (no limit): pdo_mysql reads ATTR_TIMEOUT 0 as "none given"
                 // and bounds the TCP connect by default_socket_timeout, so that ini is lifted to -1 (no
                 // limit) for this construction only.
@@ -1105,19 +1304,55 @@ final class PdoPoolFactory implements PoolFactory
                     ? ini_set('default_socket_timeout', '-1')
                     : false;
                 try {
-                    $pdo = new MysqlLivePdo($dsn, (string) $config->user, (string) $config->password, $opts);
+                    return new \PDO($dsn, (string) $config->user, (string) $config->password, $opts);
+                } catch (\PDOException $e) {
+                    throw self::mysqlFailure($e, $config->mysql?->ssl);
                 } finally {
                     if (is_string($previousSocketTimeout)) {
                         ini_set('default_socket_timeout', $previousSocketTimeout);
                     }
                 }
-                $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [MysqlReturningStatement::class, [$pdo]]);
-                return $pdo;
             case 'sqlite':
-                return new \PDO("sqlite:{$config->database}", null, null, $opts);
+                if ($config->busyTimeoutMillis !== null) {
+                    $opts[\PDO::ATTR_TIMEOUT] = (int) ceil($config->busyTimeoutMillis / 1000);
+                }
+                $sqlite = new \PDO("sqlite:{$config->database}", null, null, $opts);
+                $sqlite->exec('PRAGMA foreign_keys = ON');
+                return $sqlite;
             default:
                 throw new \RuntimeException("scp connection routing: unknown driver '{$config->driver}'");
         }
+    }
+
+    /**
+     * What a failed MySQL connection throws: `$e`, or, when one of the TLS settings is not a file, a failure with a
+     * fixed text and no previous one. It keeps the number of `$e`.
+     */
+    // @implements CONF-2
+    private static function mysqlFailure(\PDOException $e, ?MysqlSsl $ssl): \PDOException
+    {
+        return $ssl !== null && self::namesNoFile($ssl->ca, $ssl->cert, $ssl->key) ? self::tlsPathFailure((int) $e->getCode()) : $e;
+    }
+
+    // @implements CONF-2
+    private static function namesNoFile(?string ...$paths): bool
+    {
+        foreach ($paths as $path) {
+            if ($path !== null && !@is_file($path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // @implements CONF-2
+    private static function tlsPathFailure(int $number): \PDOException
+    {
+        $failure = new \PDOException(
+            'scp mysql: cannot connect: `ssl.ca`, `ssl.cert` and `ssl.key` take the path of a PEM file',
+        );
+        $failure->errorInfo = ['HY000', $number, null];
+        return $failure;
     }
 }
 
@@ -1129,8 +1364,11 @@ final class PdoPoolFactory implements PoolFactory
  * `$separateWriter = true` asks the factory for a DISTINCT writer pool (reader/writer replica split);
  * otherwise the factory's reader pool is reused as the writer (single-pool, reader === writer).
  */
+// @implements CONF-1
 final class ConnectionSetup
 {
+    /** One connection: its pool factory, settings (null: the defaults), name (null: the default one), and whether the writer gets a pool of its own. */
+    // @implements CONF-1
     public function __construct(
         public readonly PoolFactory $poolFactory,
         public readonly ?ConnectionConfig $config = null,
@@ -1145,8 +1383,11 @@ final class ConnectionSetup
  * `close()` that shuts every constructed pool (closeAllPools). Mirrors the TS `buildRoutingConfig`
  * result `{ routing, close }`.
  */
+// @implements CONF-1, CONF-1-1
 final class RoutingSetup
 {
+    /** The routing config to run on, and the closer of the pools it was built with. */
+    // @implements CONF-1, CONF-1-1
     public function __construct(
         public readonly RoutingConfig $routing,
         public readonly PoolCloser $close,
@@ -1154,6 +1395,7 @@ final class RoutingSetup
     }
 
     /** Close every constructed pool (the closeAllPools surface). */
+    // @implements CONF-1-1
     public function closeAllPools(): void
     {
         ($this->close)();
@@ -1164,20 +1406,17 @@ final class RoutingSetup
  * The C3 `setConfig` — {@see buildRoutingConfig()}'s PHP name. Build a {@see RoutingConfig} from one or
  * more {@see ConnectionSetup}s (the one named `default`, or the first unnamed, is the default
  * connection). For each setup: resolve the config, CALL its {@see PoolFactory} to construct the
- * pool(s) — so `keepAlive` is applied at construction — then the pools carry the SESSION knobs
- * (queryTimeout/searchPath/charset) via {@see ConfiguredPdoPool} on checkout. Mirrors the TS
- * `buildRoutingConfig`.
+ * pool(s) — so `keepAlive` and the session knobs (queryTimeout/searchPath/charset) are applied at
+ * construction. Mirrors the TS `buildRoutingConfig`.
  *
  * (PHP honesty: pool SIZING `minPool`/`maxPool` is N/A here — see the file docblock — so unlike the TS
  * reference there is no "sizing is the sole cap" step. `keepAlive` is the meaningful construction knob.)
  *
  * @param list<ConnectionSetup> $setups
  */
+// @implements CONF-1, RW-1, GEN-6
 function setConfig(
     array $setups,
-    bool $useWriterAfterTransaction = true,
-    int $writerStickyDuration = 5000,
-    ?callable $now = null,
 ): RoutingSetup {
     if (count($setups) === 0) {
         throw new \RuntimeException('scp setConfig: at least one connection setup is required');
@@ -1200,12 +1439,10 @@ function setConfig(
         }
         $builder->add($s->name ?? DEFAULT_CONNECTION, $pair);
     }
-    $routing = new RoutingConfig(
-        $builder->build(),
-        new WriterStickyClock($useWriterAfterTransaction, $writerStickyDuration, $now),
-    );
+    $routing = new RoutingConfig($builder->build());
     $close = new PoolCloser(static function () use ($closers): void {
-        // Close every DISTINCT closer (deduped by identity), tolerating individual failures.
+        // Close every DISTINCT closer (deduped by identity), then throw the first failure (if any).
+        $first = null;
         $seen = [];
         foreach ($closers as $c) {
             $id = spl_object_id($c);
@@ -1215,9 +1452,12 @@ function setConfig(
             $seen[$id] = true;
             try {
                 ($c)();
-            } catch (\Throwable) {
-                // best-effort close.
+            } catch (\Throwable $e) {
+                $first ??= $e;
             }
+        }
+        if ($first !== null) {
+            throw $first;
         }
     });
     return new RoutingSetup($routing, $close);
@@ -1225,17 +1465,15 @@ function setConfig(
 
 /**
  * Alias for {@see setConfig()} under the TS reference's name, for callers mirroring the TS surface
- * (`buildRoutingConfig(setups, stickyOpts)`). Same behavior.
+ * (`buildRoutingConfig(setups)`). Same behavior.
  *
  * @param list<ConnectionSetup> $setups
  */
+// @implements CONF-1, RW-1, GEN-6
 function buildRoutingConfig(
     array $setups,
-    bool $useWriterAfterTransaction = true,
-    int $writerStickyDuration = 5000,
-    ?callable $now = null,
 ): RoutingSetup {
-    return setConfig($setups, $useWriterAfterTransaction, $writerStickyDuration, $now);
+    return setConfig($setups);
 }
 
 /**
@@ -1244,6 +1482,7 @@ function buildRoutingConfig(
  * backing driver is used for the base ctx's `driver()` (the non-routed tx accessor); routing resolves
  * the actual per-statement pool from the registry. Convenience over the ctor.
  */
+// @implements RW-1
 function routingContext(RoutingConfig $routing, ?MiddlewareChain $middleware = null): RoutingExecutionContext
 {
     // The base ctx's driver() is the DEFAULT connection's writer backing driver — the tx path's
@@ -1264,15 +1503,16 @@ function routingContext(RoutingConfig $routing, ?MiddlewareChain $middleware = n
  *     in-body statement — read or write — runs on that ONE connection, and so does one naming THAT
  *     connection. One naming a DIFFERENT database is REJECTED ({@see assertTxDbAgrees()}): a transaction
  *     cannot span two databases, so running it on this one would be the wrong database, silently (#217).
- *   - **C1 writer-sticky mark**: on a SUCCESSFUL commit it `mark()`s the {@see WriterStickyClock}, so
- *     reads issued AFTER the tx (within `writerStickyDuration`) route to the writer pool
- *     (read-your-writes). A `rollbackOnly` (dry-run) tx committed NOTHING ⇒ it does NOT arm stickiness.
+ *   - **C1 the writer of the scope**: the request scope marks the database as writer-used, so reads issued AFTER the
+ *     tx route to the writer pool until the scope ends (read-your-writes); the next scope starts on the reader.
  *
  * It delegates to the base {@see transaction()} on a ctx whose base `driver()` is the target
- * connection's writer backing driver (so `withTransactionDecided` BEGINs on the right `\PDO`).
+ * connection's writer backing driver (so `withTransactionDecided` BEGINs on the right `\PDO`). Outside a request
+ * scope, where the process is not one, the transaction is a request scope of its own ({@see ConnectionScope::within()}).
  *
  * @param callable():mixed $fn
  */
+// @implements RW-1, GEN-6, TX-10-2, REQ-3, TX-4
 function routedTransaction(
     RoutingExecutionContext $ctx,
     callable $fn,
@@ -1280,49 +1520,68 @@ function routedTransaction(
     string $dialectName = 'postgres',
     ?string $connection = null,
 ): mixed {
-    // NESTED-TX JOIN: already inside a tx on this config ⇒ the base transaction() joins the outer; sticky
-    // is armed by the outer's commit. Delegate straight through (no re-pin, no double-mark). One that names
-    // another database is refused.
-    $outer = outerTransaction($ctx);
-    if ($outer !== null) {
-        if ($outer instanceof RoutingExecutionContext) {
-            assertTxDbAgrees($connection ?? $ctx->connectionName(), $outer->connectionName());
-        }
-        return transaction($ctx, $fn, $options, $dialectName);
+    // NESTED-TX JOIN: already inside a tx on this database ⇒ the base transaction() joins the outer, which
+    // already holds the writer. One on another database is not this one's, so this call opens its own.
+    OpenRanges::check(); // before a connection is taken for it
+    $open = TxAmbient::transaction($ctx, $connection);
+    if ($open !== null) {
+        return transaction($open, $fn, $options, $dialectName);
     }
+    return ConnectionScope::within(static fn (): mixed => openedTransaction($ctx, $fn, $options, $dialectName, $connection));
+}
 
+/**
+ * The transaction {@see routedTransaction()} opens on the writer of the database `$connection` names, in the scope
+ * statements run in.
+ *
+ * @param callable():mixed $fn
+ * @internal
+ */
+// @implements RW-1, TX-10
+function openedTransaction(RoutingExecutionContext $ctx, callable $fn, ?TransactionOptions $options, string $dialectName, ?string $connection): mixed
+{
     $opts = $options ?? new TransactionOptions();
     // C2: the tx BEGINs on the target connection's WRITER pool's backing driver (named-DB pin). The whole
     // named-DB tx runs on ONE writer \PDO: every UNNAMED in-body statement resolves the pinned connection
     // (STEP 1), one naming THIS connection does too, and one naming a DIFFERENT database is REJECTED — a
     // transaction cannot span two databases. The name rides on the tx ctx so STEP 1 can tell them apart.
     $writerPool = $ctx->routing()->registry->pairFor($connection)->writer;
+    $given = $opts->connection;
+    $writerDriver = $given instanceof \PDO ? new PdoDriver($given) : $writerPool->backingDriver();
     $txCtx = new RoutingExecutionContext(
-        $writerPool->backingDriver(),
+        $writerDriver,
         $ctx->middleware,
         $ctx->routing(),
         null,
         false,
         $connection,
     );
+    $txCtx->given = $given;
+    if ($given instanceof AcquiredConnection) {
+        $given->assertFor($connection);
+    }
 
-    // The tx's connection is CHECKED OUT of the writer pool, as every routed statement's is
-    // ({@see RoutedConnection}): `acquire()` applies the config's session statements (queryTimeout /
-    // searchPath / charset) on the `\PDO` the tx then BEGINs on, and `release()` resets them after it —
-    // DESTROYED (reset skipped) when the tx failed, the same rule a failed routed statement follows.
-    $conn = $writerPool->acquire();
+    // The tx's connection is the scope's ({@see ConnectionScope}) connection of the writer pool, as every
+    // routed statement's is ({@see RoutedConnection}): its `acquire()` applied the config's session statements
+    // (queryTimeout / searchPath / charset) on the `\PDO` the tx then BEGINs on. The tx does not return it at
+    // COMMIT — the scope does — and the database stays on its writer until then. It is dropped DESTROYED
+    // (reset skipped) only when the tx left it unusable, the same rule a failed routed statement follows.
+    $scope = ConnectionScope::current();
+    $scope->markWriter($ctx->routing()->registry->pairFor($connection));
+    if ($given instanceof \PDO) {
+        return transaction($txCtx, $fn, $opts, $dialectName);
+    }
+    $scope->connection($writerPool);
+    if ($given instanceof AcquiredConnection) {
+        $given->assertOn($writerDriver);
+    }
     try {
-        $result = transaction($txCtx, $fn, $opts, $dialectName);
+        return transaction($txCtx, $fn, $opts, $dialectName);
     } catch (\Throwable $e) {
-        $writerPool->release($conn, true);
+        // Keep the scope's connection unless it is unusable: a failed connection, or a BEGIN or ROLLBACK that failed.
+        if (isConnectionError($e) || $writerDriver->lastTxUnusable()) {
+            $scope->discard($writerPool);
+        }
         throw $e;
     }
-    $writerPool->release($conn, false);
-    // C1 writer-sticky: a COMMITTED tx arms the sticky clock (a rollbackOnly dry-run committed nothing),
-    // unless this tx opted out per-transaction (#134 — `useWriterAfterTransaction: false`). The GLOBAL
-    // setting still wins the other way: mark() is a no-op on a clock the deployment disabled.
-    if (!$opts->rollbackOnly && $opts->useWriterAfterTransaction) {
-        $ctx->routing()->sticky->mark();
-    }
-    return $result;
 }

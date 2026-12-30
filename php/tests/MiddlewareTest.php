@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace LiteDbModel\Runtime\Tests;
 
 use LiteDbModel\Runtime\Connection;
-use LiteDbModel\Runtime\ConnectionRegistry;
+use LiteDbModel\Runtime\ConnectionRegistryBuilder;
 use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\ExecutionContext;
+use LiteDbModel\Runtime\Leaves;
 use LiteDbModel\Runtime\LogEntry;
-use LiteDbModel\Runtime\MethodKind;
+use LiteDbModel\Runtime\MethodCall;
 use LiteDbModel\Runtime\MiddlewareChain;
 use LiteDbModel\Runtime\PdoDriver;
 use LiteDbModel\Runtime\PdoPool;
@@ -18,7 +19,7 @@ use LiteDbModel\Runtime\Registry;
 use LiteDbModel\Runtime\RoutingConfig;
 use LiteDbModel\Runtime\RoutingExecutionContext;
 use LiteDbModel\Runtime\RunInfo;
-use LiteDbModel\Runtime\WriterStickyClock;
+use LiteDbModel\Runtime\WhereCall;
 use PHPUnit\Framework\TestCase;
 
 use function LiteDbModel\Runtime\clearMiddlewares;
@@ -30,8 +31,10 @@ use function LiteDbModel\Runtime\rawQuery;
 use function LiteDbModel\Runtime\registerMiddleware;
 use function LiteDbModel\Runtime\run;
 use function LiteDbModel\Runtime\runMethod;
+use function LiteDbModel\Runtime\transaction;
 use function LiteDbModel\Runtime\use_;
 use function LiteDbModel\Runtime\withMiddlewareScope;
+use const LiteDbModel\Runtime\DEFAULT_CONNECTION;
 
 /**
  * Phase D (#96) — the SCP MIDDLEWARE layer, hook-mechanics UNIT tests (PHP).
@@ -41,8 +44,6 @@ use function LiteDbModel\Runtime\withMiddlewareScope;
  *   D1 SQL-level `execute` hook — a registered middleware intercepts EVERY SQL through the seam
  *      (read/write/tx-control/relation-batch), can OBSERVE / REWRITE / TIME / SHORT-CIRCUIT; the
  *      applied ORDER is first-registered-outermost. RED: unregistered ⇒ no interception (byte-identical).
- *   D2 method-level hooks — `runMethod(kind, …)` fires the matching op-kind hook (find/create/…),
- *      before/after observed; the op kind is a TAG (never parsed from SQL). RED: wrong kind ⇒ no fire.
  *   D3 Logger + raw execute/query — Logger records real SQL/params/timing; rawExecute/rawQuery go
  *      THROUGH the seam (a registered SQL middleware sees the raw call); rawQuery ALSO fires a `query`
  *      method hook. RED: unregistered ⇒ empty.
@@ -72,6 +73,7 @@ final class MiddlewareTest extends TestCase
 
     // ── D1: SQL-level execute hook ────────────────────────────────────────────
 
+    // @verifies GEN-13
     public function testInterceptsEverySqlThroughTheSeam(): void
     {
         $db = self::freshDb();
@@ -91,6 +93,7 @@ final class MiddlewareTest extends TestCase
         $this->assertSame(['BEGIN', 'INSERT INTO t (name) VALUES (?)', 'COMMIT', 'SELECT * FROM t'], $seen);
     }
 
+    // @verifies MW-4
     public function testRedProofWithoutWiringNothingObserved(): void
     {
         $db = self::freshDb();
@@ -102,6 +105,7 @@ final class MiddlewareTest extends TestCase
         $this->assertSame([], $seen); // non-empty iff the hook fired — proves the assertion is real
     }
 
+    // @verifies GEN-13
     public function testCanRewriteSqlAndParams(): void
     {
         $db = self::freshDb();
@@ -119,6 +123,7 @@ final class MiddlewareTest extends TestCase
         $this->assertSame('rewritten', $row->name);
     }
 
+    // @verifies GEN-13
     public function testCanTimeNext(): void
     {
         $db = self::freshDb();
@@ -136,6 +141,7 @@ final class MiddlewareTest extends TestCase
         $this->assertGreaterThanOrEqual(0.0, $timed);
     }
 
+    // @verifies GEN-13, MW-4
     public function testCanShortCircuit(): void
     {
         $db = self::freshDb();
@@ -153,7 +159,8 @@ final class MiddlewareTest extends TestCase
         $this->assertSame(0, $count);
     }
 
-    public function testAppliedOrderFirstRegisteredIsOutermost(): void
+    // @verifies MW-4, FR-034-05
+    public function testAppliedOrderFirstRegisteredIsOutermost_sqlite(): void
     {
         $db = self::freshDb();
         $ctx = Context::forPdo($db);
@@ -177,6 +184,7 @@ final class MiddlewareTest extends TestCase
         $this->assertSame(['A:before', 'B:before', 'B:after', 'A:after'], $order);
     }
 
+    // @verifies MW-4
     public function testRedProofFoldReversedWouldBreakOrder(): void
     {
         // Non-vacuous RED proof for the fold DIRECTION: if the chain folded FIRST→LAST (index 0
@@ -199,6 +207,31 @@ final class MiddlewareTest extends TestCase
         $this->assertNotSame(['B', 'A'], $order);              // a reversed fold would fail here (RED)
     }
 
+    /** A process handles one request after another; a job inside one has a scope of its own. */
+    // @verifies MW-2-01, FR-034-08
+    public function testAHookOfARequestIsNotInAnother_sqlite(): void
+    {
+        $ctx = Context::forPdo(self::freshDb());
+        $seen = [];
+        $request = static function (?string $own, ?callable $during = null) use ($ctx, &$seen): void {
+            withMiddlewareScope(static function () use ($ctx, $own, $during, &$seen): void {
+                if ($own !== null) {
+                    use_(createMiddleware(['execute' => static function (callable $next, string $sql, array $params) use ($own, &$seen): mixed {
+                        $seen[] = "{$own}: {$sql}";
+                        return $next($sql, $params);
+                    }]));
+                }
+                execute($ctx, 'SELECT ' . ($own ?? "'none'"), []);
+                $during !== null && $during();
+            });
+        };
+        $request('1', static fn () => $request('2')); // the scope of the job starts with the hooks of the request
+        $request('3');
+        $request(null);
+        self::assertSame(['1: SELECT 1', '1: SELECT 2', '2: SELECT 2', '3: SELECT 3'], $seen);
+    }
+
+    // @verifies MW-2-01
     public function testPerScopeStateIsIsolatedAndFresh(): void
     {
         $db = self::freshDb();
@@ -224,6 +257,7 @@ final class MiddlewareTest extends TestCase
         });
     }
 
+    // @verifies MW-4
     public function testExplicitRegistryScopeIsolation(): void
     {
         // PHP-specific applicable mechanism: an EXPLICIT Registry threaded as an arg (the §3-table
@@ -234,20 +268,23 @@ final class MiddlewareTest extends TestCase
         $regB = new Registry();
         $seenA = [];
         $seenB = [];
-        registerMiddleware(createMiddleware(['find' => function ($m, callable $next, ...$a) use (&$seenA) {
+        registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seenA) {
             $seenA[] = 'A';
-            return $next(...$a);
+            return $next($sql, $params);
         }]), $regA);
-        registerMiddleware(createMiddleware(['find' => function ($m, callable $next, ...$a) use (&$seenB) {
+        registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seenB) {
             $seenB[] = 'B';
-            return $next(...$a);
+            return $next($sql, $params);
         }]), $regB);
 
-        runMethod(MethodKind::FIND, null, static fn () => 'ra', [], $regA);
-        runMethod(MethodKind::FIND, null, static fn () => 'rb', [], $regB);
+        foreach ([$regA, $regB] as $registry) {
+            foreach ($registry->sqlHooks() as $hook) {
+                $hook('SELECT 1', [], static fn (): array => []);
+            }
+        }
 
-        $this->assertSame(['A'], $seenA);   // only regA's hook fired for the regA dispatch
-        $this->assertSame(['B'], $seenB);   // only regB's hook fired for the regB dispatch
+        $this->assertSame(['A'], $seenA);   // regA holds only its own hook
+        $this->assertSame(['B'], $seenB);   // regB holds only its own hook
     }
 
     // ── D1 END-TO-END: a real relation-BATCH read fans out through the seam ────
@@ -258,6 +295,7 @@ final class MiddlewareTest extends TestCase
      * ({@see execute()}) the primary read uses — so a registered SQL middleware sees the child SELECT.
      * This is the reference relation-coverage proof the ports copy. RED: unregistered ⇒ NOT observed.
      */
+    // @verifies GEN-13, REL-1
     public function testMiddlewareObservesRelationBatchSql(): void
     {
         $db = self::relDb();
@@ -284,6 +322,7 @@ final class MiddlewareTest extends TestCase
         $this->assertNotEmpty(array_filter($seen, static fn (string $s) => preg_match('/from\s+parent/i', $s) === 1));
     }
 
+    // @verifies MW-4
     public function testRedProofRelationBatchNotObservedWithoutRegistration(): void
     {
         $db = self::relDb();
@@ -312,67 +351,9 @@ final class MiddlewareTest extends TestCase
     }
 
 
-    // ── D2: method-level hooks ────────────────────────────────────────────────
-
-    public function testFiresMatchingOpKindHookBeforeAfter(): void
-    {
-        foreach ([MethodKind::FIND, MethodKind::CREATE, MethodKind::UPDATE, MethodKind::DELETE] as $kind) {
-            $events = [];
-            withMiddlewareScope(function () use ($kind, &$events): void {
-                use_(createMiddleware([$kind => function ($model, callable $next, ...$args) use ($kind, &$events) {
-                    $events[] = "$kind:before";
-                    $r = $next(...$args);
-                    $events[] = "$kind:after";
-                    return $r;
-                }]));
-                $result = runMethod($kind, null, function () use ($kind, &$events) {
-                    $events[] = "$kind:core";
-                    return 'ok';
-                }, []);
-                $this->assertSame('ok', $result);
-            });
-            $this->assertSame(["$kind:before", "$kind:core", "$kind:after"], $events);
-        }
-    }
-
-    public function testRedProofDifferentKindHookDoesNotFire(): void
-    {
-        $events = [];
-        withMiddlewareScope(function () use (&$events): void {
-            use_(createMiddleware([MethodKind::CREATE => function ($m, callable $next, ...$args) use (&$events) {
-                $events[] = 'create';
-                return $next(...$args);
-            }]));
-            // Dispatch a `find` — the `create` hook must NOT fire (kind mismatch; kind is a TAG, not SQL).
-            runMethod(MethodKind::FIND, null, static fn () => 'r', []);
-        });
-        $this->assertSame([], $events);
-    }
-
-    public function testMethodHooksComposeOutermostAndRewriteArgs(): void
-    {
-        $order = [];
-        $coreArg = 0;
-        withMiddlewareScope(function () use (&$order, &$coreArg): void {
-            use_(createMiddleware([MethodKind::FIND => function ($m, callable $next, $n) use (&$order) {
-                $order[] = 'A';
-                return $next($n + 1);
-            }]));
-            use_(createMiddleware([MethodKind::FIND => function ($m, callable $next, $n) use (&$order) {
-                $order[] = 'B';
-                return $next($n + 10);
-            }]));
-            runMethod(MethodKind::FIND, null, function ($n) use (&$coreArg) {
-                $coreArg = $n;
-                return null;
-            }, [0]);
-        });
-        $this->assertSame(['A', 'B'], $order); // A outer, B inner
-        $this->assertSame(11, $coreArg);       // 0 +1 (A) +10 (B)
-    }
-
     // ── D3: Logger + raw execute/query ────────────────────────────────────────
 
+    // @verifies MW-5
     public function testLoggerRecordsSqlParamsTiming(): void
     {
         $db = self::freshDb();
@@ -396,6 +377,7 @@ final class MiddlewareTest extends TestCase
         });
     }
 
+    // @verifies GEN-13, RAW-2-01
     public function testRawExecuteGoesThroughTheSeam(): void
     {
         $db = self::freshDb();
@@ -437,6 +419,7 @@ final class MiddlewareTest extends TestCase
         ];
     }
 
+    // @verifies TX-9-1, SQL-3-02
     #[\PHPUnit\Framework\Attributes\DataProvider('rawExecuteRoutingCases')]
     public function testRawExecuteRoutesNonReadOnlyToWriter(string $sql, string $want): void
     {
@@ -486,13 +469,46 @@ final class MiddlewareTest extends TestCase
             }
         };
         $routing = new RoutingConfig(
-            ConnectionRegistry::fromDefault(new ReaderWriterPools($pool('reader'), $pool('writer')))->build(),
-            new WriterStickyClock(useWriterAfterTransaction: false),
+            (new ConnectionRegistryBuilder())->add(DEFAULT_CONNECTION, new ReaderWriterPools($pool('reader'), $pool('writer')))->build(),
         );
-        rawExecute(new RoutingExecutionContext($driver, new MiddlewareChain(), $routing), $sql);
+        withMiddlewareScope(static fn () => rawExecute(new RoutingExecutionContext($driver, new MiddlewareChain(), $routing), $sql));
         $this->assertSame([$want], $log->getArrayCopy());
     }
 
+    /**
+     * README.md@a93f47ca lines 1015-1017 ("Writes are never re-sent") and docs/architecture.md@87c4c954 lines 322-332,
+     * which name no language but TypeScript that sends a read again.
+     */
+    // @verifies SQL-3-01, TX-8
+    public function testRawExecuteSendsAStatementOnceWhenTheConnectionIsLost(): void
+    {
+        foreach (['SELECT name FROM t', "INSERT INTO t (name) VALUES ('a')"] as $sql) {
+            // The connection is lost under every statement sent on it.
+            $db = new class ('sqlite::memory:') extends \PDO {
+                /** @var list<string> */
+                public array $sent = [];
+
+                #[\ReturnTypeWillChange]
+                public function prepare(string $query, array $options = []): \PDOStatement|false
+                {
+                    $this->sent[] = $query;
+                    $e = new \PDOException('SQLSTATE[HY000]: General error: 7 server closed the connection unexpectedly');
+                    $e->errorInfo = ['HY000', 7, 'server closed the connection unexpectedly'];
+                    throw $e;
+                }
+            };
+            $error = null;
+            try {
+                rawExecute(Context::forPdo($db), $sql);
+            } catch (\PDOException $e) {
+                $error = $e;
+            }
+            $this->assertStringContainsString('server closed the connection', (string) $error?->getMessage());
+            $this->assertSame([$sql], $db->sent);
+        }
+    }
+
+    // @verifies GEN-13
     public function testRawQueryFiresQueryHookAndFlowsThroughSeam(): void
     {
         $db = self::freshDb();
@@ -501,7 +517,7 @@ final class MiddlewareTest extends TestCase
         $events = [];
         withMiddlewareScope(function () use ($ctx, &$events): void {
             use_(createMiddleware([
-                MethodKind::QUERY => function ($m, callable $next, ...$args) use (&$events) {
+                'query' => function ($m, callable $next, ...$args) use (&$events) {
                     $events[] = 'query';
                     return $next(...$args);
                 },
@@ -517,6 +533,448 @@ final class MiddlewareTest extends TestCase
         $this->assertSame(['query', 'execute:SELECT name FROM t'], $events);
     }
 
+    // ── D2: method-level hooks ────────────────────────────────────────────────
+
+    // @verifies GEN-13
+    public function testFiresMatchingOpKindHookBeforeAfter(): void
+    {
+        foreach (['find', 'create', 'update', 'delete'] as $kind) {
+            $events = [];
+            withMiddlewareScope(function () use ($kind, &$events): void {
+                use_(createMiddleware([$kind => function ($model, callable $next, ...$args) use ($kind, &$events) {
+                    $events[] = "$kind:before";
+                    $r = $next(...$args);
+                    $events[] = "$kind:after";
+                    return $r;
+                }]));
+                $result = runMethod($kind, null, function () use ($kind, &$events) {
+                    $events[] = "$kind:core";
+                    return 'ok';
+                }, []);
+                $this->assertSame('ok', $result);
+            });
+            $this->assertSame(["$kind:before", "$kind:core", "$kind:after"], $events);
+        }
+    }
+
+    // @verifies GEN-13
+    public function testRedProofDifferentKindHookDoesNotFire(): void
+    {
+        $events = [];
+        withMiddlewareScope(function () use (&$events): void {
+            use_(createMiddleware(['create' => function ($m, callable $next, ...$args) use (&$events) {
+                $events[] = 'create';
+                return $next(...$args);
+            }]));
+            // Dispatch a `find` — the `create` hook must NOT fire (kind mismatch; kind is a TAG, not SQL).
+            runMethod('find', null, static fn () => 'r', []);
+        });
+        $this->assertSame([], $events);
+    }
+
+    // @verifies GEN-13
+    public function testMethodHooksComposeOutermostAndRewriteArgs(): void
+    {
+        $order = [];
+        $coreArg = 0;
+        withMiddlewareScope(function () use (&$order, &$coreArg): void {
+            use_(createMiddleware(['find' => function ($m, callable $next, $n) use (&$order) {
+                $order[] = 'A';
+                return $next($n + 1);
+            }]));
+            use_(createMiddleware(['find' => function ($m, callable $next, $n) use (&$order) {
+                $order[] = 'B';
+                return $next($n + 10);
+            }]));
+            runMethod('find', null, function ($n) use (&$coreArg) {
+                $coreArg = $n;
+                return null;
+            }, [0]);
+        });
+        $this->assertSame(['A', 'B'], $order); // A outer, B inner
+        $this->assertSame(11, $coreArg);       // 0 +1 (A) +10 (B)
+    }
+
+    // @verifies GEN-13
+    public function testRawQueryRunsTheQueryHooksOfAnExplicitRegistry(): void
+    {
+        $db = self::freshDb();
+        $ctx = Context::forPdo($db);
+        $db->exec("INSERT INTO t (name) VALUES ('q'), ('r')");
+        $registry = new Registry();
+        registerMiddleware(createMiddleware([
+            'query' => fn ($model, callable $next, string $sql, array $params) => $next($sql . ' WHERE name = ?', ['r']),
+        ]), $registry);
+        $this->assertEquals([(object) ['name' => 'r']], rawQuery($ctx, 'SELECT name FROM t', [], $registry));
+        $this->assertCount(2, rawQuery($ctx, 'SELECT name FROM t'));
+    }
+
+    // ── method-level hooks: the kind of the operation a generated method runs ──
+    //
+    // A generated method calls its statement leaf with four constants: the operation (`"Post.find"`), the word
+    // that joins a condition (` AND ` / ` WHERE `), where its WHERE ends, and how many params come before that.
+    // These tests call the leaves with those constants, as a generated module does.
+
+    private const FIND_SQL = 'SELECT id, title FROM posts WHERE title LIKE ? ORDER BY id ASC LIMIT ?';
+
+    private static function postsDb(): \PDO
+    {
+        $db = new \PDO('sqlite::memory:');
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->exec('CREATE TABLE posts (id INTEGER PRIMARY KEY, tenant_id INTEGER, title TEXT)');
+        $db->exec("INSERT INTO posts VALUES (1, 7, 'a'), (2, 8, 'b'), (3, 7, 'c')");
+        return $db;
+    }
+
+    /**
+     * Run `$fn` with `$hooks` registered, in a transaction on a fresh `posts` database: what it returns, and the
+     * statements it ran between the BEGIN and the COMMIT.
+     *
+     * @param list<array<string, callable>> $hooks
+     * @return array{0: mixed, 1: list<array{0: string, 1: list<mixed>}>}
+     */
+    private static function onPosts(callable $fn, array $hooks): array
+    {
+        $seen = new \ArrayObject();
+        $result = withMiddlewareScope(static function () use ($fn, $hooks, $seen): mixed {
+            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use ($seen): mixed {
+                $seen[] = [$sql, $params];
+                return $next($sql, $params);
+            }]));
+            foreach ($hooks as $hook) {
+                use_(createMiddleware($hook));
+            }
+            $ctx = Context::of(self::postsDb());
+            return Leaves::withTransport($ctx, 'sqlite', static fn (): mixed => transaction($ctx, $fn, null, 'sqlite'));
+        });
+        return [$result, array_slice($seen->getArrayCopy(), 1, -1)];
+    }
+
+    private static function find(): array
+    {
+        return Leaves::executeSQL(self::FIND_SQL, ['%', 10], 'Post.find', ' AND ', strpos(self::FIND_SQL, ' ORDER BY'), 1);
+    }
+
+    /** @return list<int> */
+    private static function ids(array $rows): array
+    {
+        return array_map(static fn (\stdClass $r): int => (int) $r->id, $rows);
+    }
+
+    private static function tenant(int $tenantId): callable
+    {
+        return function ($model, callable $next, WhereCall $call) use ($tenantId): int {
+            $call->where('tenant_id = ?', $tenantId);
+            return $next($call);
+        };
+    }
+
+    /** The leaf call a generated method of `$kind` makes on `posts`. */
+    private static function statementOf(string $kind): callable
+    {
+        if ($kind === 'find') {
+            return static fn (): array => self::find();
+        }
+        if ($kind === 'create') {
+            return static fn (): int => Leaves::writeSQL('INSERT INTO posts (id, tenant_id, title) VALUES (?, ?, ?)', [4, 7, 'd'], 'Post.create', '', 0, 0);
+        }
+        [$sql, $params] = $kind === 'update' ? ['UPDATE posts SET title = ? WHERE id = ?', ['z', 1]] : ['DELETE FROM posts WHERE id = ?', [1]];
+        return static fn (): int => Leaves::writeSQL($sql, $params, "Post.$kind", ' AND ', strlen($sql), count($params));
+    }
+
+    // @verifies GEN-13
+    public function testAHookWrittenAsThePublishedDocsRunsOnAGeneratedMethodAndOnRunMethod(): void
+    {
+        $models = new \ArrayObject();
+        $countCalls = function ($model, callable $next, ...$args) use ($models) {
+            $models[] = $model;
+            return $next(...$args);
+        };
+        [[$rows, $manual]] = self::onPosts(
+            static fn (): array => [self::find(), runMethod('find', 'Manual', static fn (int $n): int => $n * 2, [21])],
+            [['find' => $countCalls]],
+        );
+        $this->assertSame([[1, 2, 3], 42, ['Post', 'Manual']], [self::ids($rows), $manual, $models->getArrayCopy()]);
+    }
+
+    // @verifies GEN-13, GEN-13-01, FR-034-01
+    public function testAGeneratedMethodFiresTheHookOfItsKindAroundItsStatement_sqlite(): void
+    {
+        foreach (['find', 'create', 'update', 'delete'] as $kind) {
+            $events = new \ArrayObject();
+            $hook = function ($model, callable $next, MethodCall $call) use ($kind, $events): int {
+                $events[] = "$model.$kind:before";
+                $r = $next($call);
+                $events[] = "$kind:after:$r";
+                return $r;
+            };
+            [, $seen] = self::onPosts(self::statementOf($kind), [[$kind => $hook]]);
+            $this->assertSame(["Post.$kind:before", "$kind:after:" . ($kind === 'find' ? 3 : 1)], $events->getArrayCopy());
+            $this->assertCount(1, $seen);
+        }
+    }
+
+    // @verifies GEN-13
+    public function testAGeneratedFindDoesNotFireAHookOfAnotherKind(): void
+    {
+        $events = new \ArrayObject();
+        [$rows] = self::onPosts(static fn (): array => self::find(), [['create' => function ($model, callable $next, ...$args) use ($events) {
+            $events[] = 'create';
+            return $next(...$args);
+        }]]);
+        $this->assertSame([], $events->getArrayCopy());
+        $this->assertSame([1, 2, 3], self::ids($rows));
+    }
+
+    // @verifies GEN-13, GEN-13-01
+    public function testTheHooksOfAGeneratedMethodComposeOutermostAndAddConditions(): void
+    {
+        $order = new \ArrayObject();
+        [$rows, $seen] = self::onPosts(static fn (): array => self::find(), [
+            ['find' => function ($model, callable $next, WhereCall $call) use ($order): int {
+                $order[] = 'A';
+                $call->where('tenant_id = ?', 7);
+                return $next($call);
+            }],
+            ['find' => function ($model, callable $next, WhereCall $call) use ($order): int {
+                $order[] = 'B';
+                $call->where('id > ?', 1);
+                return $next($call);
+            }],
+        ]);
+        $this->assertSame(['A', 'B'], $order->getArrayCopy()); // A outer, B inner
+        $this->assertSame([['SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) AND (id > ?) ORDER BY id ASC LIMIT ?', ['%', 7, 1, 10]]], $seen);
+        $this->assertSame([3], self::ids($rows));
+    }
+
+    // @verifies GEN-13
+    public function testTheKindIsTheOneTheGeneratedMethodPassesNeverReadFromTheSql(): void
+    {
+        $events = new \ArrayObject();
+        self::onPosts(static fn (): array => Leaves::executeSQL('SELECT id FROM posts', [], 'Post.create', '', 0, 0), [['create' => function ($model, callable $next, MethodCall $call) use ($events): int {
+            $events[] = $model;
+            return $next($call);
+        }]]);
+        $this->assertSame(['Post'], $events->getArrayCopy());
+    }
+
+    // @verifies GEN-13
+    public function testNextReturnsTheNumberOfRowsReadOrWritten(): void
+    {
+        $counts = new \ArrayObject();
+        $hook = function ($model, callable $next, MethodCall $call) use ($counts): int {
+            $counts[] = $next($call);
+            return $counts[count($counts) - 1];
+        };
+        [$written] = self::onPosts(static function (): int {
+            self::find();
+            return Leaves::writeSQL('UPDATE posts SET title = ? WHERE tenant_id = ?', ['z', 7], 'Post.update', ' AND ', 46, 2);
+        }, [['find' => $hook, 'update' => $hook]]);
+        $this->assertSame([3, 2], $counts->getArrayCopy());
+        $this->assertSame(2, $written);
+    }
+
+    // @verifies GEN-13
+    public function testNextOfACountHookReturnsTheCount(): void
+    {
+        $sql = 'SELECT COUNT(*) as count FROM posts WHERE tenant_id = ?';
+        $counts = new \ArrayObject();
+        [$rows, $seen] = self::onPosts(static fn (): array => Leaves::executeSQL($sql, [7], 'Post.count', ' AND ', strlen($sql), 1), [['count' => function ($model, callable $next, WhereCall $call) use ($counts): int {
+            $call->where('id > ?', 0);
+            $counts[] = $next($call);
+            return $counts[0];
+        }]]);
+        $this->assertSame([2], $counts->getArrayCopy());
+        $this->assertEquals([(object) ['count' => 2]], $rows);
+        $this->assertSame([['SELECT COUNT(*) as count FROM posts WHERE tenant_id = ? AND (id > ?)', [7, 0]]], $seen);
+    }
+
+    // @verifies GEN-13
+    public function testWhatAHookPassesToNextAndReturnsIsNotRead(): void
+    {
+        [$rows, $seen] = self::onPosts(static fn (): array => self::find(), [['find' => function ($model, callable $next, MethodCall $call): string {
+            $next('ignored');
+            return 'ignored';
+        }]]);
+        $this->assertSame([[self::FIND_SQL, ['%', 10]]], $seen);
+        $this->assertSame([1, 2, 3], self::ids($rows));
+    }
+
+    // @verifies GEN-13
+    public function testHasColumnMatchesAWholeNameOfTheColumnsTheGeneratedMethodPasses(): void
+    {
+        $call = new MethodCall('id,tenant_id,name');
+        $names = ['id' => true, 'tenant_id' => true, 'name' => true, 'tenant' => false, '_id' => false, 'ten' => false, '' => false, 'name,' => false];
+        foreach ($names as $name => $want) {
+            $this->assertSame($want, $call->hasColumn((string) $name), (string) $name);
+        }
+        $this->assertFalse((new MethodCall())->hasColumn('id'));
+
+        // The loop itself may hold a little; hasColumn adds nothing to it.
+        $peak = static function (callable $fn): int {
+            $fn('name');
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            for ($i = 0; $i < 100; $i++) {
+                $fn('name');
+                $fn('tenant');
+            }
+            return memory_get_peak_usage() - $before;
+        };
+        // memory_reset_peak_usage() is of PHP 8.2: on the floor, 8.1, the peak cannot be taken again. The same code runs there.
+        if (\function_exists('memory_reset_peak_usage')) {
+            $loop = static fn (string $n): bool => false;
+            $peak($loop); // what PHP allocates once, for the first run, is taken before the two are compared
+            $this->assertLessThanOrEqual($peak($loop), $peak($call->hasColumn(...)));
+        }
+
+        $tenant = function ($model, callable $next, WhereCall $call): int {
+            if ($call->hasColumn('tenant_id')) {
+                $call->where('tenant_id = ?', 7);
+            }
+            return $next($call);
+        };
+        [[$with, $without], $seen] = self::onPosts(static fn (): array => [
+            Leaves::executeSQL(self::FIND_SQL, ['%', 10], 'Post.find:id,tenant_id,title', ' AND ', strpos(self::FIND_SQL, ' ORDER BY'), 1),
+            Leaves::executeSQL(self::FIND_SQL, ['%', 10], 'Note.find:id,title', ' AND ', strpos(self::FIND_SQL, ' ORDER BY'), 1),
+        ], [['find' => $tenant]]);
+        $this->assertSame([[1, 3], [1, 2, 3]], [self::ids($with), self::ids($without)]);
+        $this->assertSame([
+            'SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) ORDER BY id ASC LIMIT ?',
+            self::FIND_SQL,
+        ], array_column($seen, 0));
+    }
+
+    // @verifies GEN-13, GEN-13-1
+    public function testAConditionGoesIntoTheLastPartOfAStatementWithParts(): void
+    {
+        $statement = static fn (?string $title): array => Leaves::executeSQL('SELECT id FROM posts', [], 'Post.find', '', 0, 0, (object) [
+            'cast' => null, 'db' => null, 'guard' => null,
+            'parts' => [(object) ['items' => [(object) ['params' => [$title], 'skipped' => $title === null, 'sql' => 'title = ?']],
+                'join' => ' AND ', 'lead' => ' WHERE ', 'needed' => false, 'tail' => ' ORDER BY id ASC', 'tailParams' => []]],
+        ]);
+        [[$none, $some], $seen] = self::onPosts(static fn (): array => [self::ids($statement(null)), self::ids($statement('c'))], [['find' => self::tenant(7)]]);
+        $this->assertSame([[1, 3], [3]], [$none, $some]);
+        $this->assertSame([
+            'SELECT id FROM posts WHERE (tenant_id = ?) ORDER BY id ASC',
+            'SELECT id FROM posts WHERE title = ? AND (tenant_id = ?) ORDER BY id ASC',
+        ], array_column($seen, 0));
+    }
+
+    // @verifies GEN-13
+    public function testAConditionOnAStatementWithoutWhereStartsItsWhere(): void
+    {
+        $sql = 'SELECT id FROM posts ORDER BY id ASC';
+        [$rows, $seen] = self::onPosts(static fn (): array => Leaves::executeSQL($sql, [], 'Post.find', ' WHERE ', strpos($sql, ' ORDER'), 0), [['find' => self::tenant(8)]]);
+        $this->assertSame([2], self::ids($rows));
+        $this->assertSame([['SELECT id FROM posts WHERE (tenant_id = ?) ORDER BY id ASC', [8]]], $seen);
+    }
+
+    // @verifies GEN-13, GEN-13-01
+    public function testAHookThatDoesNotCallNextReturnsNoRows(): void
+    {
+        $none = fn ($model, callable $next, MethodCall $call): int => 0;
+        [[$rows, $deleted], $seen] = self::onPosts(
+            static fn (): array => [self::find(), Leaves::writeSQL('DELETE FROM posts', [], 'Post.delete', ' WHERE ', 17, 0)],
+            [['find' => $none, 'delete' => $none]],
+        );
+        $this->assertSame([[], 0, []], [$rows, $deleted, $seen]);
+    }
+
+    // @verifies GEN-13
+    public function testCreateHasNoWhere(): void
+    {
+        $this->expectException(\Error::class);
+        self::onPosts(self::statementOf('create'), [['create' => fn ($model, callable $next, MethodCall $call): int => $call->where('tenant_id = ?', 7)]]);
+    }
+
+    // @verifies GEN-13
+    public function testTheGeneratedFindOneFindByIdAndCreateManyRunTheHooksOfTheirKind(): void
+    {
+        $pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('CREATE TABLE conf_posts (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT, status TEXT, created_at TEXT)');
+        $pdo->exec("INSERT INTO conf_posts VALUES (3, 7, 'first', NULL, '2026-02-01')");
+        $pdo->exec('CREATE TABLE conf_tags (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL, label TEXT)');
+        $behaviors = require __DIR__ . '/../conformance/behaviors_sqlite.php';
+        $ctx = Context::of($pdo);
+        $ran = new \ArrayObject();
+        $adding = new \ArrayObject();
+        $record = static fn (string $kind): callable => function (string $model, callable $next, MethodCall $call) use ($kind, $ran, $adding): int {
+            $ran[] = "{$model}.{$kind}";
+            if (count($adding) > 0) {
+                $call->where('id = ?', 1);
+            }
+            return $next($call);
+        };
+        $request = static fn (callable $fn): mixed => Leaves::withTransport($ctx, 'sqlite', $fn);
+        // The transaction commits whatever the createMany wrote, also when it failed.
+        $create = static fn (int $id): ?string => $request(static fn (): ?string => transaction($ctx, static function () use ($behaviors, $id): ?string {
+            try {
+                $behaviors::createTags([new \BehaviorContractsNative\Conformance\TagRow($id, 3)]);
+            } catch (\Error $failure) {
+                return $failure->getMessage();
+            }
+            return null;
+        }, null, 'sqlite'));
+
+        withMiddlewareScope(function () use ($behaviors, $record, $request, $create, $ran, $adding): void {
+            $kinds = ['find', 'findOne', 'findById', 'create', 'createMany'];
+            use_(createMiddleware(array_combine($kinds, array_map($record, $kinds))));
+            $this->assertSame(3, $request(static fn () => $behaviors::newestPostOf(7))?->id);
+            $this->assertCount(1, $request(static fn (): array => $behaviors::postsOfIds([3])));
+            $this->assertNull($create(1));
+            $this->assertSame(['ConfPost.findOne', 'ConfPost.findById', 'ConfTag.createMany'], $ran->getArrayCopy());
+            $adding[] = true;
+            // The call of a createMany has no `where` to add the condition with.
+            $this->assertStringContainsString('::where()', (string) $create(2));
+        });
+
+        $this->assertSame([1], array_map('intval', $pdo->query('SELECT id FROM conf_tags')->fetchAll(\PDO::FETCH_COLUMN)));
+    }
+
+    // @verifies GEN-13
+    public function testARelationReadDoesNotFireTheKindHooksButFiresTheQueryHook(): void
+    {
+        $events = new \ArrayObject();
+        [$rows] = self::onPosts(static fn (): array => Leaves::executeSQL('SELECT id FROM posts WHERE tenant_id = ?', [7], '', '', 0, 0), [[
+            'find' => function ($model, callable $next, ...$args) use ($events) {
+                $events[] = 'find';
+                return $next(...$args);
+            },
+            'query' => function ($model, callable $next, string $sql, array $params) use ($events): array {
+                $events[] = 'query:' . var_export($model, true);
+                return $next($sql, $params);
+            },
+        ]]);
+        $this->assertSame(['query:NULL'], $events->getArrayCopy());
+        $this->assertSame([1, 3], self::ids($rows));
+    }
+
+    // @verifies GEN-13
+    public function testTheQueryHookRunsAfterFindOnTheSqlWithTheConditionAdded(): void
+    {
+        $queries = new \ArrayObject();
+        [$rows, $seen] = self::onPosts(static fn (): array => self::find(), [[
+            'find' => self::tenant(7),
+            'query' => function ($model, callable $next, string $sql, array $params) use ($queries): array {
+                $queries[] = [$model, $sql, $params];
+                return $next(str_replace('LIMIT ?', 'LIMIT 1', $sql), array_slice($params, 0, -1));
+            },
+        ]]);
+        $this->assertSame([['Post', 'SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) ORDER BY id ASC LIMIT ?', ['%', 7, 10]]], $queries->getArrayCopy());
+        $this->assertSame([['SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) ORDER BY id ASC LIMIT 1', ['%', 7]]], $seen);
+        $this->assertSame([1], self::ids($rows));
+    }
+
+    // @verifies GEN-13
+    public function testWithoutAMethodHookTheStatementRunsAsWritten(): void
+    {
+        [$rows, $seen] = self::onPosts(static fn (): array => self::find(), []);
+        $this->assertSame([[self::FIND_SQL, ['%', 10]]], $seen);
+        $this->assertSame([1, 2, 3], self::ids($rows));
+    }
+
+    // @verifies MW-5
     public function testRedProofLoggerRecordsNothingWithoutWiring(): void
     {
         $db = self::freshDb();
@@ -532,6 +990,7 @@ final class MiddlewareTest extends TestCase
      * an unscoped request does not see another's entries; a globally registered Logger still calls its
      * sink. (Inside a scope the Logger still collects its own entries — testLoggerRecordsSqlParamsTiming.)
      */
+    // @verifies MW-2-01
     public function testUnscopedStateIsFreshPerAccessAndNeverRetained(): void
     {
         $db = self::freshDb();
@@ -553,6 +1012,7 @@ final class MiddlewareTest extends TestCase
 
     // ── D1: the scoped registry restores the prior ambient on exit ────────────
 
+    // @verifies MW-4
     public function testScopeRestoresPriorRegistryOnExit(): void
     {
         $db = self::freshDb();

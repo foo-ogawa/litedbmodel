@@ -8,14 +8,11 @@ import type {
   DriverTypeCast,
   SqlBuilder,
   InsertBuildOptions,
-  UpdateManyBuildOptions,
-  PkeyMatchOptions,
-  PkeyMatch,
   SqlBuildResult,
 } from './types';
-import { selectByPkeys, takeScope } from './types';
-import { castToJson } from './SqliteHelper';
+import { castToJson, formatSqlCast } from './SqliteHelper';
 import { DBToken } from '../DBValues';
+import { listColumnJson } from '../scp/makesql/json-array';
 
 // ============================================
 // SQLite Type Cast Implementation
@@ -25,12 +22,13 @@ import { DBToken } from '../DBValues';
  * SQLite type cast implementation
  * Uses JSON format for arrays since SQLite doesn't have native array types.
  */
+// @implements COL-2
 export const sqliteTypeCast: DriverTypeCast = {
   driverName: 'sqlite',
 
   serializeArray<T>(val: T[]): string | null {
     if (val === null || val === undefined) return null;
-    return JSON.stringify(val);
+    return listColumnJson('sqlite', val);
   },
 
   deserializeArray<T>(val: unknown): T[] | null {
@@ -82,13 +80,6 @@ export const sqliteTypeCast: DriverTypeCast = {
   serializeDatetime(val: Date): Date {
     return val;
   },
-
-  /**
-   * SQLite: return Date object as-is, let better-sqlite3 driver handle conversion
-   */
-  serializeDate(val: Date): Date {
-    return val;
-  },
 };
 
 // ============================================
@@ -98,10 +89,10 @@ export const sqliteTypeCast: DriverTypeCast = {
 /**
  * SQLite SQL Builder implementation
  */
+// @implements CRUD-5, CRUD-2
 export const sqliteSqlBuilder: SqlBuilder = {
   driverType: 'sqlite',
   typeCast: sqliteTypeCast,
-  supportsReturning: true,
 
   buildInsert(options: InsertBuildOptions): SqlBuildResult {
     const {
@@ -122,7 +113,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
       for (const col of columns) {
         const val = record[col];
         if (val instanceof DBToken) {
-          rowValues.push(val.compile(params));
+          rowValues.push(val.compile(params, undefined, formatSqlCast));
         } else {
           params.push(val);
           rowValues.push('?');
@@ -153,111 +144,6 @@ export const sqliteSqlBuilder: SqlBuilder = {
 
     return { sql, params };
   },
-
-  buildUpdateMany(options: UpdateManyBuildOptions): SqlBuildResult {
-    const {
-      tableName,
-      keyColumns,
-      updateColumns,
-      records,
-      skipMap = new Map(),
-      returning,
-      scope,
-    } = options;
-
-    // SQLite uses CASE WHEN for batch updates
-    // Each column gets: col = CASE WHEN key=? THEN ? WHEN key=? THEN ? ... END
-    
-    const params: unknown[] = [];
-    const setClauses: string[] = [];
-    
-    // Collect all key values for WHERE IN clause
-    const keyValues: unknown[][] = records.map(r => keyColumns.map(k => r[k]));
-    
-    // Build SET clause with CASE WHEN for each update column
-    for (const col of updateColumns) {
-      const whenClauses: string[] = [];
-      
-      for (let i = 0; i < records.length; i++) {
-        const record = records[i];
-        const isSkipped = skipMap.get(i)?.has(col) ?? false;
-        
-        // Build key condition
-        const keyConditions = keyColumns.map(k => {
-          params.push(record[k]);
-          return `${k} = ?`;
-        });
-        const keyCondition = keyConditions.length === 1 
-          ? keyConditions[0] 
-          : `(${keyConditions.join(' AND ')})`;
-        
-        if (isSkipped) {
-          // SKIP: reference existing column value
-          whenClauses.push(`WHEN ${keyCondition} THEN ${tableName}.${col}`);
-        } else {
-          const val = record[col];
-          if (val instanceof DBToken) {
-            whenClauses.push(`WHEN ${keyCondition} THEN ${val.compile(params)}`);
-          } else {
-            params.push(val);
-            whenClauses.push(`WHEN ${keyCondition} THEN ?`);
-          }
-        }
-      }
-      
-      setClauses.push(`${col} = CASE ${whenClauses.join(' ')} END`);
-    }
-    
-    // Build WHERE IN clause
-    let whereClause: string;
-    if (keyColumns.length === 1) {
-      const keyCol = keyColumns[0];
-      const placeholders = keyValues.map(() => '?');
-      whereClause = `${keyCol} IN (${placeholders.join(', ')})`;
-      for (const kv of keyValues) {
-        params.push(kv[0]);
-      }
-    } else {
-      // Composite key: (k1, k2) IN ((?, ?), (?, ?), ...)
-      const tuples = keyValues.map(() => `(${keyColumns.map(() => '?').join(', ')})`);
-      whereClause = `(${keyColumns.join(', ')}) IN (${tuples.join(', ')})`;
-      for (const kv of keyValues) {
-        params.push(...kv);
-      }
-    }
-    
-    const filter = takeScope(scope, params);
-    let sql = `UPDATE ${tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}${filter === '' ? '' : ` AND ${filter}`}`;
-
-    if (returning) {
-      sql += ` RETURNING ${returning}`;
-    }
-
-    return { sql, params };
-  },
-
-  joinsCompositePkeys: true,
-
-  buildPkeyMatch({ ref, pkeyColumns, pkeyValues }: PkeyMatchOptions): PkeyMatch {
-    const params = pkeyValues.flat();
-    if (pkeyColumns.length === 1) {
-      // Single PK: id IN (?, ?, ...)
-      return { where: `${ref === undefined ? '' : `${ref}.`}${pkeyColumns[0]} IN (${pkeyValues.map(() => '?').join(', ')})`, params, ref };
-    }
-
-    const rows = pkeyValues.map(key => `(${key.map(() => '?').join(', ')})`);
-    // Composite PK: (col1, col2) IN (VALUES (?, ?), ...)
-    if (ref === undefined) return { where: `(${pkeyColumns.join(', ')}) IN (VALUES ${rows.join(', ')})`, params };
-    // WITH v AS (VALUES ...) ... JOIN v ON ...
-    return {
-      cte: `v(${pkeyColumns.join(', ')}) AS (VALUES ${rows.join(', ')})`,
-      join: `JOIN v ON ${pkeyColumns.map(col => `${ref}.${col} = v.${col}`).join(' AND ')}`,
-      params,
-      ref,
-    };
-  },
-
-  buildFindByPkeys: (options) => selectByPkeys(sqliteSqlBuilder, options),
 
   buildReturning(tableName: string, columns: string[]): string | undefined {
     // SQLite: Use tableName.col format (no alias support in UPDATE)

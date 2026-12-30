@@ -10,28 +10,30 @@ use LiteDbModel\Runtime\ExecutionContext;
 use LiteDbModel\Runtime\IsolationLevel;
 use LiteDbModel\Runtime\PdoDriver;
 use LiteDbModel\Runtime\PlainPdoPool;
+use LiteDbModel\Runtime\ReaderWriterPools;
 use LiteDbModel\Runtime\RoutingConfig;
 use LiteDbModel\Runtime\RunInfo;
 use LiteDbModel\Runtime\SqlFailure;
 use LiteDbModel\Runtime\TransactionOptions;
 use LiteDbModel\Runtime\WriteInReadOnlyContextError;
 use LiteDbModel\Runtime\WriteOutsideTransactionError;
-use LiteDbModel\Runtime\WriterStickyClock;
 use PHPUnit\Framework\TestCase;
 
 use function LiteDbModel\Runtime\currentContext;
 use function LiteDbModel\Runtime\execute;
+use function LiteDbModel\Runtime\isConnectionError;
 use function LiteDbModel\Runtime\isolationPrelude;
 use function LiteDbModel\Runtime\isRetryableTxError;
-use function LiteDbModel\Runtime\retryableByTypedCode;
 use function LiteDbModel\Runtime\rollbackWith;
 use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\routingContext;
-use function LiteDbModel\Runtime\runGuarded;
 use function LiteDbModel\Runtime\runWithPinnedContext;
 use function LiteDbModel\Runtime\transaction;
 use function LiteDbModel\Runtime\withTransaction;
 use function LiteDbModel\Runtime\withTransactionDecided;
+use const LiteDbModel\Runtime\DEFAULT_CONNECTION;
+
+require_once __DIR__ . '/GuardedWrite.php';
 
 /**
  * Phase B (#85, PHP) — UNIT tests for the public {@see transaction()} boundary (in-proc SQLite) + the
@@ -84,9 +86,9 @@ final class TxBoundaryTest extends TestCase
     }
 
     /**
-     * The op the boundary body issues — a PUBLIC guarded write through the production guarded write
-     * seam ({@see runGuarded()}) on the tx ctx pinned for `$ctx`, JOINing the ambient tx (the same seam a
-     * user-facing write inside transaction() rides). Outside a boundary the ambient pin is absent, so
+     * The op the boundary body issues — a write through the test helper {@see runGuarded()} (the write check
+     * `checkWrite`, then the write seam, as a write leaf does) on the tx ctx pinned for `$ctx`, JOINing the
+     * ambient tx. Outside a boundary the ambient pin is absent, so
      * the guard fires (WriteOutsideTransactionError).
      */
     private static function op(ExecutionContext $ctx, int $id, int $worker, int $seq): RunInfo
@@ -96,7 +98,8 @@ final class TxBoundaryTest extends TestCase
 
     // ── (1) MULTI-OP ATOMICITY — commit path ────────────────────────────────────
 
-    public function testMultiOpBoundaryOneBeginOneCommit(): void
+    // @verifies FR-007-01
+    public function testMultiOpBoundaryOneBeginOneCommit_sqlite(): void
     {
         $sink = new RecordingSink();
         $db = self::makeDriver($sink);
@@ -114,7 +117,8 @@ final class TxBoundaryTest extends TestCase
 
     // ── (1) MULTI-OP ATOMICITY — rollback path (B fails ⇒ A also rolls back) ─────
 
-    public function testMultiOpBoundaryOpBFailRollsBackOpA(): void
+    // @verifies FR-007-01
+    public function testMultiOpBoundaryOpBFailRollsBackOpA_sqlite(): void
     {
         $sink = new RecordingSink();
         $db = self::makeDriver($sink);
@@ -138,6 +142,7 @@ final class TxBoundaryTest extends TestCase
 
     // ── (2) write=tx GUARD ──────────────────────────────────────────────────────
 
+    // @verifies TX-9-01
     public function testGuardOutsideBoundaryRejectsWrite(): void
     {
         $sink = new RecordingSink();
@@ -153,6 +158,7 @@ final class TxBoundaryTest extends TestCase
         }
     }
 
+    // @verifies RW-3
     public function testGuardReadOnlyInsideBoundaryRejectsWrite(): void
     {
         $sink = new RecordingSink();
@@ -174,6 +180,7 @@ final class TxBoundaryTest extends TestCase
         transaction($ctx, $body, new TransactionOptions(retryOnError: false), 'sqlite');
     }
 
+    // @verifies TX-9
     public function testGuardInsideBoundaryAllowsWrite(): void
     {
         $sink = new RecordingSink();
@@ -184,8 +191,28 @@ final class TxBoundaryTest extends TestCase
         $this->assertSame([[302, 3]], self::readRows($db));
     }
 
+    // @verifies TX-9
+    public function testGuardRejectsAWriteOnTheTransactionContextAfterTheTransactionEnded(): void
+    {
+        $sink = new RecordingSink();
+        $db = self::makeDriver($sink);
+        $ctx = Context::forPdo($db);
+        $kept = null;
+        transaction($ctx, function () use ($ctx, &$kept): RunInfo {
+            $kept = currentContext($ctx);
+            return runGuarded($kept, self::INSERT_SQL, [303, 3, 0], 'WRITE', self::TBL);
+        }, new TransactionOptions(), 'sqlite');
+        $this->expectException(WriteOutsideTransactionError::class);
+        try {
+            runGuarded($kept, self::INSERT_SQL, [304, 3, 0], 'WRITE', self::TBL);
+        } finally {
+            $this->assertSame([[303, 3]], self::readRows($db));
+        }
+    }
+
     // ── (4) NESTED transaction = one begin/commit ───────────────────────────────
 
+    // @verifies TX-10-2
     public function testNestedTransactionOneBeginCommit(): void
     {
         $sink = new RecordingSink();
@@ -205,6 +232,7 @@ final class TxBoundaryTest extends TestCase
         $this->assertSame([[500, 5], [501, 5]], self::readRows($db));
     }
 
+    // @verifies TX-10-2
     public function testNestedInnerErrorRollsBackWholeTx(): void
     {
         $sink = new RecordingSink();
@@ -235,6 +263,7 @@ final class TxBoundaryTest extends TestCase
      * after it returned rolls back every row. It used to BEGIN again on the same \PDO (SQLite raises, PG
      * warns, MySQL implicitly commits the outer work).
      */
+    // @verifies TX-10-2
     public function testNestedWithTransactionJoinsTheOuter(): void
     {
         $sink = new RecordingSink();
@@ -264,6 +293,7 @@ final class TxBoundaryTest extends TestCase
      * and a nested transaction() does not re-run its body on a retryable error — the outer transaction
      * it ran in is the one that failed.
      */
+    // @verifies TX-10-2
     public function testANestedBoundaryLeavesTheEnvelopeToTheOuter(): void
     {
         $sink = new RecordingSink();
@@ -302,7 +332,8 @@ final class TxBoundaryTest extends TestCase
      * on A is open. The pin used to be ONE process-wide slot, so B's read returned A's row and B's write
      * landed in A and committed with A's transaction (the TS runtime keys the pin by ctx since 010a3fb).
      */
-    public function testATransactionIsNotJoinedByAnIndependentContext(): void
+    // @verifies GEN-6, MDB-1-01, FR-037-01
+    public function testATransactionIsNotJoinedByAnIndependentContext_sqlite(): void
     {
         $sinkA = new RecordingSink();
         $a = self::makeDriver($sinkA);
@@ -314,17 +345,18 @@ final class TxBoundaryTest extends TestCase
         $sinkB->reset();
         $ctxA = Context::forPdo($a);
         $ctxB = Context::forPdo($b);
-        $leafB = self::boundLeaves($ctxB, 'sqlite')['executeSQL'];
+        $leavesB = self::boundLeaves($ctxB, 'sqlite');
+        $leafB = $leavesB['executeSQL'];
         $select = 'SELECT id, worker FROM ' . self::TBL . ' ORDER BY id';
         $rows = static fn (array $out): array => array_map(static fn ($r): array => [(int) $r->id, (int) $r->worker], $out);
 
         $seen = null;
-        transaction($ctxA, function () use ($ctxB, $leafB, $select, $rows, &$seen): void {
+        transaction($ctxA, function () use ($ctxB, $leafB, $leavesB, $select, $rows, &$seen): void {
             $seen = $rows($leafB(['sql' => $select, 'params' => []]));
-            transaction($ctxB, static fn () => $leafB([
+            transaction($ctxB, static fn () => $leavesB['writeSQL']([
                 'sql' => self::INSERT_SQL,
                 'params' => [2, 2, 0],
-                'opts' => (object) ['db' => null, 'write' => (object) ['returning' => false], 'whereDynamic' => null, 'guard' => null],
+                'opts' => null,
             ]), new TransactionOptions(retryOnError: false), 'sqlite');
         }, new TransactionOptions(retryOnError: false), 'sqlite');
 
@@ -336,8 +368,7 @@ final class TxBoundaryTest extends TestCase
 
         // The routed half: a context over an independent RoutingConfig is not joined either.
         $routed = static fn (\PDO $pdo) => routingContext(new RoutingConfig(
-            ConnectionRegistry::singleDefault(new PlainPdoPool(new PdoDriver($pdo), 'sqlite')),
-            new WriterStickyClock(useWriterAfterTransaction: false),
+            new ConnectionRegistry([DEFAULT_CONNECTION => ReaderWriterPools::single(new PlainPdoPool(new PdoDriver($pdo), 'sqlite'))]),
         ));
         $routedA = $routed($a);
         $routedB = $routed($b);
@@ -350,7 +381,8 @@ final class TxBoundaryTest extends TestCase
 
     // ── (5) rollback_only (dry-run) ─────────────────────────────────────────────
 
-    public function testRollbackOnlyReturnsValueButCommitsNothing(): void
+    // @verifies TX-10-01, FR-007-03
+    public function testRollbackOnlyReturnsValueButCommitsNothing_sqlite(): void
     {
         $sink = new RecordingSink();
         $db = self::makeDriver($sink);
@@ -366,6 +398,7 @@ final class TxBoundaryTest extends TestCase
 
     // ── (6) SQLite isolation is a hard error at the boundary ────────────────────
 
+    // @verifies TX-10-1
     public function testSqliteIsolationRequestIsHardError(): void
     {
         $sink = new RecordingSink();
@@ -385,6 +418,7 @@ final class TxBoundaryTest extends TestCase
 
     // ── (7a) isolation-prelude SQL emission per dialect ─────────────────────────
 
+    // @verifies TX-10-1
     public function testIsolationPreludePostgresPostBegin(): void
     {
         $this->assertSame([[], []], isolationPrelude('postgres', null));
@@ -392,6 +426,7 @@ final class TxBoundaryTest extends TestCase
         $this->assertSame([[], ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED']], isolationPrelude('postgres', IsolationLevel::ReadCommitted));
     }
 
+    // @verifies TX-10-1
     public function testIsolationPreludeMysqlPreBegin(): void
     {
         $this->assertSame([['SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'], []], isolationPrelude('mysql', IsolationLevel::RepeatableRead));
@@ -400,24 +435,33 @@ final class TxBoundaryTest extends TestCase
 
     // ── (7b) typed retryable classifier — errorInfo SQLSTATE/errno, NOT string ──
 
+    // @verifies TX-8, TX-14
+    public function testNoConnectionToTheServerIsAConnectionError(): void
+    {
+        // PDO_pgsql's answer for a statement on a connection the client already knows is closed.
+        $e = new \PDOException('SQLSTATE[HY000]: General error: 7 no connection to the server');
+        $this->assertTrue(isConnectionError($e));
+    }
+
+    // @verifies TX-14, TX-1
     public function testTypedCodeClassifiesPgSerializationFailure(): void
     {
         // A synthetic \PDOException carrying the PG 40001 SQLSTATE in errorInfo[0] (the SAME shape
         // PDO_pgsql sets on a real serialization failure). No 40001 in the MESSAGE — so ONLY the typed
         // errorInfo path can classify it. This is the load-bearing path the live retry relies on.
         $e = self::pdoException(['40001', null, 'oops'], 'a driver failure with no code in text');
-        $this->assertTrue(retryableByTypedCode($e), 'PG 40001 SQLSTATE (errorInfo[0]) must classify typed');
         $this->assertTrue(isRetryableTxError($e));
     }
 
+    // @verifies TX-14
     public function testTypedCodeClassifiesMysqlDeadlockErrno(): void
     {
         // A synthetic \PDOException carrying the MySQL 1213 errno in errorInfo[1]. No 1213 in the text.
         $e = self::pdoException(['40001', 1213, 'a lock problem'], 'a driver failure with no code in text');
-        $this->assertTrue(retryableByTypedCode($e), 'MySQL 1213 errno (errorInfo[1]) must classify typed');
         $this->assertTrue(isRetryableTxError($e));
     }
 
+    // @verifies TX-14
     public function testTypedCodeReachesWrappedPdoThroughSqlFailure(): void
     {
         // The COMMIT-time shape: a raw \PDOException (PG 40001) mapped into a SqlFailure. The typed
@@ -426,16 +470,44 @@ final class TxBoundaryTest extends TestCase
         // SqlFailure.Unwrap() parity). This is the exact defect go #83's audit caught.
         $raw = self::pdoException(['40001', null, 'serialization failure'], 'boom');
         $wrapped = SqlFailure::fromPdo($raw);
-        $this->assertTrue(retryableByTypedCode($wrapped), 'typed classifier must reach errorInfo through the wrapped chain');
         $this->assertTrue(isRetryableTxError($wrapped));
     }
 
+    // @verifies TX-14
+    public function testAFailureWithANumberIsDecidedByTheNumberNotItsText(): void
+    {
+        // A MySQL 1062 (and a PG 23505) whose text reads like a deadlock / a lost connection: the number decides.
+        $dup = self::pdoException(['23000', 1062, "Duplicate entry 'Deadlock found 1213' for key 'users.email'"], "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'Deadlock found 1213' for key 'users.email'");
+        $this->assertFalse(isRetryableTxError($dup));
+        $this->assertFalse(isRetryableTxError(SqlFailure::fromPdo($dup)));
+        $this->assertFalse(isConnectionError(self::pdoException(['23000', 1062, "Duplicate entry 'gone away'"], "SQLSTATE[23000]: 1062 Duplicate entry 'gone away'")));
+        $unique = self::pdoException(['23505', 7, 'duplicate key value violates unique constraint (deadlock detected)'], 'SQLSTATE[23505]: Unique violation: 7 ERROR: duplicate key value (deadlock detected)');
+        $this->assertFalse(isRetryableTxError($unique));
+        // MySQL's lost connection carries a number too.
+        $this->assertTrue(isConnectionError(self::pdoException(['HY000', 2006, 'MySQL server has gone away'], 'SQLSTATE[HY000]: General error: 2006 MySQL server has gone away')));
+        $this->assertTrue(isConnectionError(self::pdoException(['HY000', 4031, 'The client was disconnected by the server because of inactivity.'], 'SQLSTATE[HY000]: General error: 4031 The client was disconnected')));
+    }
+
+    // @verifies TX-14
+    public function testAFailureWithoutANumberIsNotRetriedForTheDigitsInItsText(): void
+    {
+        // A failure without a number is decided by the phrasing of its text, never by the digits in it.
+        foreach ([
+            "Duplicate entry '1213' for key 'users.code'",
+            "Duplicate entry '1205' for key 'users.code'",
+            'value 40001 is out of range',
+            'no row with code 40P01',
+        ] as $message) {
+            $this->assertFalse(isRetryableTxError(new \RuntimeException($message)), $message);
+        }
+    }
+
+    // @verifies TX-14
     public function testNonRetryableDataConflictIsNotRetryable(): void
     {
         // A unique-violation SQLSTATE (23505 on PG) is a DATA conflict — NOT retryable (re-running fails
         // identically). Neither the typed path nor the string fallback should classify it retryable.
         $e = self::pdoException(['23505', 1062, 'duplicate key value violates unique constraint'], 'unique_violation');
-        $this->assertFalse(retryableByTypedCode($e));
         $this->assertFalse(isRetryableTxError($e), 'a unique/data conflict must NOT be retryable');
     }
 
@@ -461,7 +533,8 @@ final class TxBoundaryTest extends TestCase
         }
     }
 
-    public function testCommitConnectionErrorDoesNotRerunTheBody(): void
+    // @verifies TX-1, FR-032-01, FR-032-03
+    public function testCommitConnectionErrorDoesNotRerunTheBody_sqlite(): void
     {
         // The COMMIT may have reached the server before the connection dropped: re-running the body
         // could write twice. The error surfaces after ONE run of the body.
@@ -474,6 +547,7 @@ final class TxBoundaryTest extends TestCase
         $this->assertStringContainsString('server closed the connection', $error->getMessage());
     }
 
+    // @verifies TX-1
     public function testCommitSerializationFailureIsStillRetried(): void
     {
         [$runs, $error] = self::runWithCommitFailure(
@@ -486,6 +560,7 @@ final class TxBoundaryTest extends TestCase
 
     // ── A retry after a connection error runs only on a connection that passed a probe ──────────
 
+    // @verifies TX-11-01, TX-8-2
     public function testRetryAfterAConnectionErrorProbesBeforeBeginAndNeverBeginsOnAConnectionThatFailsIt(): void
     {
         // The connection dies under the body's first statement; from then on every statement fails with a
@@ -510,6 +585,7 @@ final class TxBoundaryTest extends TestCase
         $this->assertSame(array_fill(0, 6, 'SELECT 1'), $db->afterDeath(), 'no BEGIN after the connection died — only the probe, retryLimit times in each of the 2 retries');
     }
 
+    // @verifies TX-11
     public function testADeadlockRetryIsNotProbed(): void
     {
         [$runs, $error] = self::runWithCommitFailure(

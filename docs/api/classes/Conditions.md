@@ -2,32 +2,10 @@
 
 # Class: Conditions\<Model\>
 
-Defined in: [Column.ts:660](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L660)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Type-safe builder for query conditions.
 Use array literals for static conditions, builder for dynamic construction.
-
-## Example
-
-```typescript
-// Static conditions - use array literal directly
-const users = await User.find([
-  [User.deleted, false],
-  [User.is_active, true],
-]);
-
-// Dynamic construction - use Conditions builder
-const where = new Conditions<User>();
-where.add(User.deleted, false);
-if (query.name) where.addRaw(`${User.name} LIKE ?`, `%${query.name}%`);
-const users = await User.find(where.build());
-
-// Mixed: initial conditions + dynamic additions
-const where = new Conditions<User>([
-  [User.deleted, false],
-]);
-if (query.active) where.add(User.is_active, true);
-```
 
 ## Type Parameters
 
@@ -43,7 +21,7 @@ if (query.active) where.add(User.is_active, true);
 new Conditions(initial?: Conds): Conditions<Model>;
 ```
 
-Defined in: [Column.ts:666](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L666)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Create a Conditions builder, optionally with initial conditions.
 
@@ -51,7 +29,7 @@ Create a Conditions builder, optionally with initial conditions.
 
 | Parameter | Type |
 | ------ | ------ |
-| `initial?` | `Conds` |
+| `initial?` | [`Conds`](../README.md#conds) |
 
 ## Accessors
 
@@ -61,7 +39,7 @@ Create a Conditions builder, optionally with initial conditions.
 get length(): number;
 ```
 
-Defined in: [Column.ts:732](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L732)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Get the number of conditions.
 
@@ -74,12 +52,12 @@ Get the number of conditions.
 ### add()
 
 ```ts
-add<V>(column: Column<V, Model>, value: V | null | undefined): this;
+add<V>(column: Column<V, Model>, value: ComparedValue<TypeOfColumn<V>>): this;
 ```
 
-Defined in: [Column.ts:675](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L675)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
-Add a type-safe column equality condition.
+Add a type-safe column equality condition. A list is an IN condition.
 
 #### Type Parameters
 
@@ -92,7 +70,62 @@ Add a type-safe column equality condition.
 | Parameter | Type |
 | ------ | ------ |
 | `column` | [`Column`](../interfaces/Column.md)`<V, Model>` |
-| `value` | `V \| null \| undefined` |
+| `value` | `ComparedValue<TypeOfColumn<V>>` |
+
+#### Returns
+
+`this`
+
+***
+
+```ts
+add<V, X extends string | number | object | null | undefined | SkipType>(column: Column<V, Model>, value: X & (Widened<TypeOfColumn<V>, X> | null | undefined | SkipType)): this;
+```
+
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
+
+Add a type-safe column equality condition. A list is an IN condition.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `V` |
+| `X extends string \| number \| object \| null \| undefined \| SkipType` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `column` | [`Column`](../interfaces/Column.md)`<V, Model>` |
+| `value` | `X & (Widened<TypeOfColumn<V>, X> \| null \| undefined \|`[`SkipType`](../README.md#skiptype)`)` |
+
+#### Returns
+
+`this`
+
+***
+
+```ts
+add<X>(column: Column<any, Model>, value: Unchecked<X>): this;
+```
+
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
+
+Add a type-safe column equality condition. A list is an IN condition.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `X` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `column` | [`Column`](../interfaces/Column.md)`<any, Model>` |
+| `value` | `Unchecked<X>` |
 
 #### Returns
 
@@ -106,7 +139,7 @@ Add a type-safe column equality condition.
 addRaw(condition: string, value?: unknown): this;
 ```
 
-Defined in: [Column.ts:683](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L683)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Add a raw condition with template literal (e.g., `${User.age} > ?`).
 
@@ -126,20 +159,12 @@ Add a raw condition with template literal (e.g., `${User.age} > ?`).
 ### addSql()
 
 ```ts
-addSql<V>(fragment: SqlTypedFragment<V, Model>, value: V): this;
+addSql<V>(fragment: SqlTypedFragment<V, Model>, value: Exclude<ComparedValue<TypeOfColumn<V>>, undefined>): this;
 ```
 
-Defined in: [Column.ts:702](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L702)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Add a type-safe sql-tagged condition.
-
-#### Example
-
-```typescript
-const where = new Conditions<User>();
-where.addSql(sql`${User.age} > ?`, 18);
-where.addSql(sql`${User.deleted_at} IS NULL`);
-```
 
 #### Type Parameters
 
@@ -152,7 +177,62 @@ where.addSql(sql`${User.deleted_at} IS NULL`);
 | Parameter | Type |
 | ------ | ------ |
 | `fragment` | [`SqlTypedFragment`](../interfaces/SqlTypedFragment.md)`<V, Model>` |
-| `value` | `V` |
+| `value` | `Exclude<ComparedValue<TypeOfColumn<V>>, undefined>` |
+
+#### Returns
+
+`this`
+
+***
+
+```ts
+addSql<V, X extends string | number | object | null | SkipType>(fragment: SqlTypedFragment<V, Model>, value: X & (Widened<TypeOfColumn<V>, X> | null | SkipType)): this;
+```
+
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
+
+Add a type-safe sql-tagged condition.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `V` |
+| `X extends string \| number \| object \| null \| SkipType` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `fragment` | [`SqlTypedFragment`](../interfaces/SqlTypedFragment.md)`<V, Model>` |
+| `value` | `X & (Widened<TypeOfColumn<V>, X> \| null \|`[`SkipType`](../README.md#skiptype)`)` |
+
+#### Returns
+
+`this`
+
+***
+
+```ts
+addSql<X>(fragment: SqlTypedFragment<any, Model>, value: Unchecked<X>): this;
+```
+
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
+
+Add a type-safe sql-tagged condition.
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `X` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `fragment` | [`SqlTypedFragment`](../interfaces/SqlTypedFragment.md)`<any, Model>` |
+| `value` | `Unchecked<X>` |
 
 #### Returns
 
@@ -164,17 +244,9 @@ where.addSql(sql`${User.deleted_at} IS NULL`);
 addSql(fragment: SqlTypedFragment<any, Model>): this;
 ```
 
-Defined in: [Column.ts:703](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L703)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Add a type-safe sql-tagged condition.
-
-#### Example
-
-```typescript
-const where = new Conditions<User>();
-where.addSql(sql`${User.age} > ?`, 18);
-where.addSql(sql`${User.deleted_at} IS NULL`);
-```
 
 #### Parameters
 
@@ -191,10 +263,10 @@ where.addSql(sql`${User.deleted_at} IS NULL`);
 ### or()
 
 ```ts
-or(...condGroups: readonly Conds[]): this;
+or(...condGroups: readonly (Conds | CondObject)[]): this;
 ```
 
-Defined in: [Column.ts:717](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L717)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Add an OR condition group.
 
@@ -202,7 +274,7 @@ Add an OR condition group.
 
 | Parameter | Type |
 | ------ | ------ |
-| `...condGroups` | `readonly Conds[]` |
+| `...condGroups` | `readonly (`[`Conds`](../README.md#conds)`\| CondObject)[]` |
 
 #### Returns
 
@@ -216,11 +288,15 @@ Add an OR condition group.
 build(): Conds;
 ```
 
-Defined in: [Column.ts:725](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L725)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Build the final array for use with find/count/delete.
 
 #### Returns
 
-`Conds`
+[`Conds`](../README.md#conds)
 
+
+<!--@embedoc:api_examples name="Conditions"-->
+<!-- no example -->
+<!--@embedoc:end-->

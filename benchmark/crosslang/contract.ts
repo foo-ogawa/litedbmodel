@@ -3,8 +3,7 @@
 // ════════════════════════════════════════════════════════════════════════════
 //
 // SINGLE source of truth for the axes every language runs: the 19 ORM-comparison
-// ops (== the v1 SQL golden == v2 SCP parity == benchmark.ts litedbmodel
-// column) × the three real dialects. Each language executes the SAME ops driver-
+// ops (== the v1 SQL golden == v2 SCP parity) × the three real dialects. Each language executes the SAME ops driver-
 // included on all three real DBs (SQLite in-proc, MySQL :3307, PostgreSQL :5433).
 //
 // There is NO wire protocol. Each language is a STANDALONE process that runs all 19
@@ -17,8 +16,12 @@
 // (see benchmark/crosslang/REBUILD.md, epic #107). It must never import a baked-SQL
 // plan artifact.
 
+import { PARENTS } from './parents.js';
+
 // ── Dialects (the three real targets) ─────────────────────────────────────────
+// @implements BENCH-1
 export const ORM_DIALECTS = ['sqlite', 'mysql', 'postgres'] as const;
+// @implements BENCH-1
 export type OrmDialect = (typeof ORM_DIALECTS)[number];
 
 // ── Op INPUTS — the constants every cell binds ────────────────────────────────
@@ -44,12 +47,15 @@ export type OrmDialect = (typeof ORM_DIALECTS)[number];
 // expression: the cells hold no template language.
 
 /** One batch record — the column→value map a batch write's `rows` input carries. */
+// @implements BENCH-1
 export interface OrmOpInputRecord {
   readonly [column: string]: string | number;
 }
-/** One named input: a scalar, or a batch write's record set. */
-export type OrmOpInputValue = string | number | readonly OrmOpInputRecord[];
-/** One op's whole input scope, keyed by the parameter names `native-model.ts` declares. */
+/** One named input: a scalar, a batch write's record set, or a list of numbers, of which each iteration takes one ({@link PARENTS}). */
+// @implements BENCH-1
+export type OrmOpInputValue = string | number | readonly number[] | readonly OrmOpInputRecord[];
+/** One op's whole input scope, keyed by the parameter names `behaviors.ts` declares. */
+// @implements BENCH-1
 export interface OrmOpInput {
   readonly [name: string]: OrmOpInputValue;
 }
@@ -57,6 +63,7 @@ export interface OrmOpInput {
 /** The 10 records `createMany` / `upsertMany` write. `stable` reuses fixed emails, so `upsertMany`
  *  conflict-updates the SAME rows every iteration; otherwise the email varies by iteration and a
  *  plain INSERT stays insertable under `UNIQUE(email)`. */
+// @implements BENCH-1
 const userRows = (stable: boolean): readonly OrmOpInputRecord[] =>
   Array.from({ length: 10 }, (_, i) => ({
     email: stable ? `many${i}@bench.com` : `many{it}_${i}@bench.com`,
@@ -64,39 +71,38 @@ const userRows = (stable: boolean): readonly OrmOpInputRecord[] =>
   }));
 
 /** The 10 records `updateMany` writes — keyed on the seeded users 1..10 (`orm-domain.ts` seeds them). */
+// @implements BENCH-1
 const userPatches = (): readonly OrmOpInputRecord[] =>
   Array.from({ length: 10 }, (_, i) => ({ id: i + 1, name: `Many ${i + 1}` }));
 
-// ── The 19 ORM ops (== benchmark.ts testCategories) ─
-// Order + labels mirror benchmark/benchmark.ts exactly. `write` marks the ops whose
+// ── The 19 ORM ops ─
+// The bench of the other libraries (`libs/`) runs them too. `write` marks the ops whose
 // logical op mutates (they run inside a transaction: BEGIN … COMMIT).
+// @implements BENCH-1
 export interface OrmOpMeta {
   readonly id: string; // stable slug (protocol id)
-  readonly label: string; // the human label (== benchmark.ts / golden op key)
+  readonly label: string; // the human label (== golden op key)
   readonly write: boolean;
   /**
    * The values every cell binds for this op, keyed by the parameter names the authored `@behavior`
-   * declares (`native-model.ts`) — which is also the input Scope the literal emitters take. A read
+   * declares (`behaviors.ts`) — which is also the input Scope the literal emitters take. A read
    * with no input ports declares `{}`.
    */
   readonly input: OrmOpInput;
 }
 
+// @implements BENCH-1
 export const ORM_OPS: readonly OrmOpMeta[] = [
   { id: 'findAll', label: 'Find all (limit 100)', write: false, input: {} },
   { id: 'filterPaginateSort', label: 'Filter, paginate & sort', write: false, input: { published: 1 } },
-  { id: 'nestedFindAll', label: 'Nested find all (include posts)', write: false, input: {} },
+  { id: 'nestedFindAll', label: 'Nested find all (include posts)', write: false, input: { parents: PARENTS } },
   { id: 'findFirst', label: 'Find first', write: false, input: { name: 'User%' } },
   { id: 'nestedFindFirst', label: 'Nested find first (include posts)', write: false, input: { name: 'User%' } },
   // `user500@example.com` is the value the fixture is BUILT to answer — `orm-domain.ts` seeds user 500
   // for it by name ("the ops' fixed inputs (`id = 1`, `user500@example.com`, ids 1..10 …) always
-  // resolve") and the ORM-vs-ORM column this op is compared against reads the same row
-  // (`benchmark/benchmark.ts`, "Find unique (by email)"). go and TypeScript already bound it; rust's
+  // resolve"). go and TypeScript already bound it; rust's
   // native cell, python and php had drifted to `user1@example.com`.
   { id: 'findUnique', label: 'Find unique (by email)', write: false, input: { email: 'user500@example.com' } },
-  // The NESTED read takes user 1, not user 500: only users 1..`nestedUsers` carry the deep post+comment
-  // graph this op exists to traverse (`orm-domain.ts` seedTables), so user 500 would measure a
-  // five-post user through a relation path built for ten posts plus their comments.
   { id: 'nestedFindUnique', label: 'Nested find unique (include posts)', write: false, input: { email: 'user1@example.com' } },
   { id: 'create', label: 'Create', write: true, input: { email: 'new{it}@bench.com', name: 'New' } },
   { id: 'nestedCreate', label: 'Nested create (with post)', write: true, input: { email: 'nc{it}@bench.com', name: 'NC', title: 'NC Post' } },
@@ -108,24 +114,34 @@ export const ORM_OPS: readonly OrmOpMeta[] = [
   { id: 'createMany', label: 'Create Many (10 records)', write: true, input: { rows: userRows(false) } },
   { id: 'upsertMany', label: 'Upsert Many (10 records)', write: true, input: { rows: userRows(true) } },
   { id: 'updateMany', label: 'Update Many (10 different values)', write: true, input: { rows: userPatches() } },
-  { id: 'nestedRelations', label: 'Nested relations (100->1000->10000)', write: false, input: {} },
-  { id: 'compositeRelations', label: 'Nested relations (composite key, 5 tenants)', write: false, input: {} },
+  { id: 'nestedRelations', label: 'Nested relations (100->1000->10000)', write: false, input: { parents: PARENTS } },
+  { id: 'compositeRelations', label: 'Nested relations (composite key, 5 tenants)', write: false, input: { parents: PARENTS } },
 ] as const;
 
+// @implements BENCH-1
 export const ORM_OP_IDS: readonly string[] = ORM_OPS.map((o) => o.id);
+// @implements BENCH-1
 export const ORM_WRITE_OP_IDS: ReadonlySet<string> = new Set(ORM_OPS.filter((o) => o.write).map((o) => o.id));
+// @implements BENCH-1
 export const ORM_OP_LABEL: Record<string, string> = Object.fromEntries(ORM_OPS.map((o) => [o.id, o.label]));
 /** Every op's input scope — what `emit-setup.ts` writes into `.setup/<dialect>.json` as `inputs`. */
+// @implements BENCH-1
 export const ORM_OP_INPUT: Record<string, OrmOpInput> = Object.fromEntries(ORM_OPS.map((o) => [o.id, o.input]));
 
 // ── The op axis — the 19 ORM-comparison ops (no subset) ──────────────────────
+// @implements BENCH-1
 export const CROSSLANG_CASE_IDS = ORM_OP_IDS;
+// @implements BENCH-1
 export type CrosslangCaseId = string;
+// @implements BENCH-1
 export const CROSSLANG_CASE_LABELS: Record<string, string> = ORM_OP_LABEL;
 
 // Ops whose logical op is a WRITE (the report tags these `W`, reads `R`).
+// @implements BENCH-1
 export const CROSSLANG_WRITE_CASES: ReadonlySet<string> = ORM_WRITE_OP_IDS;
 
 // ── The dialect axis (the three real targets) ────────────────────────────────
+// @implements BENCH-1
 export const CROSSLANG_DIALECTS = ORM_DIALECTS;
+// @implements BENCH-1
 export type CrosslangDialect = OrmDialect;

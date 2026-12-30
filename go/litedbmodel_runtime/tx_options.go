@@ -1,7 +1,7 @@
 // litedbmodel v2 SCP — the **tx-completeness contract** (Phase B / #83, go port of
 // `src/scp/tx-options.ts` + the rust `tx_options.rs`): the [TransactionOptions] shape + defaults,
 // the [IsolationLevel] enum + per-dialect isolation-level SQL, the retryable-error classifier, and
-// the write=tx guard errors ([WriteOutsideTransaction] / [WriteInReadOnly]).
+// the write=tx guard errors ([writeOutsideTransaction] / [writeInReadOnly]).
 //
 // This is the go mirror of the Phase B **API REFERENCE** (`tx-options.ts`, #81): the option field
 // names + defaults, guard-error semantics, isolation-level→SQL mapping per dialect,
@@ -15,12 +15,16 @@
 package litedbmodel_runtime
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 
 	gomysql "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
+	sqlite "modernc.org/sqlite"
 )
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -31,8 +35,10 @@ import (
 // the ports' enum identical. The value maps to the canonical SQL phrase via [IsolationLevel.Phrase].
 // The zero value [IsolationNone] means "no per-tx level requested" (the engine default; a bare
 // BEGIN) — Go has no Option type, so the enum carries an explicit unset variant.
+// @implements TX-10-1
 type IsolationLevel int
 
+// @implements TX-10-1
 const (
 	// IsolationNone requests NO per-transaction level (the engine default; a bare BEGIN). The zero
 	// value, so an omitted TransactionOptions.Isolation naturally means "engine default".
@@ -49,6 +55,7 @@ const (
 // Fails-closed on an unknown/unset level (a corrupt value must NOT silently run at the engine
 // default — that would hide a mis-set isolation), returning ("", err); [IsolationNone] is handled by
 // the callers (a bare BEGIN) and never reaches here.
+// @implements TX-10-1
 func (l IsolationLevel) Phrase() (string, error) {
 	switch l {
 	case IsolationReadCommitted:
@@ -62,7 +69,7 @@ func (l IsolationLevel) Phrase() (string, error) {
 	}
 }
 
-// BeginStatements returns the tx-start statements for `dialectName` at `isolation` (in issue order).
+// beginStatements returns the tx-start statements for `dialectName` at `isolation` (in issue order).
 // Per-dialect because the three engines express per-transaction isolation DIFFERENTLY (mirror
 // `beginStatements`):
 //
@@ -75,12 +82,8 @@ func (l IsolationLevel) Phrase() (string, error) {
 //     the level). Absent `isolation` SQLite emits a bare `BEGIN`.
 //
 // With [IsolationNone], every dialect emits a single bare `BEGIN` (the Phase A behavior).
-//
-// NB: the actual `BEGIN` is issued by database/sql's db.Begin() (which owns the *sql.Tx connection).
-// So the runtime uses [isolationPrelude] (the driver-facing split) to bridge — MySQL's SET runs
-// pre-BEGIN, PG's SET runs post-BEGIN as the first in-tx statement. [BeginStatements] is retained as
-// the TS-parity / conformance-facing SQL-text form.
-func BeginStatements(dialectName string, isolation IsolationLevel) ([]string, error) {
+// @implements TX-10-1
+func beginStatements(dialectName string, isolation IsolationLevel) ([]string, error) {
 	if isolation == IsolationNone {
 		return []string{"BEGIN"}, nil
 	}
@@ -105,42 +108,6 @@ func BeginStatements(dialectName string, isolation IsolationLevel) ([]string, er
 	}
 }
 
-// isolationPrelude splits the isolation prelude into (before-BEGIN, after-BEGIN) statements the
-// runtime runs around database/sql's own `BEGIN` (Phase B / #83). This is the DRIVER-facing form of
-// [BeginStatements]: because db.Begin() issues the plain `BEGIN` itself, the isolation SET is
-// delivered as prelude statements run BEFORE (MySQL — the SET scopes the next tx) or AFTER
-// (Postgres — the SET is valid as the first in-tx statement) that `BEGIN`.
-//
-//   - postgres: `([], ["SET TRANSACTION ISOLATION LEVEL <phrase>"])` — runs post-BEGIN.
-//   - mysql: `(["SET TRANSACTION ISOLATION LEVEL <phrase>"], [])` — runs pre-BEGIN.
-//   - sqlite with isolation: a HARD ERROR (no per-tx level); no isolation ⇒ both empty.
-//
-// [IsolationNone] ⇒ `([], [])` for every dialect (the Phase A bare `BEGIN`, byte-identical).
-func isolationPrelude(dialectName string, isolation IsolationLevel) (before []string, after []string, err error) {
-	if isolation == IsolationNone {
-		return nil, nil, nil
-	}
-	phrase, perr := isolation.Phrase()
-	if perr != nil {
-		return nil, nil, perr
-	}
-	set := fmt.Sprintf("SET TRANSACTION ISOLATION LEVEL %s", phrase)
-	switch dialectName {
-	case "postgres":
-		return nil, []string{set}, nil
-	case "mysql":
-		return []string{set}, nil, nil
-	case "sqlite":
-		return nil, nil, txFailure(fmt.Sprintf(
-			"scp tx: SQLite does not support a per-transaction isolation level ('%s'). "+
-				"SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot "+
-				"reads), not a BEGIN clause — set it on the connection, and omit "+
-				"TransactionOptions.Isolation for SQLite.", phrase))
-	default:
-		return nil, nil, txFailure(fmt.Sprintf("scp tx: unknown dialect '%s'", dialectName))
-	}
-}
-
 // ── TransactionOptions (the Phase B public option shape) ──────────────────────
 
 // TransactionOptions is the Phase B tx contract (mirrors v1 `TransactionOptions` in `src/types.ts`
@@ -149,9 +116,10 @@ func isolationPrelude(dialectName string, isolation IsolationLevel) (before []st
 // zero value is NOT the intended default (a zero RetryLimit would mean "never even try once") — a
 // caller building options by hand should start from [DefaultTransactionOptions]. The [Transaction]
 // entry itself normalizes (a zero RetryLimit floors to 1).
+// @implements TX-10, TX-10-1
 type TransactionOptions struct {
-	// Isolation is the per-transaction isolation level. Issued via [isolationPrelude] on the tx-owned
-	// connection (PG: post-BEGIN SET; MySQL: a preceding SET). [IsolationNone] ⇒ the engine default.
+	// Isolation is the per-transaction isolation level. Issued via [beginStatements] on the tx-owned
+	// connection (PostgreSQL: in the BEGIN; MySQL: a SET before it). [IsolationNone] ⇒ the engine default.
 	// SQLite has no per-tx level ⇒ passing this on SQLite is an error.
 	Isolation IsolationLevel
 	// RetryOnError retries the whole tx on a retryable error (deadlock / serialization / connection).
@@ -166,25 +134,10 @@ type TransactionOptions struct {
 	// preview): the body runs and its result is returned, but NO change is committed. A body error
 	// still ROLLBACKs + re-raises as usual. Default false.
 	RollbackOnly bool
-	// UseWriterAfterTransaction overrides the GLOBAL writer-after-transaction setting FOR THIS
-	// TRANSACTION (mirror the TS `TransactionOptions.useWriterAfterTransaction`; v1 parity —
-	// `DBModel.transaction` :3103). A pointer so "unset ⇒ the default" is expressible on a
-	// struct-literal options value, exactly like [StickyOptions.UseWriterAfterTransaction].
-	//
-	// Pointing at false means this transaction's COMMIT does NOT arm writer-stickiness: the reads that
-	// follow go straight back to the reader pool instead of being pinned to the writer for
-	// WriterStickyDuration. Use it for a transaction whose writes nobody reads back.
-	//
-	// nil / true ⇒ the GLOBAL setting decides, exactly as before: the arming call lands on the ctx's
-	// [WriterStickyClock], which is itself disabled when the deployment configured sticky off. So a
-	// per-tx true cannot switch stickiness ON against a global false (mirror v1 `_shouldUseWriterSticky`).
-	UseWriterAfterTransaction *bool
-}
-
-// useWriterAfterTx resolves [TransactionOptions.UseWriterAfterTransaction] (nil ⇒ true) — the ONE
-// place the "unset ⇒ default" rule for this option lives.
-func (o TransactionOptions) useWriterAfterTx() bool {
-	return o.UseWriterAfterTransaction == nil || *o.UseWriterAfterTransaction
+	// Connection is the connection the transaction runs on, instead of taking one ([DBModel.AcquireConnection],
+	// [ConnectionOf]). The transaction does not release it. A connection error on it is not retried, and a deadlock is
+	// retried on the same connection. Inside a transaction it is the connection of that transaction, or a failure.
+	Connection *AcquiredConnection
 }
 
 // DefaultTransactionOptions returns the Phase B defaults (mirror TS `resolveTxOptions` / rust
@@ -192,6 +145,7 @@ func (o TransactionOptions) useWriterAfterTx() bool {
 // RollbackOnly=false, Isolation=none). NB this DIFFERS from the v1 defaults (retry OFF, 100ms) — the
 // v2 Phase B contract (`tx-options.ts`) is the SSoT the 5 ports mirror, and it defaults retry ON
 // with a 200ms base.
+// @implements TX-10
 func DefaultTransactionOptions() TransactionOptions {
 	return TransactionOptions{
 		Isolation:       IsolationNone,
@@ -204,12 +158,13 @@ func DefaultTransactionOptions() TransactionOptions {
 
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
-// IsRetryableTxError reports whether `err` is a RETRYABLE transaction failure — a deadlock, a
+// isRetryableTxError reports whether `err` is a RETRYABLE transaction failure — a deadlock, a
 // serialization failure, or a broken connection — for which re-running the whole transaction can
-// succeed. Classification is by the driver's stable error CODE first (PG SQLSTATE via
-// *pgconn.PgError.Code, MySQL errno via *mysql.MySQLError.Number), with the v1 message substrings as
-// a fallback (mirrors TS `isRetryableTxError` / rust `is_retryable_tx_error`). A data conflict
-// (unique/FK/check) is NOT retryable — re-running would fail identically.
+// succeed. A failure the database gave a number ([driverCode]: PG SQLSTATE via *pgconn.PgError.Code,
+// MySQL errno via *mysql.MySQLError.Number, reached through a mapped [SqlFailure] by Unwrap) is decided
+// by that number only; the v1 message substrings decide only a failure without one (mirrors TS
+// `isRetryableTxError` / rust `is_retryable_tx_error`). A data conflict (unique/FK/check) is NOT
+// retryable — re-running would fail identically.
 //
 // Codes (per dialect):
 //   - postgres SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
@@ -217,17 +172,8 @@ func DefaultTransactionOptions() TransactionOptions {
 //   - connection errors (either dialect): via [IsConnectionError] — a dropped/reset/refused
 //     connection is retryable (reconnect on the next attempt).
 //
-// The typed-code extraction (errors.As on the concrete driver error) is the PRIMARY, load-bearing
-// mechanism — NOT dead code behind the string match. The live drivers' errors reach here wrapped in a
-// [SqlFailure] (mapSqliteError flattens the driver TEXT into Msg), but SqlFailure.Unwrap() re-exposes
-// the ORIGINAL concrete error, so errors.As traverses to the *pgconn.PgError / *mysql.MySQLError even
-// for a serialization failure raised at tx.Commit() time. The string match is a belt-and-suspenders
-// FALLBACK for an error that lost its type (e.g. a doubly-wrapped or re-constructed failure) — it is
-// deliberately EXERCISE-DISABLABLE (disableRetryStringFallback) so a live regression test can prove
-// the typed path alone still catches PG 40001 + MySQL 1213 (guarding against the typed block silently
-// rotting back to dead code). Mirrors TS `isRetryableTxError` / rust `is_retryable_tx_error`. A data
-// conflict (unique/FK/check) is NOT retryable — re-running would fail identically.
-func IsRetryableTxError(err error) bool {
+// @implements TX-1, TX-14, TX-8-1, TX-8
+func isRetryableTxError(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -244,22 +190,11 @@ func IsRetryableTxError(err error) bool {
 	if IsConnectionError(err) {
 		return true
 	}
-	// PRIMARY: stable CODE via the concrete driver error type (reachable through SqlFailure.Unwrap()).
-	if retryableByTypedCode(err) {
-		return true
+	if code := driverCode(err); code != "" {
+		return failureOfCode(code) == KindRetryable
 	}
-	// FALLBACK: the code / v1 message substrings (driver-version-independent phrasing) — belt-and-
-	// suspenders for a type-erased error. Disablable in tests to prove the typed path is load-bearing.
-	if disableRetryStringFallback {
-		return false
-	}
+	// A failure without a number: the v1 message substrings (driver-version-independent phrasing).
 	m := err.Error()
-	if strings.Contains(m, "40001") || strings.Contains(m, "40P01") {
-		return true
-	}
-	if strings.Contains(m, "1213") || strings.Contains(m, "1205") {
-		return true
-	}
 	return strings.Contains(m, "The transaction might succeed if retried") ||
 		strings.Contains(m, "try restarting transaction") ||
 		strings.Contains(m, "could not serialize access due to concurrent update") ||
@@ -269,50 +204,21 @@ func IsRetryableTxError(err error) bool {
 		strings.Contains(m, "Lock wait timeout exceeded")
 }
 
-// disableRetryStringFallback, when set, makes [IsRetryableTxError] skip the message-substring
-// FALLBACK so the PRIMARY typed-code path ([retryableByTypedCode] via errors.As on the concrete
-// driver error) must stand on its own. It exists ONLY for the live regression test that proves the
-// typed extraction is genuinely load-bearing (the concrete *pgconn.PgError / *mysql.MySQLError is
-// reachable through SqlFailure.Unwrap()); production never sets it. Package-level (not concurrency-
-// safe) — the regression test runs it serially.
-var disableRetryStringFallback bool
-
-// retryableByTypedCode reports whether `err` (traversed via errors.As, so a mapped [SqlFailure]
-// reaches its wrapped concrete driver error through Unwrap()) carries a retryable PG SQLSTATE
-// (40001/40P01) or MySQL errno (1213/1205). This is the driver-version-independent PRIMARY classifier
-// — it does NOT string-match. It is the load-bearing live path: a PG 40001 raised at tx.Commit() is
-// wrapped by mapSqliteError into a SqlFailure whose Unwrap() re-exposes the *pgconn.PgError, and this
-// errors.As reaches its .Code.
-func retryableByTypedCode(err error) bool {
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
-		if pg.Code == "40001" || pg.Code == "40P01" {
-			return true // serialization_failure / deadlock_detected
-		}
-	}
-	var my *gomysql.MySQLError
-	if errors.As(err, &my) {
-		if my.Number == 1213 || my.Number == 1205 {
-			return true // ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
-		}
-	}
-	return false
-}
-
-// IsConnectionError reports whether `err` is a broken/stale connection (retryable via reconnect) — a
-// message/-code heuristic matching `src/connection-errors.ts` (`isConnectionError`) plus the go
-// driver-closed phrasings. A dropped/reset/refused connection reconnects on the next attempt (a
-// fresh pooled connection / *sql.Tx). database/sql's own sentinels (sql.ErrConnDone / driver.ErrBadConn)
-// are also treated as connection errors.
+// IsConnectionError reports whether `err` is a broken/stale connection (retryable via reconnect). A
+// failure the database gave a number ([driverCode]) is decided by the number (PG SQLSTATE 57P01
+// admin_shutdown: the server ended this connection — pg_terminate_backend, a shutdown, a failover — and
+// answers the statement in flight with it before closing); one without a number by a message/-code
+// heuristic matching `src/connection-errors.ts` (`isConnectionError`) plus the go driver-closed
+// phrasings. A dropped/reset/refused connection reconnects on the next attempt (a fresh pooled
+// connection / *sql.Tx). database/sql's own sentinels (sql.ErrConnDone / driver.ErrBadConn) are also
+// treated as connection errors.
+// @implements TX-8-1, TX-11, TX-14
 func IsConnectionError(err error) bool {
 	if err == nil {
 		return false
 	}
-	// PG SQLSTATE 57P01 admin_shutdown: the server ended this connection (pg_terminate_backend, a
-	// shutdown, a failover) and answers the statement in flight with it before closing.
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "57P01" {
-		return true
+	if code := driverCode(err); code != "" {
+		return failureOfCode(code) == codeConnection
 	}
 	m := err.Error()
 	return strings.Contains(m, "Connection terminated") ||
@@ -335,32 +241,55 @@ func IsConnectionError(err error) bool {
 
 // ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────
 
-// WriteOutsideTransaction is the write=tx guard error: a write issued OUTSIDE a [Transaction]
+// writeOutsideTransaction is the write=tx guard error: a write issued OUTSIDE a [Transaction]
 // boundary. Mirrors v1 `WriteOutsideTransactionError` (the TS `WriteOutsideTransactionError` / rust
 // `write_outside_transaction`). A [SqlFailure] with Kind = "write_outside_transaction" so the
 // runtime surfaces it uniformly.
-func WriteOutsideTransaction(operation string, model string) *SqlFailure {
+// @implements TX-9
+func writeOutsideTransaction(operation string, model string) *SqlFailure {
 	return &SqlFailure{
-		Kind:   "write_outside_transaction",
+		Kind:   KindWriteOutsideTransaction,
 		Policy: "fail",
-		Msg:    fmt.Sprintf("Write operation %q on %s requires a transaction", operation, model),
+		Msg:    fmt.Sprintf("Write operation %q%s requires a transaction. %s", operation, onModel(model), useTransaction),
 	}
 }
 
-// WriteInReadOnly is the write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
+const useTransaction = "Use DBModel.Transaction to wrap write operations."
+
+// writeAfterOwnEnd is [writeOutsideTransaction] for a write issued after the transaction function ended its transaction with
+// a COMMIT or a ROLLBACK of its own.
+// @implements TX-9
+func writeAfterOwnEnd(operation string) *SqlFailure {
+	f := writeOutsideTransaction(operation, "")
+	f.Msg = strings.TrimSuffix(f.Msg, useTransaction) +
+		"The function ended its transaction with a COMMIT or a ROLLBACK of its own: open another one. " + useTransaction
+	return f
+}
+
+// @implements TX-9
+func onModel(model string) string {
+	if model == "" {
+		return ""
+	}
+	return " on " + model
+}
+
+// writeInReadOnly is the write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
 // `WriteInReadOnlyContextError` (the TS `WriteInReadOnlyContextError` / rust `write_in_read_only`).
-func WriteInReadOnly(operation string, model string) *SqlFailure {
+// @implements RW-3
+func writeInReadOnly(operation string, model string) *SqlFailure {
 	return &SqlFailure{
-		Kind:   "write_in_read_only_context",
+		Kind:   KindWriteInReadOnlyContext,
 		Policy: "fail",
-		Msg:    fmt.Sprintf("Write operation %q on %s is not allowed in read-only context", operation, model),
+		Msg:    fmt.Sprintf("Write operation %q%s is not allowed in read-only context", operation, onModel(model)),
 	}
 }
 
-// TransactionClosed is raised for a statement issued on a transaction's ctx after the transaction
+// transactionClosed is raised for a statement issued on a transaction's ctx after the transaction
 // function settled (Go twin of the TS `TransactionClosedError`). A [SqlFailure] with
 // Kind = "transaction_closed".
-func TransactionClosed() *SqlFailure {
+// @implements TX-2, TX-3, TX-3-1
+func transactionClosed() *SqlFailure {
 	return &SqlFailure{
 		Kind:   "transaction_closed",
 		Policy: "fail",
@@ -369,26 +298,166 @@ func TransactionClosed() *SqlFailure {
 	}
 }
 
-// CheckWriteAllowed enforces the write=tx guard (mirror v1 `DBModel._checkWriteAllowed`,
+// transactionRolledBack is the outcome of a transaction the server undid because a statement in it failed, when the
+// transaction function went on and returned without an error; on MySQL and SQLite every later statement of the
+// transaction fails with it too. A [SqlFailure] with Kind = "transaction_rolled_back" that wraps the statement's
+// failure, cause: when that one is retryable (a deadlock), so is the transaction ([isRetryableTxError] reaches it).
+// savepoint: a savepoint would have kept the transaction (PostgreSQL).
+// @implements TX-13
+func transactionRolledBack(cause error, savepoint bool) *SqlFailure {
+	advice := "Let that error leave the transaction."
+	if savepoint {
+		advice = "Let that error leave the transaction, or run the statement in a savepoint."
+	}
+	return &SqlFailure{Kind: "transaction_rolled_back", Policy: "fail", wrapped: cause,
+		Msg: "The transaction was rolled back: a statement in it failed, and nothing was saved. " + advice}
+}
+
+// pgCode is the PostgreSQL SQLSTATE of err; "" for an error of another kind.
+// @implements TX-13
+func pgCode(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return pg.Code
+	}
+	return ""
+}
+
+// undoneByServer reports that a statement's failure ended the whole transaction open on conn, so that a later
+// statement would commit by itself. MySQL does so on a deadlock, and on a lock wait timeout when the server is set to;
+// SQLite on ON CONFLICT ROLLBACK, RAISE(ROLLBACK), an interrupted write and some I/O failures. PostgreSQL does not: it
+// refuses what follows ([pgInFailedTransaction]). conn: nil for a connection the host supplied (asked only on errno 1213).
+// @implements TX-13
+func undoneByServer(conn *sql.Conn, err error) bool {
+	var my *gomysql.MySQLError
+	if errors.As(err, &my) && my.Number == 1213 {
+		return true
+	}
+	if conn == nil {
+		return false
+	}
+	ctx := context.Background()
+	if errors.As(err, &my) && my.Number == 1205 {
+		var whole int
+		e := conn.QueryRowContext(ctx, "SELECT @@innodb_rollback_on_timeout").Scan(&whole)
+		return e == nil && whole == 1
+	}
+	isSqlite := false
+	_ = conn.Raw(func(driverConn any) error { _, isSqlite = driverConn.(sqlite.FileControl); return nil })
+	if !isSqlite {
+		return false
+	}
+	// The driver does not tell whether a transaction is open. SQLite refuses a BEGIN inside one.
+	if _, e := conn.ExecContext(ctx, "BEGIN"); e != nil {
+		return false
+	}
+	_, _ = conn.ExecContext(ctx, "ROLLBACK")
+	return true
+}
+
+// pgInFailedTransaction reports that a statement of the PostgreSQL transaction open on conn failed and no savepoint
+// undid it, so that the server answers its COMMIT with a ROLLBACK and no error. Read from what pgx keeps of the server's
+// last answer; false for a connection of another driver, or one the host supplied (nil).
+// @implements TX-13
+func pgInFailedTransaction(conn *sql.Conn) bool {
+	return conn != nil && pgTxStatus(conn) == 'E'
+}
+
+// pgTxStatus is what the server last said of a PostgreSQL connection: 'I' for idle, 'T' in a transaction, 'E' in a failed one.
+// It is 0 for a connection of another driver.
+// @implements TX-13, PERF-1-1
+func pgTxStatus(conn *sql.Conn) (status byte) {
+	_ = conn.Raw(func(driverConn any) error {
+		if c, ok := driverConn.(*stdlib.Conn); ok {
+			status = c.Conn().PgConn().TxStatus()
+		}
+		return nil
+	})
+	return status
+}
+
+// begunByHand reports that the application has a transaction open on conn that it began itself. Nothing is sent. SQLite's driver
+// does not tell, and refuses the BEGIN ([refusedInside]); a MySQL connection the application opened itself is asked ([openOnMysql]).
+// @implements TX-10-3
+func begunByHand(conn *sql.Conn) (open bool) {
+	if conn == nil {
+		return false
+	}
+	_ = conn.Raw(func(driverConn any) error {
+		switch c := driverConn.(type) {
+		case *stdlib.Conn:
+			status := c.Conn().PgConn().TxStatus()
+			open = status == 'T' || status == 'E'
+		case *scpMysqlConn:
+			open = c.inTx
+		}
+		return nil
+	})
+	return open
+}
+
+// openOnMysql asks MySQL whether a transaction is open on conn, where the application opened conn itself: the statement fails while
+// one is open, which stays as it is, and otherwise has the next transaction read and write as the session does. A SET TRANSACTION
+// READ ONLY of the application, which is of the next transaction only, is gone then; its isolation level is not.
+// @implements TX-10-3
+func openOnMysql(conn *sql.Conn) bool {
+	if conn == nil || conn.Raw(func(driverConn any) error {
+		if _, ours := driverConn.(*scpMysqlConn); ours {
+			return errors.New("it knows")
+		}
+		return nil
+	}) != nil {
+		return false
+	}
+	_, err := conn.ExecContext(context.Background(), "SET @@transaction_read_only = @@session.transaction_read_only")
+	var failure *gomysql.MySQLError
+	return errors.As(err, &failure) && failure.Number == 1568 // ER_CANT_CHANGE_TX_CHARACTERISTICS
+}
+
+// errBegunByHand refuses a transaction on a connection where the application has one open.
+// @implements TX-10-3
+var errBegunByHand = errors.New("cannot start a transaction within a transaction: the application has one open on the connection")
+
+// refusedInside reports that SQLite refused a BEGIN inside a transaction, which stays open.
+// @implements TX-10-3
+func refusedInside(err error) bool {
+	return sqliteCodeString(err) != "" && strings.Contains(err.Error(), "within a transaction")
+}
+
+// checkWriteAllowed enforces the write=tx guard (mirror v1 `DBModel._checkWriteAllowed`,
 // DBModel.ts:886-896, + the TS `checkWriteAllowed` / rust `check_write_allowed`): a write in a
-// read-only scope → [WriteInReadOnly]; a write with NO active transaction → [WriteOutsideTransaction].
+// read-only scope → [writeInReadOnly]; a write with NO active transaction → [writeOutsideTransaction].
 // Called at every write ENTRY (create/update/delete/upsert/batch) BEFORE any SQL. The order matches
 // v1: read-only is checked FIRST (a read-only scope is the more specific rejection).
 //
 // `inTransaction` / `readOnly` come from the CALLER's [ExecutionContext] (the explicit-ctx analogue
 // of the TS async-local markers): a write inside [Transaction] runs with a tx-scoped ctx
 // (inTransaction = true), a bare write with a base ctx (false).
-func CheckWriteAllowed(operation string, model string, inTransaction bool, readOnly bool) error {
+// @implements TX-9, RW-3
+func checkWriteAllowed(operation string, model string, inTransaction bool, readOnly bool) error {
 	if readOnly {
-		return WriteInReadOnly(operation, model)
+		return writeInReadOnly(operation, model)
 	}
 	if !inTransaction {
-		return WriteOutsideTransaction(operation, model)
+		return writeOutsideTransaction(operation, model)
 	}
 	return nil
 }
 
 // txFailure is a plain tx-layer [SqlFailure] (unknown dialect / unsupported isolation).
+// @implements TX-10-1
 func txFailure(message string) *SqlFailure {
 	return &SqlFailure{Kind: KindDriverError, Policy: "fail", Msg: message}
+}
+
+// SqlOutsideScopeError is the error of a statement issued on an ExecutionContext that has no connection
+// scope: a connection is only taken inside a scope. Test it with errors.As.
+// @implements REQ-1
+type SqlOutsideScopeError struct{}
+
+// @implements REQ-1
+func (SqlOutsideScopeError) Error() string {
+	return "litedbmodel: SQL outside a request scope — wrap the work in " +
+		"`litedbmodel_runtime.Middleware.Run(ctx, func(ctx context.Context) error { … })` (a net/http " +
+		"handler needs nothing: call with r.Context())"
 }

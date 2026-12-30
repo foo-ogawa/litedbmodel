@@ -114,7 +114,7 @@ export function bindModelToBase<T extends typeof DBModel>(
 
 @model('users')
 class UserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.boolean() is_active?: boolean;
@@ -134,11 +134,11 @@ export type User = UserModel;
 
 @model('posts')
 class PostModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
-  @column.number() view_count?: number;
+  @column.bigint() view_count?: bigint;
   @column.boolean() published?: boolean;
   @column.datetime() published_at?: string | null;
   @column.datetime() created_at?: string;
@@ -153,8 +153,8 @@ export type Post = PostModel;
 
 @model('post_tags')
 class PostTagModel extends DBModel {
-  @column.number({ primaryKey: true }) post_id?: number;
-  @column.number({ primaryKey: true }) tag_id?: number;
+  @column.bigint({ primaryKey: true }) post_id?: bigint;
+  @column.bigint({ primaryKey: true }) tag_id?: bigint;
   @column.datetime() created_at?: string;
 }
 export const PostTag = PostTagModel as typeof PostTagModel & ColumnsOf<PostTagModel>;

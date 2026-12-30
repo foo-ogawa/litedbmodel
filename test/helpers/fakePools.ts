@@ -37,10 +37,10 @@ export function fakeMysqlPool(query: QueryMock): { query: QueryMock; getConnecti
   };
 }
 
-/** The SQL text of each call of a pg / mysql2 `query` mock (pg passes `{ text }` for a prepared statement). */
+/** The SQL text of each call of a pg / mysql2 `query` mock (pg passes `{ text }` for a prepared statement, mysql2 `{ sql }` for a read). */
 export function sentSql(query: QueryMock): string[] {
   return query.mock.calls.map((c) => {
-    const first = (c as unknown[])[0];
-    return typeof first === 'string' ? first : (first as { text: string }).text;
+    const first = (c as unknown[])[0] as string | { text: string } | { sql: string };
+    return typeof first === 'string' ? first : 'sql' in first ? first.sql : first.text;
   });
 }

@@ -13,18 +13,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { createRequire } from 'module';
-import {
-  withTransactionAsync,
-  executeAsync,
-  PooledAsyncContext,
-  resolveConnectionConfig,
-  sessionStatements,
-  isRetryableTxError,
-  type AsyncExecutionContext,
-  type AsyncConnection,
-  type AsyncConnectionPool,
-} from '../../src/scp';
-import { pgConnectionPool, pgPoolFactory } from '../../src/scp/makesql/pool-executor';
+import { PooledAsyncContext, type AsyncExecutionContext, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
+import { withTransactionAsync, executeAsync } from '../../src/scp/exec-context';
+import { resolveConnectionConfig, sessionStatements } from '../../src/scp/connection-routing';
+import { isRetryableTxError } from '../../src/scp/tx-options';
+import { mysqlConnectionPool, pgConnectionPool, pgPoolFactory } from '../../src/scp/makesql/pool-executor';
 import { DBModel } from '../../src/DBModel';
 import { defaultLogger } from '../../src/drivers/types';
 import { TransactionClosedError } from '../../src/types';
@@ -54,6 +47,7 @@ function makeFakePool(
   return { pool, log, releases, acquired: () => acquired };
 }
 
+// @verifies TX-5
 describe('pgConnectionPool leased client error handling', () => {
   function leasedClient() {
     const client = Object.assign(new EventEmitter(), { query: vi.fn(), release: vi.fn() });
@@ -61,7 +55,8 @@ describe('pgConnectionPool leased client error handling', () => {
     return { client, pool };
   }
 
-  it('does not crash on client "error" while leased and destroys the connection on release', async () => {
+  // #region spec-TX-5
+  it('[TX-5] does not crash on client "error" while leased and destroys the connection on release', async () => {
     const { client, pool } = leasedClient();
     const conn = await pool.acquire();
 
@@ -71,6 +66,7 @@ describe('pgConnectionPool leased client error handling', () => {
     await pool.release(conn);
     expect(client.release).toHaveBeenCalledWith(error);
   });
+  // #endregion
 
   it('removes the error listener on release and does not destroy a healthy connection', async () => {
     const { client, pool } = leasedClient();
@@ -81,22 +77,98 @@ describe('pgConnectionPool leased client error handling', () => {
     expect(client.listenerCount('error')).toBe(0);
     expect(client.release.mock.calls[0][0]).toBeFalsy();
   });
+
+  it('starts each lease of a client clean: an error seen in an earlier lease does not reach a later one', async () => {
+    const { client, pool } = leasedClient();
+    const first = await pool.acquire();
+    const error = makeError('Connection terminated unexpectedly');
+    client.emit('error', error);
+    await pool.release(first);
+    expect(client.release).toHaveBeenLastCalledWith(error);
+
+    const second = await pool.acquire();
+    expect(client.listenerCount('error')).toBe(1);
+    await pool.release(second);
+    expect(client.release.mock.calls[1][0]).toBeFalsy();
+    expect(client.listenerCount('error')).toBe(0);
+  });
+
+  it('gives each client its own connection, and a statement reaches the client it was leased from', async () => {
+    const clients = ['a', 'b'].map((name) =>
+      Object.assign(new EventEmitter(), { name, query: vi.fn(async () => ({ rows: [{ name }], rowCount: 1 })), release: vi.fn() }),
+    );
+    let next = 0;
+    const pool = pgConnectionPool({ connect: async () => clients[next++ % 2] } as never);
+    const [a, b] = [await pool.acquire(), await pool.acquire()];
+    expect(a).not.toBe(b);
+    expect(await b.execute('SELECT 1', [])).toEqual([{ name: 'b' }]);
+    expect(await a.execute('SELECT 1', [])).toEqual([{ name: 'a' }]);
+    await pool.release(b);
+    expect(clients[1].release).toHaveBeenCalledTimes(1);
+    expect(clients[0].release).not.toHaveBeenCalled();
+    await pool.release(a);
+    expect(clients[0].release).toHaveBeenCalledTimes(1);
+  });
 });
 
+// @verifies REQ-2
+describe('mysqlConnectionPool connections of a server connection', () => {
+  /** A server connection, and the pool of mysql2/promise over it: a new wrapper each time it is taken. */
+  function servers(names: string[]) {
+    const cores = names.map((name) => ({ name, query: vi.fn(async () => [[{ name }], []] as [unknown, unknown]), release: vi.fn(), destroy: vi.fn() }));
+    let next = 0;
+    const wrappers: unknown[] = [];
+    const pool = mysqlConnectionPool({
+      getConnection: async () => {
+        const core = cores[next++ % cores.length];
+        const wrapper = { connection: core, query: core.query, release: () => core.release(wrapper), destroy: () => core.destroy(wrapper) };
+        wrappers.push(wrapper);
+        return wrapper;
+      },
+    });
+    return { cores, wrappers, pool };
+  }
+
+  it('gives each lease of a server connection back by the wrapper of that lease, and destroys only the lease it is told to', async () => {
+    const { cores: [core], wrappers, pool } = servers(['a']);
+    const first = await pool.acquire();
+    await pool.release(first, false);
+    const second = await pool.acquire();
+    await pool.release(second, true);
+    expect(core.release.mock.calls).toEqual([[wrappers[0]]]);
+    expect(core.destroy.mock.calls).toEqual([[wrappers[1]]]);
+  });
+
+  it('gives each server connection its own connection, and a statement reaches the server connection it was leased from', async () => {
+    const { cores, pool } = servers(['a', 'b']);
+    const [a, b] = [await pool.acquire(), await pool.acquire()];
+    expect(a).not.toBe(b);
+    expect(await b.execute('SELECT 1', [])).toEqual([{ name: 'b' }]);
+    expect(await a.execute('SELECT 1', [])).toEqual([{ name: 'a' }]);
+    await pool.release(b, true);
+    expect(cores[1].destroy).toHaveBeenCalledTimes(1);
+    expect(cores[0].destroy).not.toHaveBeenCalled();
+    await pool.release(a, false);
+    expect(cores[0].release).toHaveBeenCalledTimes(1);
+  });
+});
+
+// @verifies TX-5-1
 describe('pgPoolFactory idle pool error handling', () => {
   it('does not crash when an idle client of the pool emits "error"', () => {
     const pools: EventEmitter[] = [];
     class FakePool extends EventEmitter {
-      constructor(_config: Record<string, unknown>) { super(); pools.push(this); }
+      constructor() { super(); pools.push(this); }
       async connect() { return {} as never; }
       async end() {}
     }
-    pgPoolFactory({ Pool: FakePool, types: { setTypeParser: () => {} } } as never)(resolveConnectionConfig({}), 'reader');
+    pgPoolFactory({ Pool: FakePool, types: { setTypeParser: () => {}, getTypeParser: () => (v: string) => v } } as never)(resolveConnectionConfig({}), 'reader');
     expect(pools).toHaveLength(1);
     expect(() => pools[0].emit('error', makeError('Connection terminated unexpectedly'))).not.toThrow();
   });
 });
 
+// @verifies TX-1, TX-3, TX-15
 describe('DBModel.transaction (SCP route)', () => {
   function makeModel(pool: AsyncConnectionPool) {
     const ctx = new PooledAsyncContext(pool);
@@ -111,7 +183,8 @@ describe('DBModel.transaction (SCP route)', () => {
     return { ScpModel, ctx };
   }
 
-  it('does not re-run func when COMMIT fails with a connection error', async () => {
+  // #region spec-TX-1
+  it('[TX-1] does not re-run func when COMMIT fails with a connection error', async () => {
     const commitError = makeError('Connection terminated unexpectedly');
     const fake = makeFakePool((sql) => { if (sql === 'COMMIT') throw commitError; });
     const { ScpModel } = makeModel(fake.pool);
@@ -123,7 +196,7 @@ describe('DBModel.transaction (SCP route)', () => {
     expect(fake.releases).toEqual([true]);
   });
 
-  it('still re-runs func when COMMIT fails with a serialization failure', async () => {
+  it('[TX-1] still re-runs func when COMMIT fails with a serialization failure', async () => {
     let commits = 0;
     const fake = makeFakePool((sql) => {
       if (sql === 'COMMIT' && ++commits === 1) throw Object.assign(new Error('could not serialize access'), { code: '40001' });
@@ -132,9 +205,10 @@ describe('DBModel.transaction (SCP route)', () => {
     const func = vi.fn(async () => 'ok');
 
     await expect(ScpModel.transaction(func, { retryDuration: 1 })).resolves.toBe('ok');
-    expect(fake.acquired()).toBe(2);
+    expect(fake.acquired()).toBe(1); // the ROLLBACK went through: the retry runs on the request's same connection
     expect(func).toHaveBeenCalledTimes(2);
   });
+  // #endregion
 
   it('still re-runs func when a connection error occurs inside func', async () => {
     const fake = makeFakePool();
@@ -166,7 +240,8 @@ describe('DBModel.transaction (SCP route)', () => {
     expect(fake.acquired()).toBe(1);
   });
 
-  it('getCurrentConnection().query leaked from the transaction is rejected after func settled and not sent (#331)', async () => {
+  // #region spec-TX-3
+  it('[TX-3] getCurrentConnection().query leaked from the transaction is rejected after func settled and not sent (#331)', async () => {
     const fake = makeFakePool();
     const { ScpModel } = makeModel(fake.pool);
 
@@ -177,8 +252,9 @@ describe('DBModel.transaction (SCP route)', () => {
     await expect(leaked!.query('SELECT late')).rejects.toBeInstanceOf(TransactionClosedError);
     expect(fake.log).toEqual(['BEGIN', 'COMMIT']);
   });
+  // #endregion
 
-  it('rejects an un-awaited DBModel.execute started in func once func has settled, without sending it', async () => {
+  it('[TX-3] rejects an un-awaited DBModel.execute started in func once func has settled, without sending it', async () => {
     const fake = makeFakePool();
     const { ScpModel } = makeModel(fake.pool);
 
@@ -199,8 +275,10 @@ describe('DBModel.transaction (SCP route)', () => {
   });
 });
 
+// @verifies TX-2-01, TX-3, TX-4-01
+// @verifies TX-3-1, TX-2-1
 describe('withTransactionAsync pinned connection lifetime', () => {
-  it('rejects a query started in the body once the body rejected and ROLLBACK was sent', async () => {
+  it('[TX-3] rejects a query started in the body once the body rejected and ROLLBACK was sent', async () => {
     const fake = makeFakePool();
     const ctx = new PooledAsyncContext(fake.pool);
     const funcError = new Error('body failed');
@@ -268,7 +346,8 @@ describe('withTransactionAsync pinned connection lifetime', () => {
       return { ...fake, finishSlow };
     }
 
-    it('fails with TransactionClosedError, sends no COMMIT, and sends ROLLBACK after the query finished', async () => {
+    // #region spec-TX-2
+    it('[TX-2] fails with TransactionClosedError, sends no COMMIT, and sends ROLLBACK after the query finished', async () => {
       const fake = makeSlowPool();
       const ctx = new PooledAsyncContext(fake.pool);
       const body = vi.fn(async (txCtx: AsyncExecutionContext) => {
@@ -291,6 +370,7 @@ describe('withTransactionAsync pinned connection lifetime', () => {
       expect(fake.acquired()).toBe(1);
       expect(fake.releases).toEqual([true]);
     });
+    // #endregion
 
     it('fails with TransactionClosedError (cause = the body error) and does not retry when a retryable body error leaves a query unfinished', async () => {
       const fake = makeSlowPool();
@@ -338,7 +418,8 @@ describe('withTransactionAsync pinned connection lifetime', () => {
     expect(fake.log).toEqual(['BEGIN', 'SELECT 1', 'COMMIT', 'BEGIN', 'ROLLBACK']);
   });
 
-  it('releases (destroys) the connection when BEGIN fails', async () => {
+  // #region spec-TX-4
+  it('[TX-4] releases (destroys) the connection when BEGIN fails', async () => {
     const beginError = new Error('BEGIN failed');
     const fake = makeFakePool((sql) => { if (sql === 'BEGIN') throw beginError; });
     const ctx = new PooledAsyncContext(fake.pool);
@@ -348,8 +429,10 @@ describe('withTransactionAsync pinned connection lifetime', () => {
     expect(body).not.toHaveBeenCalled();
     expect(fake.releases).toEqual([true]);
   });
+  // #endregion
 });
 
+// @verifies TX-6-01
 describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement_timeout)', () => {
   const pgModule = createRequire(import.meta.url)('pg') as { Pool: { prototype: { connect: unknown } } };
   const mysqlModule = createRequire(import.meta.url)('mysql2/promise') as { createPool: unknown };
@@ -404,27 +487,64 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
     return sent;
   }
 
-  it('pg: DBConfig.queryTimeout (seconds) reaches the pg Pool as statement_timeout (ms); no per-statement SET/RESET', async () => {
+  // #region spec-TX-6
+  it('[TX-6] pg: DBConfig.queryTimeout (seconds) reaches the pg Pool as statement_timeout (ms); no per-statement SET/RESET', async () => {
     const { poolStatementTimeout, sent } = await viaDbModelPg({ queryTimeout: 7 });
     expect(poolStatementTimeout).toBe(7000);
     expect(sent.filter((s) => /statement_timeout/.test(s))).toEqual([]);
   });
 
-  it('pg: unspecified (and 0) queryTimeout is 30 seconds like the v1 driver', async () => {
+  it('[TX-6] pg: unspecified (and 0) queryTimeout is 30 seconds like the v1 driver', async () => {
     expect((await viaDbModelPg({})).poolStatementTimeout).toBe(30000);
     expect((await viaDbModelPg({ queryTimeout: 0 })).poolStatementTimeout).toBe(30000);
   });
 
-  it('mysql via DBModel: unspecified/0 queryTimeout sends no max_execution_time; an explicit value is applied', async () => {
+  it('[TX-6] mysql via DBModel: unspecified/0 queryTimeout sends no max_execution_time; an explicit value is applied', async () => {
     expect(await viaDbModelMysql({})).toEqual([]);
     expect(await viaDbModelMysql({ queryTimeout: 0 })).toEqual([]);
-    expect(await viaDbModelMysql({ queryTimeout: 7 })).toEqual(['SET SESSION max_execution_time = 7000', 'SET SESSION max_execution_time = DEFAULT']);
+    expect(await viaDbModelMysql({ queryTimeout: 7 })).toEqual(['SET SESSION max_execution_time = 7000']);
   });
+  // #endregion
 
   it('direct scp use: the default queryTimeout is 0 (no timeout) for every driver', () => {
     expect(resolveConnectionConfig({}).queryTimeout).toBe(0);
     expect(resolveConnectionConfig({ driver: 'mysql' }).queryTimeout).toBe(0);
     expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql' }))).toEqual([]);
     expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres' }))).toEqual([]);
+  });
+});
+
+// @verifies CONF-3-01
+describe('the configured logger on the SCP route (DBModel.transaction → withTransactionAsync)', () => {
+  const pgModule = createRequire(import.meta.url)('pg') as { Pool: { prototype: { connect: unknown } } };
+  const originalConnect = pgModule.Pool.prototype.connect;
+  afterEach(() => {
+    pgModule.Pool.prototype.connect = originalConnect;
+  });
+
+  it('receives the failure of a query issued through the transaction connection after func settled', async () => {
+    const sent: string[] = [];
+    pgModule.Pool.prototype.connect = async function () {
+      return {
+        query: async (text: string) => { sent.push(text); return { rows: [], rowCount: 0, command: text }; },
+        on: () => undefined,
+        removeListener: () => undefined,
+        release: () => undefined,
+      };
+    };
+    const error = vi.fn();
+    const logger = { debug: () => {}, info: () => {}, warn: () => {}, error };
+    const Base = DBModel.createDBBase({ host: 'tx-safety-logger-host', port: 5432, database: 'tx_safety_db', user: 'u', password: 'p' } as never, { logger });
+    const rt = (Base as unknown as { _getScpRuntime(): { close(): Promise<void> } | null })._getScpRuntime();
+    expect(rt).not.toBeNull(); // the SCP runtime (not the v1 driver) runs the transaction
+    let leaked: ReturnType<typeof DBModel.getCurrentConnection>;
+    await Base.transaction(async () => {
+      leaked = Base.getCurrentConnection();
+    });
+    await expect(leaked!.query('SELECT late')).rejects.toBeInstanceOf(TransactionClosedError);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toContain('Query issued after the transaction function settled');
+    expect(sent).toEqual(['BEGIN', 'COMMIT']);
+    await rt!.close();
   });
 });

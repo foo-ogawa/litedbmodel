@@ -1,3 +1,4 @@
+# @implements DEP-1
 name: npm audit remediate
 
 on:

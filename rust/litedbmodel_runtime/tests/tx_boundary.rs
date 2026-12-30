@@ -42,10 +42,14 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
+use litedbmodel_runtime::internal::ExecDdl;
+use litedbmodel_runtime::internal::WireValue;
+use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
+use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
-    create_middleware, for_driver, seam_run, transaction, use_middleware, with_middleware_scope,
-    Driver, ExecutionContext, MysqlDriver, PostgresDriver, StatementIntent, TransactionOptions,
-    TxDialect,
+    create_middleware, for_driver, raw_execute, use_middleware, with_ambient_context,
+    with_middleware_scope, Driver, ExecutionContext, MysqlDriver, PostgresDriver,
+    TransactionOptions,
 };
 
 mod common;
@@ -56,12 +60,16 @@ use common::{
 };
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
+// @implements TX-10
 const GATE: &str = "LITEDBMODEL_TX_BOUNDARY";
 
 // rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// @implements TX-10
 const PG_SCHEMA: &str = "tx_boundary_rust";
+// @implements TX-10
 const TBL: &str = "tx_boundary_rust";
 
+// @implements TX-10
 fn pg_tbl() -> String {
     format!("{PG_SCHEMA}.{TBL}")
 }
@@ -70,6 +78,7 @@ fn pg_tbl() -> String {
 /// so this needs a connection of its own from the pool and is invisible to the middleware observer.
 /// That is the whole point — it is the statement the open boundary must not be able to lend its
 /// connection to.
+// @implements TX-10
 fn rows_outside(driver: &dyn Driver, tbl: &str) -> i64 {
     first_i64(
         &driver
@@ -82,6 +91,7 @@ fn rows_outside(driver: &dyn Driver, tbl: &str) -> i64 {
 /// The ONE claim, against a live POOLED driver of either dialect. `total` reads that driver's pool
 /// size (`PostgresDriver::total_connections` / `MysqlDriver::total_connections`), the count of
 /// connections it has had to open.
+// @implements TX-10, REQ-2
 fn one_transaction_owns_one_connection(
     driver: &dyn Driver,
     total: &dyn Fn() -> usize,
@@ -182,60 +192,148 @@ fn one_transaction_owns_one_connection(
     );
 }
 
+// @verifies TX-10, FR-007-01, FR-007-05, FR-007-06
 #[test]
 fn one_transaction_owns_one_connection_pg() {
-    common::require_live_db(GATE);
+    common::scoped(|| {
+        common::require_live_db(GATE);
 
-    let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    setup
-        .exec_ddl(&[
-            format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
-            format!("DROP TABLE IF EXISTS {}", pg_tbl()),
-            format!(
-                "CREATE TABLE {} (id INTEGER PRIMARY KEY, val INTEGER NOT NULL)",
-                pg_tbl()
-            ),
-        ])
-        .expect("pg reset");
+        let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+        setup
+            .exec_ddl(&[
+                format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
+                format!("DROP TABLE IF EXISTS {}", pg_tbl()),
+                format!(
+                    "CREATE TABLE {} (id INTEGER PRIMARY KEY, val INTEGER NOT NULL)",
+                    pg_tbl()
+                ),
+            ])
+            .expect("pg reset");
 
-    // The boundary runs on ITS pool; the probe asks over a SEPARATE one, so a connection the boundary
-    // is holding stays held instead of being checked out by the probe.
-    let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let probe_driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let probe = for_driver(&probe_driver);
+        // The boundary runs on ITS pool; the probe asks over a SEPARATE one, so a connection the boundary
+        // is holding stays held instead of being checked out by the probe.
+        let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+        let probe_driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+        let probe = for_driver(&probe_driver);
 
-    one_transaction_owns_one_connection(
-        &driver,
-        &|| driver.total_connections(),
-        TxDialect::Postgres,
-        &pg_tbl(),
-        &probe,
-        PG_OPEN_TX,
-    );
+        one_transaction_owns_one_connection(
+            &driver,
+            &|| driver.total_connections(),
+            TxDialect::Postgres,
+            &pg_tbl(),
+            &probe,
+            PG_OPEN_TX,
+        );
+    });
 }
 
+// @verifies TX-10, FR-007-01
 #[test]
 fn one_transaction_owns_one_connection_mysql() {
+    common::scoped(|| {
+        common::require_live_db(GATE);
+
+        let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+        setup
+            .exec_ddl(&[
+                format!("DROP TABLE IF EXISTS {TBL}"),
+                format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
+            ])
+            .expect("mysql reset");
+
+        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+        let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
+        let probe = for_driver(&probe_driver);
+
+        one_transaction_owns_one_connection(
+            &driver,
+            &|| driver.total_connections(),
+            TxDialect::Mysql,
+            TBL,
+            &probe,
+            MYSQL_OPEN_TX,
+        );
+    });
+}
+
+/// What follows a savepoint can be undone alone, and the rest of the transaction is saved.
+// @verifies RAW-2-2
+#[test]
+fn raw_execute_takes_savepoints_mysql() {
+    common::scoped(|| {
+        common::require_live_db(GATE);
+
+        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+        driver
+            .exec_ddl(&[
+                "DROP TABLE IF EXISTS savepoints_rust".to_string(),
+                "CREATE TABLE savepoints_rust (id INT PRIMARY KEY)".to_string(),
+            ])
+            .expect("mysql reset");
+        let ctx = for_driver(&driver);
+        let insert = |id: u32| format!("INSERT INTO savepoints_rust (id) VALUES ({id})");
+        transaction(
+            &ctx,
+            TxDialect::Mysql,
+            &TransactionOptions::default(),
+            |tx| {
+                raw_execute(tx, &insert(1), &[], true)?;
+                raw_execute(tx, "SAVEPOINT s", &[], true)?;
+                raw_execute(tx, &insert(2), &[], true)?;
+                raw_execute(tx, "ROLLBACK TO SAVEPOINT s", &[], true)?;
+                raw_execute(tx, "RELEASE SAVEPOINT s", &[], true)?;
+                // It is one statement: a text of two runs neither.
+                let two = "SAVEPOINT t; DELETE FROM savepoints_rust";
+                assert!(raw_execute(tx, two, &[], true).is_err());
+                raw_execute(tx, &insert(3), &[], true).map(|_| ())
+            },
+        )
+        .expect("the transaction commits");
+
+        let sum = "SELECT CAST(COUNT(*) * 100 + SUM(id) AS SIGNED) AS n FROM savepoints_rust";
+        let rows = driver.prepare(sum).all(&[]).expect("rows");
+        assert_eq!(first_i64(&rows), 204, "the rows 1 and 3");
+    });
+}
+
+// @implements PERF-1-2
+fn read(on: &ExecutionContext, sql: &str) -> Vec<WireValue> {
+    seam_execute(on, sql, &[], &StatementIntent::read()).expect("read")
+}
+
+/// When the session prepared the statement of `sql`: a row for each one it holds.
+// @implements PERF-1-2
+fn prepared(on: &ExecutionContext, sql: &str) -> Vec<WireValue> {
+    let held = "SELECT prepare_time::text AS at FROM pg_prepared_statements WHERE lower(statement)";
+    read(on, &format!("{held} = lower('{sql}')"))
+}
+
+/// PERF-1-2: on PostgreSQL the prepared statement of a SQL text is reused on the pooled connection, in and out of a
+/// transaction, and transaction control is not prepared.
+// @verifies PERF-1-2
+#[test]
+fn a_sql_text_is_prepared_once_on_a_pooled_connection_pg() {
     common::require_live_db(GATE);
-
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    setup
-        .exec_ddl(&[
-            format!("DROP TABLE IF EXISTS {TBL}"),
-            format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
-        ])
-        .expect("mysql reset");
-
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-    let probe = for_driver(&probe_driver);
-
-    one_transaction_owns_one_connection(
-        &driver,
-        &|| driver.total_connections(),
-        TxDialect::Mysql,
-        TBL,
-        &probe,
-        MYSQL_OPEN_TX,
-    );
+    let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+    let ctx = for_driver(&driver);
+    const SQL: &str = "SELECT 1::int AS prepared_once";
+    // One request: every statement of it runs on the connection it holds.
+    with_ambient_context(&ctx, || {
+        read(&ctx, SQL);
+        let first = prepared(&ctx, SQL);
+        assert_eq!(first.len(), 1, "the statement stays prepared");
+        transaction(
+            &ctx,
+            TxDialect::Postgres,
+            &TransactionOptions::default(),
+            |tx| {
+                read(tx, SQL);
+                Ok(())
+            },
+        )
+        .expect("the transaction commits");
+        read(&ctx, SQL);
+        assert_eq!(prepared(&ctx, SQL), first, "it is the one prepared first");
+        assert!(prepared(&ctx, "BEGIN").is_empty() && prepared(&ctx, "COMMIT").is_empty());
+    });
 }

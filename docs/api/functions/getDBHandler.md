@@ -6,7 +6,7 @@
 function getDBHandler(): DBHandler;
 ```
 
-Defined in: [DBHandler.ts:289](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L289)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Get global handler
 
@@ -18,3 +18,7 @@ Error if not initialized
 
 [`DBHandler`](../classes/DBHandler.md)
 
+
+<!--@embedoc:api_examples name="getDBHandler"-->
+<!-- no example -->
+<!--@embedoc:end-->

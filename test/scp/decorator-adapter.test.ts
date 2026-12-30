@@ -1,41 +1,25 @@
 /**
- * Phase F-1 (#104) — the decorator → SCP authoring ADAPTER. For representative decorator models
- * covering every README shape, the adapter-generated bundle is BYTE-IDENTICAL to the hand-written SCP
- * behavior for the same model (authoring.ts guarantees eager↔declaration byte-identity — this leans on
- * that). Proves the decorator surface lowers to the SAME SCP the native runtimes already execute.
+ * Phase F-1 (#104) — the decorator metadata ADAPTER: the column types and the relation targets the generator of code
+ * reads from a model's decorators.
  *
  * Note: a column's SQL type comes from the `@column.*` family it declares — either through the family's
- * `sqlCast`, or through the token a cast-free family states (`@column.text()` → `TEXT`). A
- * `@column.number()` column states neither (a JS number backs an INTEGER as readily as a REAL), so it
- * takes the documented `DEFAULT_UNCAST_SQL_TYPE` or a `columnTypes` pin — exactly the adapter's
- * column-type mapping under test.
+ * `sqlCast` (`@column.bigint()` → `BIGINT`), or through the token a cast-free family states
+ * (`@column.text()` → `TEXT`, `@column.float()` → `DOUBLE`) — exactly the adapter's column-type mapping
+ * under test.
  */
 
-import type { ColumnsOf } from '../../src';
+import { DBModel, type ColumnsOf } from '../../src';
 import 'reflect-metadata';
 import { describe, it, expect } from 'vitest';
 import { model, column, hasMany, belongsTo, hasOne } from '../../src/decorators';
 import { createColumn } from '../../src/Column';
-import {
-  deriveModelColumns,
-  columnSqlType,
-  tableNameOf,
-  compileCreateBundle,
-  compileUpdateBundle,
-  compileDeleteBundle,
-  deriveRelationDecls,
-  compileRelationOps,
-  modelColumnResolver,
-  compileCreateManyBundle,
-  compileUpdateManyBundle,
-  compileDeleteManyBundle,
-  compileRelationOp,
-} from '../../src/scp';
+import { deriveModelColumns, columnSqlType, tableNameOf, relationDeclOf, modelColumnResolver, type ModelClassLike } from '../../src/scp/decorator-adapter';
+import { getRelationMeta } from '../../src/decorators';
 
 // ── Representative README models ─────────────────────────────────────────────────────────────────
 
 @model('users')
-class User {
+class User extends DBModel {
   // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
   // static reference (User.id) is CHECKED instead of resolving to an implicit any.
   declare static id: ColumnsOf<User>['id'];
@@ -46,7 +30,7 @@ class User {
   declare static metadata: ColumnsOf<User>['metadata'];
   declare static birth_date: ColumnsOf<User>['birth_date'];
   declare static tags: ColumnsOf<User>['tags'];
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.boolean() is_active?: boolean;
   @column.datetime() created_at?: string;
@@ -68,15 +52,16 @@ class User {
 }
 
 @model('posts')
-class Post {
+class Post extends DBModel {
+  static SELECT_COLUMN = '*';
   // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
   // static reference (Post.id) is CHECKED instead of resolving to an implicit any.
   declare static id: ColumnsOf<Post>['id'];
   declare static author_id: ColumnsOf<Post>['author_id'];
   declare static title: ColumnsOf<Post>['title'];
   declare static created_at: ColumnsOf<Post>['created_at'];
-  @column.number() id?: number;
-  @column.number() author_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() author_id?: bigint;
   @column.text() title?: string;
   @column.datetime() created_at?: string;
 
@@ -85,59 +70,33 @@ class Post {
 }
 
 @model('profiles')
-class Profile {
+class Profile extends DBModel {
+  static SELECT_COLUMN = '*';
   // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
   // static reference (Profile.id) is CHECKED instead of resolving to an implicit any.
   declare static id: ColumnsOf<Profile>['id'];
   declare static user_id: ColumnsOf<Profile>['user_id'];
   declare static bio: ColumnsOf<Profile>['bio'];
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() bio?: string;
 }
 
-// Composite-key tenant models
-@model('tenant_users')
-class TenantUser {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (TenantUser.tenant_id) is CHECKED instead of resolving to an implicit any.
-  declare static tenant_id: ColumnsOf<TenantUser>['tenant_id'];
-  declare static id: ColumnsOf<TenantUser>['id'];
-  @column.number() tenant_id?: number;
-  @column.number() id?: number;
-  @column.text() name?: string;
-
-  @hasMany(() => [
-    [TenantUser.tenant_id, TenantPost.tenant_id],
-    [TenantUser.id, TenantPost.author_id],
-  ])
-  declare posts: Promise<TenantPost[]>;
-}
-
-@model('tenant_posts')
-class TenantPost {
-  // `@column` installs a STATIC accessor per column at runtime; this names its TYPE so a
-  // static reference (TenantPost.tenant_id) is CHECKED instead of resolving to an implicit any.
-  declare static tenant_id: ColumnsOf<TenantPost>['tenant_id'];
-  declare static author_id: ColumnsOf<TenantPost>['author_id'];
-  declare static title: ColumnsOf<TenantPost>['title'];
-  @column.number() tenant_id?: number;
-  @column.number() author_id?: number;
-  @column.text() title?: string;
-}
-
-const registry: Record<string, unknown> = { User, Post, Profile, TenantUser, TenantPost };
+const registry: Record<string, unknown> = { User, Post, Profile };
 const resolve = (name: string) => registry[name] as never;
+/** The relations of `model` as the generator of code reads them. */
+const declsOf = (model: ModelClassLike, target: (name: string) => ModelClassLike) => getRelationMeta(model).map((rel) => relationDeclOf(rel, target).decl);
 
 // ── 1. Column-type mapping (every README @column.* type family) ──────────────────────────────────
 
+// @verifies COL-1, TYPE-1
 describe('F1 columns — @column.* → SCP static columns SQL-type token', () => {
-  it('maps each decorator type family to its §4.1 SQL-type token (uuid/json/date/array pinned; bare→INTEGER)', () => {
-    const cols = deriveModelColumns(User as never, { columnTypes: { name: 'TEXT' } });
+  it('maps each decorator type family to its SQL-type token (uuid/json/date/array pinned)', () => {
+    const cols = deriveModelColumns(User as never);
     expect(cols).toEqual({
       users: {
-        id: 'INTEGER', // bare @column() number → DEFAULT_UNCAST_SQL_TYPE
-        name: 'TEXT', // pinned override (bare string, no sqlCast)
+        id: 'BIGINT',
+        name: 'TEXT', // no sqlCast: the token the family states
         is_active: 'BOOLEAN',
         created_at: 'TIMESTAMP',
         big_id: 'BIGINT',
@@ -149,14 +108,14 @@ describe('F1 columns — @column.* → SCP static columns SQL-type token', () =>
     });
   });
 
-  it('columnSqlType honors the override, else the family, else the uncast default', () => {
+  it("columnSqlType takes the family's cast, else the token the family states, and refuses a column with neither", () => {
     expect(columnSqlType('x', { columnName: 'x', sqlCast: 'boolean' })).toBe('BOOLEAN');
-    expect(columnSqlType('x', { columnName: 'x' })).toBe('INTEGER'); // no sqlCast → default
-    expect(columnSqlType('x', { columnName: 'x' }, 'REAL')).toBe('REAL'); // override wins
+    expect(columnSqlType('x', { columnName: 'x', baseSqlType: 'DOUBLE' })).toBe('DOUBLE');
+    expect(() => columnSqlType('x', { columnName: 'x' })).toThrow(/the column 'x' states no SQL type/);
   });
 
   it('every produced token is accepted by coltype (fail-closed): a bogus family throws', () => {
-    expect(() => columnSqlType('x', { columnName: 'x', sqlCast: 'geometry' })).toThrow(/no SCP SQL-type mapping/);
+    expect(() => columnSqlType('x', { columnName: 'x', sqlCast: 'geometry' })).toThrow(/the column 'x' states no SQL type \('geometry' is not one\)/);
   });
 
   it('tableNameOf uses TABLE_NAME, else the model name lowercased', () => {
@@ -175,10 +134,7 @@ describe('F1 columns — @column.* → SCP static columns SQL-type token', () =>
 // comment naming the removed feature each). The adapter's OWN translation — `deriveModelColumns` /
 // `columnSqlType` — is untouched by the removal and stays covered by the "F1 columns" describe above.
 
-// Used by the surviving column-type-only RED-proof test at the bottom of this file
-// (`modelColumnResolver(User, usersColumns)`).
-const usersColumns = { columnTypes: { name: 'TEXT' } };
-
+// @verifies COL-1, TYPE-1
 describe('F1 reads — find/findOne/findById/count byte-identical to hand-written SCP', () => {
   // DELETED: 'find with a WHERE condition + order' — drove findAuthoring+emitRead+compileReadContract (removed read-authoring surface, no replacement).
   // DELETED: 'findById (identity WHERE) and findOne (identity WHERE) share the find authoring' — same (removed read-authoring surface).
@@ -198,18 +154,18 @@ describe('F1 reads — find/findOne/findById/count byte-identical to hand-writte
     // SAME model shape (with a plain `id`) the retired read test used.
     @model('array_cols')
     class ArrayCols {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @column.intArray() ints?: number[];
       @column.numericArray() nums?: number[];
       @column.booleanArray() flags?: boolean[];
       @column.stringArray() texts?: string[];
     }
     expect(deriveModelColumns(ArrayCols as never)).toEqual({
-      array_cols: { id: 'INTEGER', ints: 'INT[]', nums: 'NUMERIC[]', flags: 'BOOLEAN[]', texts: 'TEXT[]' },
+      array_cols: { id: 'BIGINT', ints: 'INT[]', nums: 'NUMERIC[]', flags: 'BOOLEAN[]', texts: 'TEXT[]' },
     });
   });
 
-  it('deriveModelColumns maps every array family to its §4.1 array token', () => {
+  it('deriveModelColumns maps every array family to its array token', () => {
     @model('arr2')
     class Arr2 {
       @column.intArray() a?: number[];
@@ -221,144 +177,43 @@ describe('F1 reads — find/findOne/findById/count byte-identical to hand-writte
   });
 });
 
-// ── 3. Writes: createMany / update / delete via the surviving batch write bundles ──────────────────
-//
-// The SINGLE-record write path (`create`/`update`/`delete` via `compileCommandBundle`) drove
-// `createAuthoring`/`updateAuthoring`/`deleteAuthoring`/`compileEager`/`emitWrite`/`compileWriteBundle`
-// — the removed SCP write-authoring surface (no replacement). The BATCH write path
-// (`createMany`/`updateMany`/`deleteMany` via `compileCreateBundle`/`compileUpdateBundle`/
-// `compileDeleteBundle` → `compileCreateManyBundle`/`compileUpdateManyBundle`/`compileDeleteManyBundle`)
-// never went through that authoring surface (it composes the v1-sourced batch builders directly) and
-// is untouched — kept below.
+// ── 3. Relations: the target of a relation ─────────────────────────────────────────────────────
 
-describe('F1 writes — create/update/delete byte-identical to hand-written SCP', () => {
-  // DELETED: 'create (single INSERT via compileWriteBundle)' — drove createAuthoring+compileEager+emitWrite+compileCommandBundle+compileWriteBundle (removed single-write authoring surface, no replacement).
-  // DELETED: 'update byte-identical' — same (removed single-write authoring surface); also used the removed WHERE-sugar `whereEq`.
-  // DELETED: 'delete byte-identical' — same (removed single-write authoring surface); also used the removed WHERE-sugar `whereEq`.
-
-  it('createMany byte-identical (compileCreateManyBundle)', () => {
-    const opts = { tableName: 'posts', records: [{ author_id: 1, title: 'a' }, { author_id: 2, title: 'b' }], returning: 'id' };
-    const adapter = compileCreateBundle(Post as never, 'createMany', opts, 'sqlite');
-    const hand = compileCreateManyBundle('createMany', opts, 'sqlite', modelColumnResolver(Post as never));
-    expect(JSON.stringify(adapter)).toBe(JSON.stringify(hand));
-  });
-
-  it('upsert (create WITH onConflict) carries end-to-end via the createMany path — NO SCP authoring addition', () => {
-    const opts = { tableName: 'posts', records: [{ author_id: 1, title: 'a' }], onConflict: ['id'], onConflictUpdate: 'all' as const, returning: 'id' };
-    const adapter = compileCreateBundle(Post as never, 'create', opts, 'sqlite');
-    const hand = compileCreateManyBundle('create', opts, 'sqlite', modelColumnResolver(Post as never));
-    expect(JSON.stringify(adapter)).toBe(JSON.stringify(hand));
-    // The ON CONFLICT verb reached the SQL text (proves the upsert carried).
-    expect(adapter.transaction?.statements?.[0]?.op?.sql ?? adapter.statement?.sql).toMatch(/ON CONFLICT/i);
-  });
-
-  it('upsert onConflictIgnore (DO NOTHING) carries', () => {
-    const opts = { tableName: 'posts', records: [{ author_id: 1, title: 'a' }], onConflict: ['id'], onConflictIgnore: true, returning: 'id' };
-    const adapter = compileCreateBundle(Post as never, 'create', opts, 'sqlite');
-    // SQLite's DO NOTHING clause (v1 sqliteSqlBuilder); the ignore carried end-to-end
-    // AND the typed-model outType annotation succeeded (writeouttype now recognizes the OR IGNORE verb).
-    expect(adapter.statement?.sql).toMatch(/ON CONFLICT \(.*\) DO NOTHING/i);
-    expect(adapter.outputType).toBeDefined();
-  });
-
-  it('updateMany (keyColumns) byte-identical', () => {
-    const opts = { tableName: 'posts', keyColumns: ['id'], updateColumns: ['title'], records: [{ id: 1, title: 'x' }, { id: 2, title: 'y' }], returning: 'id' };
-    const adapter = compileUpdateBundle(Post as never, 'updateMany', opts, 'sqlite');
-    const hand = compileUpdateManyBundle('updateMany', opts, 'sqlite', modelColumnResolver(Post as never));
-    expect(JSON.stringify(adapter)).toBe(JSON.stringify(hand));
-    // keyColumns reached the WHERE/JOIN.
-    expect(adapter.statement?.sql).toMatch(/id/);
-  });
-
-  it('deleteMany (keyColumns + returning) byte-identical', () => {
-    const opts = { tableName: 'posts', keyColumns: ['id'], keys: [{ id: 1 }, { id: 2 }], returning: 'id' };
-    const adapter = compileDeleteBundle(Post as never, 'deleteMany', opts, 'sqlite');
-    const hand = compileDeleteManyBundle('deleteMany', opts, 'sqlite', modelColumnResolver(Post as never));
-    expect(JSON.stringify(adapter)).toBe(JSON.stringify(hand));
-  });
-});
-
-// ── 4. Relations: hasMany / belongsTo / hasOne (single + composite + limit + hardLimit) ──────────
-
-describe('F1 relations — @hasMany/@belongsTo/@hasOne → RelationDecl → RelationOp byte-identical', () => {
-  it('derives a single-key hasMany with per-parent limit + hardLimit + order', () => {
-    const decls = deriveRelationDecls(User as never, resolve, 'sqlite');
-    const recentPosts = decls.find((d) => d.name === 'recentPosts')!;
-    expect(recentPosts).toMatchObject({
-      name: 'recentPosts',
-      kind: 'hasMany',
-      targetTable: 'posts',
-      parentKey: 'id',
-      targetKey: 'author_id',
-      limit: 10,
-      hardLimit: 500,
-      order: 'created_at DESC',
-    });
-    expect(recentPosts.select).toEqual(['id', 'author_id', 'title', 'created_at']);
-  });
-
-  it('derives a hasOne (single, single-cardinality)', () => {
-    const decls = deriveRelationDecls(User as never, resolve, 'sqlite');
-    const profile = decls.find((d) => d.name === 'profile')!;
-    expect(profile).toMatchObject({ name: 'profile', kind: 'hasOne', targetTable: 'profiles', parentKey: 'id', targetKey: 'user_id' });
-  });
-
-  it('derives a belongsTo', () => {
-    const decls = deriveRelationDecls(Post as never, resolve, 'sqlite');
-    const author = decls.find((d) => d.name === 'author')!;
-    expect(author).toMatchObject({ name: 'author', kind: 'belongsTo', targetTable: 'users', parentKey: 'author_id', targetKey: 'id' });
-  });
-
-  it('derives a COMPOSITE-key hasMany', () => {
-    const decls = deriveRelationDecls(TenantUser as never, resolve, 'sqlite');
-    const posts = decls.find((d) => d.name === 'posts')!;
-    expect(posts).toMatchObject({ name: 'posts', kind: 'hasMany', targetTable: 'tenant_posts', parentKeys: ['tenant_id', 'id'], targetKeys: ['tenant_id', 'author_id'] });
-    expect(posts.parentKey).toBeUndefined();
-  });
-
+// @verifies CRUD-5, CRUD-6, SQL-2
+describe('F1 relations — the target model of @hasMany', () => {
   it('a target is the model its key column belongs to, not another model of the same class name', () => {
     const other = { Post: Profile } as Record<string, unknown>;
-    const decls = deriveRelationDecls(User as never, (name) => other[name] as never, 'sqlite');
+    const decls = declsOf(User as never, (name) => other[name] as never);
     expect(decls.map((d) => d.targetTable).sort()).toEqual(['posts', 'profiles']);
   });
 
   it('a target key made with createColumn is resolved by class name', () => {
     @model('bare_owner')
-    class BareOwner {
+    class BareOwner extends DBModel {
       declare static id: ColumnsOf<BareOwner>['id'];
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @hasMany(() => [BareOwner.id, createColumn('author_id', 'posts', 'Post')]) declare posts: Promise<Post[]>;
     }
-    expect(deriveRelationDecls(BareOwner as never, resolve, 'sqlite')).toMatchObject([{ targetTable: 'posts', targetKey: 'author_id' }]);
-  });
-
-  it('compileRelationOps is byte-identical to compileRelationOp over the derived decl', () => {
-    const ops = compileRelationOps(User as never, resolve, 'sqlite');
-    const decls = deriveRelationDecls(User as never, resolve, 'sqlite');
-    for (const decl of decls) {
-      // The op is compiled with the TARGET model's column resolver (child de-box materializers).
-      const targetName = decl.targetTable === 'posts' ? 'Post' : decl.targetTable === 'profiles' ? 'Profile' : 'User';
-      const hand = compileRelationOp(decl, modelColumnResolver(registry[targetName] as never));
-      expect(JSON.stringify(ops[decl.name])).toBe(JSON.stringify(hand));
-    }
+    expect(declsOf(BareOwner as never, resolve)).toMatchObject([{ targetTable: 'posts', targetKey: 'author_id' }]);
   });
 });
 
 // ── RED proof: a WRONG column-type mapping diverges the resolved column type ───────────────────────
 
+// @verifies COL-1, TYPE-1
 describe('F1 RED proof — a wrong column-type mapping diverges from the correct one / fails closed', () => {
-  it('mis-mapping id INTEGER→BIGINT resolves a different SQL type for the column', () => {
-    // DELETED (renamed from 'mis-mapping id INTEGER→BIGINT changes the read bundle bytes (a
-    // byte-identity test would RED)'): the READ-BUNDLE-bytes-diverge half drove
-    // `findAuthoring`+`adapterRead`+`handRead`+`emitRead` (removed read-authoring surface, no
-    // replacement). The COLUMN-TYPE half survives directly against `modelColumnResolver` (no
-    // read-bundle generation involved): correct id→INTEGER vs mis-mapped id→BIGINT resolve to
-    // different SQL-type tokens for the SAME column — the observable divergence the wrong mapping
-    // produces downstream (BIGINT de-boxes as bc `string`, INTEGER as bc `int`/`float`).
-    const correct = modelColumnResolver(User as never, usersColumns)!;
-    const wrong = modelColumnResolver(User as never, { columnTypes: { name: 'TEXT', id: 'BIGINT' } })!;
-    expect(correct('users', 'id')).toBe('INTEGER');
-    expect(wrong('users', 'id')).toBe('BIGINT');
+  it('declaring id with another family resolves a different SQL type for the column', () => {
+    // The same column of the same table, declared as an integer and as a float: the types the two
+    // declarations resolve to differ — the divergence a wrong declaration produces downstream (an
+    // integer reads as a bigint, a float as a number).
+    @model('users')
+    class FloatIdUser {
+      @column.float() id?: number;
+    }
+    const correct = modelColumnResolver(User as never)!;
+    const wrong = modelColumnResolver(FloatIdUser as never)!;
+    expect(correct('users', 'id')).toBe('BIGINT');
+    expect(wrong('users', 'id')).toBe('DOUBLE');
     expect(correct('users', 'id')).not.toBe(wrong('users', 'id'));
   });
 

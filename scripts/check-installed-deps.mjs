@@ -71,16 +71,23 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// @implements DEP-3
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// @implements DEP-3
 const LOCK = join(ROOT, 'package-lock.json');
+// @implements DEP-3
 const MODULES = join(ROOT, 'node_modules');
 
+// @implements DEP-3
 if (!existsSync(LOCK)) {
   console.error('❌ installed-deps: package-lock.json is missing — there is nothing to check the tree against.');
   process.exit(1);
 }
+// @implements DEP-3
 const lock = JSON.parse(readFileSync(LOCK, 'utf8'));
+// @implements DEP-3
 const entries = lock.packages ?? {};
+// @implements DEP-3
 if (!existsSync(MODULES)) {
   console.error('❌ installed-deps: node_modules/ does not exist. Run `npm ci` first — this gate reads the INSTALLED tree.');
   process.exit(1);
@@ -92,6 +99,7 @@ if (!existsSync(MODULES)) {
  * platform; a mixed list needs a positive hit AND no negative hit. An absent or empty list allows
  * everything.
  */
+// @implements DEP-3
 function allows(list, value) {
   if (!Array.isArray(list) || list.length === 0) return true;
   let negatives = 0;
@@ -115,6 +123,7 @@ function allows(list, value) {
  * is built from is musl, CI's ubuntu runner is glibc. Node reports the glibc it was linked against in
  * its process report; a musl build has no such field. Only linux has the distinction.
  */
+// @implements DEP-3
 const LIBC = process.platform !== 'linux' ? null : process.report?.getReport?.()?.header?.glibcVersionRuntime ? 'glibc' : 'musl';
 
 /**
@@ -122,8 +131,10 @@ const LIBC = process.platform !== 'linux' ? null : process.report?.getReport?.()
  * absence sent #253 chasing the platform instead. npm exports it in the user agent to every script it
  * runs, which is how both wired call sites reach this gate (`npm run deps:installed`).
  */
+// @implements DEP-3
 const NPM_VERSION = /\bnpm\/(\S+)/.exec(process.env.npm_config_user_agent ?? '')?.[1] ?? '(unknown — not run through npm)';
 
+// @implements DEP-3
 function installable(node) {
   return (
     allows(node.os, process.platform) &&
@@ -142,6 +153,7 @@ function installable(node) {
  * that is not under `node_modules` at all (a workspace directory, which is how a `link` entry's target
  * is spelled) still terminates at the root instead of never shrinking.
  */
+// @implements DEP-3
 function resolve(fromKey, name) {
   const segments = fromKey === '' ? [] : fromKey.split('/');
   for (let depth = segments.length; depth >= 0; depth--) {
@@ -153,9 +165,13 @@ function resolve(fromKey, name) {
 }
 
 // ── what the lockfile says this platform gets ──────────────────────────────────────────────
+// @implements DEP-3
 const required = new Set();
+// @implements DEP-3
 const queue = [''];
+// @implements DEP-3
 const seen = new Set(queue);
+// @implements DEP-3
 while (queue.length > 0) {
   const key = queue.shift();
   const node = entries[key];
@@ -178,7 +194,9 @@ while (queue.length > 0) {
 }
 
 // ── what is actually on disk ───────────────────────────────────────────────────────────────
+// @implements DEP-3
 const installed = new Set();
+// @implements DEP-3
 (function walk(prefix, dir) {
   let names;
   try {
@@ -199,14 +217,18 @@ const installed = new Set();
 })('node_modules/', MODULES);
 
 // ── report ─────────────────────────────────────────────────────────────────────────────────
+// @implements DEP-3
 const missing = [...required].filter((k) => !installed.has(k)).sort();
+// @implements DEP-3
 const unexpected = [...installed].filter((k) => !required.has(k)).sort();
 
+// @implements DEP-3
 if (missing.length === 0 && unexpected.length === 0) {
   console.log(`✓ installed-deps: node_modules holds exactly the ${required.size} packages package-lock.json resolves for ${process.platform}-${process.arch}${LIBC ? `-${LIBC}` : ''}.`);
   process.exit(0);
 }
 console.error(`\n❌ installed-deps: node_modules does NOT match package-lock.json on ${process.platform}-${process.arch}${LIBC ? `-${LIBC}` : ''}.\n`);
+// @implements DEP-3
 const show = (label, keys, why) => {
   if (keys.length === 0) return;
   console.error(`  ${keys.length} ${label} — ${why}`);
@@ -214,6 +236,7 @@ const show = (label, keys, why) => {
   if (keys.length > 25) console.error(`      … and ${keys.length - 25} more`);
   console.error('');
 };
+// @implements DEP-3
 show('MISSING', missing, 'the lockfile resolves it for this platform and it is not installed');
 show('UNEXPECTED', unexpected, 'installed but not reachable from the lockfile — a tree the lockfile does not describe');
 console.error(

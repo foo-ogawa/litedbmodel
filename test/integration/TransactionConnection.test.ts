@@ -1,5 +1,5 @@
 /**
- * Every statement of a transaction runs on the connection it began on, also when the registered middlewares change while it is
+ * Every statement of a transaction runs on the connection it began on, also when the middlewares of its statements change while it is
  * open. PostgreSQL and MySQL, where a statement with a middleware and one without take their connections from different pools.
  */
 import mysql from 'mysql2/promise';
@@ -24,18 +24,25 @@ function postgres(): Outside {
 }
 
 function mysqlDb(): Outside {
-  const { host, port, database, user, password } = mysqlConfig as { host: string; port: number; database: string; user: string; password: string };
-  const pool = mysql.createPool({ host, port, database, user, password, connectionLimit: 1 });
+  const { mysql2, driver: _driver, max: _max, ...where } = mysqlConfig;
+  const pool = mysql.createPool({ ...where, ...mysql2, connectionLimit: 1 } as never);
   return { name: 'mysql', config: mysqlConfig, run: async (sql) => (await pool.query(sql))[0] as unknown as { v: number }[], close: () => pool.end() };
 }
 
-/** Is the middleware registered when the transaction begins, and what happens while it is open. */
-const CHANGES: Record<string, readonly [boolean, () => unknown]> = {
-  'its last middleware is taken off': [true, () => DBModel.removeMiddleware(passing)],
-  'all middlewares are taken off': [true, () => DBModel.clearMiddlewares()],
-  'a middleware is registered': [false, () => DBModel.use(passing)],
+type Work = () => Promise<void>;
+const after = (change: () => unknown) => (rest: Work): Promise<void> => {
+  change();
+  return rest();
+};
+/** Is the middleware registered when the transaction begins, and what happens while it is open, around the rest of it. */
+const CHANGES: Record<string, readonly [boolean, (rest: Work) => Promise<void>]> = {
+  'its last middleware is taken off': [true, after(() => DBModel.removeMiddleware(passing))],
+  'all middlewares are taken off': [true, after(() => DBModel.clearMiddlewares())],
+  'a middleware is registered': [false, after(() => DBModel.use(passing))],
+  'the rest is a request without them': [true, (rest) => Middleware.run(rest, { inherit: false })],
 };
 
+// @verifies TX-15, MW-1, MW-2
 for (const open of skipIntegrationTests ? [] : [postgres, mysqlDb]) {
   const outside = open();
   describe(`a transaction during which the middlewares change (${outside.name})`, () => {
@@ -62,9 +69,10 @@ for (const open of skipIntegrationTests ? [] : [postgres, mysqlDb]) {
       if (registered) DBModel.use(passing);
       await expect(Middleware.run(() => DBModel.transaction(async () => {
         await write(1);
-        change();
-        await write(2);
-        expect(await count()).toBe(2); // it reads what the transaction wrote
+        await change(async () => {
+          await write(2);
+          expect(await count()).toBe(2); // it reads what the transaction wrote
+        });
         throw new Error('undo');
       }))).rejects.toThrow('undo');
       expect(await saved()).toEqual([]);
@@ -74,8 +82,9 @@ for (const open of skipIntegrationTests ? [] : [postgres, mysqlDb]) {
       if (registered) DBModel.use(passing);
       await Middleware.run(() => DBModel.transaction(async () => {
         await write(1);
-        change();
-        await write(2);
+        await change(async () => {
+          await write(2);
+        });
         expect(await saved()).toEqual([]);
       }));
       expect(await saved()).toEqual([1, 2]);

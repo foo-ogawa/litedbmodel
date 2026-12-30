@@ -2,7 +2,7 @@
 
 # Class: WriteOutsideTransactionError
 
-Defined in: [types.ts:482](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L482)
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
 Error thrown when attempting write operations outside a transaction.
 
@@ -15,22 +15,27 @@ Error thrown when attempting write operations outside a transaction.
 ### constructor
 
 ```ts
-new WriteOutsideTransactionError(operation: string, modelName?: string): WriteOutsideTransactionError;
+new WriteOutsideTransactionError(operation: string, modelName?: string, ended?: boolean): WriteOutsideTransactionError;
 ```
 
-Defined in: [types.ts:483](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L483)
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
 #### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `operation` | `string` |
-| `modelName?` | `string` |
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `operation` | `string` |  |
+| `modelName?` | `string` |  |
+| `ended?` | `boolean` | the transaction function ended its transaction with a COMMIT or a ROLLBACK of its own **Default** `false` |
 
 ## Properties
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="operation"></a> `operation` (readonly) | `string` |  | [types.ts:484](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L484) |
-| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:485](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L485) |
+| <a id="operation"></a> `operation` (readonly) | `string` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
+| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 
+
+<!--@embedoc:api_examples name="WriteOutsideTransactionError"-->
+<!-- no example -->
+<!--@embedoc:end-->

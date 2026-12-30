@@ -14,29 +14,30 @@
  *   1. **active tx connection** — inside a transaction, the tx-owned connection (Phase A). A statement
  *      naming a DIFFERENT database than the transaction opened on is REJECTED there rather than routed
  *      ({@link assertTxDbAgrees}) — a transaction cannot span two databases.
- *   2. **writer scope / writer-sticky** — inside {@link withWriter}, or within `writerStickyDuration`
- *      after a transaction (read-your-writes), a READ goes to the WRITER pool (Phase C — here).
+ *   2. **writer scope** — inside a {@link withWriter} of the database, and after the request used the
+ *      database's writer (to the end of the request), a READ goes to the WRITER pool (Phase C — here).
  *   3. **read=reader / write=writer** — otherwise a read goes to the reader pool, a write to the
  *      writer pool (reader/writer separation; single-pool config ⇒ reader === writer, Phase C).
  *   4. **named-DB routing** — the target pool is selected by `intent.db` (the connection NAME carried
  *      by the bundle/model metadata) against the {@link ConnectionRegistry}; absent ⇒ the DEFAULT
  *      connection. Named-DB selection happens FIRST (it picks WHICH connection's reader/writer split
  *      steps 2-3 then apply to), so the order above is really: pick the named connection, then within
- *      it apply tx-pin / writer-sticky / reader-writer. (Phase C, decorator-free — the routing key is
+ *      it apply tx-pin / writer scope / reader-writer. (Phase C, decorator-free — the routing key is
  *      config + bundle/model metadata; decorator wiring is Phase F.)
  *
  * ## Backward-compat (the hard constraint)
  *
  * Single DB, `reader === writer` (one pool), empty config, unnamed connection ⇒ BYTE-IDENTICAL to the
  * Phase A/B single-pool behavior. A {@link ConnectionRegistry} built from ONE pool routes every
- * intent to that ONE pool, and the writer-sticky clock only ever diverts to a pool that is the SAME
+ * intent to that ONE pool, and the writer scope only ever diverts to a pool that is the SAME
  * object — so nothing observable changes. The existing `new PooledAsyncContext(pool)` /
  * `new PooledAsyncContext(pool, middleware)` constructors keep working unchanged.
  */
 
+import { PREPARES } from '../drivers/pg-statement';
 import type { AsyncConnectionPool } from './exec-context';
-import type { Mysql2ConnectionOptions } from '../types';
-import { currentRequestScope } from '../RequestScope';
+import type { Mysql2ConnectionOptions, PostgresConnectionOptions } from '../types';
+import { closeAfterRequestConnections, currentRequestScope, openRequestScope, requestConnectionTable } from '../RequestScope';
 
 // ── The runtime config (C3) — mirrors v1 DBConfig/DBConfigOptions ──────────────
 
@@ -48,6 +49,7 @@ import { currentRequestScope } from '../RequestScope';
  * how to BUILD a pool; the actual `pg.Pool` / `mysql2.createPool` construction lives in the driver
  * adapters (`makesql/pool-executor.ts`), which read these fields.
  */
+// @implements CONF-1, CONF-8, CONF-11, TX-6
 export interface ConnectionConfig {
   /** Driver dialect for this connection. @default 'postgres' */
   readonly driver?: 'postgres' | 'mysql' | 'sqlite';
@@ -64,7 +66,7 @@ export interface ConnectionConfig {
   /**
    * Per-statement timeout in MILLISECONDS, enforced by the SERVER so a runaway query is aborted.
    * PG: `statement_timeout` passed to the `pg.Pool` at construction (`pgPoolFactory`; a custom
-   * {@link PoolFactory} must pass it itself). MySQL: session `max_execution_time` set at checkout.
+   * {@link PoolFactory} must pass it itself). MySQL: session `max_execution_time`, set once when the connection is made.
    * `0`/absent ⇒ no statement timeout (the engine default). v1 exposed this as `queryTimeout` in SECONDS
    * on the pg CLIENT (`query_timeout`); the v2 contract is server-side ms so it fires uniformly across drivers.
    * @default 0 (no timeout)
@@ -85,15 +87,30 @@ export interface ConnectionConfig {
   readonly connectTimeoutMillis?: number;
   /** MILLISECONDS an unused pooled connection stays open before it is closed. @default 10000 */
   readonly idleTimeoutMillis?: number;
-  /** PG `search_path` set on each pooled connection at checkout (schema routing). */
+  /**
+   * PG `search_path` (schema routing), sent in the connection startup (`pgPoolFactory`; a custom {@link PoolFactory}
+   * must pass it itself).
+   */
   readonly searchPath?: string;
-  /** MySQL connection charset / PG client_encoding set on each pooled connection. */
+  /**
+   * MySQL connection charset, `SET NAMES <charset>`, run once when the connection is made. PG: the `pg` driver sends and reads UTF8 only, so
+   * `pgPoolFactory` takes `UTF8` and fails on any other value.
+   */
   readonly charset?: string;
+  /**
+   * PostgreSQL: whether a statement that repeats is a prepared statement of the connection, which the server parses once.
+   * `false` where a pooler gives each transaction another connection.
+   * @default true
+   */
+  readonly preparedStatements?: boolean;
   /** Options of the TypeScript `mysql2` driver; the native ports use other drivers and have no counterpart. */
   readonly mysql2?: Mysql2ConnectionOptions;
+  /** TLS of a PostgreSQL connection (`pgPoolFactory`). */
+  readonly postgres?: PostgresConnectionOptions;
 }
 
 /** The resolved (defaults-applied) config the pool builder consumes — no `undefined` holes on the knobs. */
+// @implements CONF-8, CONF-11, TX-6
 export interface ResolvedConnectionConfig {
   readonly driver: 'postgres' | 'mysql' | 'sqlite';
   readonly host?: string;
@@ -108,15 +125,28 @@ export interface ResolvedConnectionConfig {
   readonly maxPool: number;
   readonly connectTimeoutMillis: number;
   readonly idleTimeoutMillis: number;
+  readonly preparedStatements: boolean;
   readonly searchPath?: string;
   readonly charset?: string;
   readonly mysql2?: Mysql2ConnectionOptions;
+  readonly postgres?: PostgresConnectionOptions;
+}
+
+/**
+ * `mysql2` on another database than MySQL, and `postgres.ssl` on another than PostgreSQL, fail: no TLS setting is
+ * dropped without notice.
+ */
+// @implements CONF-2, CONF-8
+export function checkDriverSettings(config: { readonly mysql2?: unknown; readonly postgres?: { readonly ssl?: unknown } }, driver: string, what: string): void {
+  if (driver !== 'mysql' && config.mysql2 != null) throw new Error(`${what}: 'mysql2' is not supported by the ${driver} driver`);
+  if (driver !== 'postgres' && config.postgres?.ssl != null) throw new Error(`${what}: 'postgres.ssl' is not supported by the ${driver} driver`);
 }
 
 /**
  * Apply the C3 defaults (queryTimeout=0, keepAlive=false, minPool=0, maxPool=10,
  * connectTimeoutMillis=30000, idleTimeoutMillis=10000).
  */
+// @implements CONF-1, CONF-8, CONF-11, TX-6
 export function resolveConnectionConfig(config: ConnectionConfig = {}): ResolvedConnectionConfig {
   return {
     driver: config.driver ?? 'postgres',
@@ -132,38 +162,39 @@ export function resolveConnectionConfig(config: ConnectionConfig = {}): Resolved
     maxPool: config.maxPool ?? 10,
     connectTimeoutMillis: config.connectTimeoutMillis ?? 30000,
     idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
+    preparedStatements: config.preparedStatements ?? PREPARES,
     ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
     ...(config.charset !== undefined ? { charset: config.charset } : {}),
     ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
+    ...(config.postgres !== undefined ? { postgres: config.postgres } : {}),
   };
 }
 
 /**
- * The SESSION statements a connection must run at checkout to honor a {@link ResolvedConnectionConfig}
- * (issued once per acquired connection, in order). This is the per-dialect mapping the port agents
- * mirror; it is pure (no connection contact) so it is testable in isolation:
+ * The SESSION statements a connection runs to honor a {@link ResolvedConnectionConfig}: once, in order, when the
+ * connection is made (`mysqlPoolFactory` and the v1 MySQL driver, through `takeMysqlConnection`; a custom
+ * {@link PoolFactory} must run them itself). Nothing is run when the connection is borrowed or given back. This is
+ * the per-dialect mapping the port agents mirror; it is pure (no connection contact) so it is testable in isolation:
  *
+ *   - **charset**: MySQL `SET NAMES <charset>`.
  *   - **statement timeout** (`queryTimeout` > 0): MySQL `SET SESSION max_execution_time = <ms>`
  *     (server-side, ms). PG has none here: its `statement_timeout` is a `pg.Pool` option set at pool
- *     construction (`pgPoolFactory`), so no per-checkout round trips.
- *   - **searchPath**: PG `SET search_path TO <path>`; MySQL has no schema search path ⇒ ignored.
- *   - **charset**: MySQL `SET NAMES <charset>`; PG `SET client_encoding TO <charset>`.
+ *     construction (`pgPoolFactory`).
+ *
+ * PG has no session statement: its `search_path` is sent in the connection startup and its encoding is the `pg`
+ * driver's UTF8 (`pgConnectionOptions`).
  *
  * A key with no value emits nothing (⇒ empty array for an all-default config ⇒ the session is
  * untouched, backward-compatible). sqlite has no server session ⇒ empty.
  */
+// @implements CONF-8, TX-6
 export function sessionStatements(config: ResolvedConnectionConfig): readonly string[] {
   const out: string[] = [];
   const dialect = config.driver;
   if (dialect === 'sqlite') return out;
+  if (config.charset !== undefined && dialect === 'mysql') out.push(`SET NAMES ${config.charset}`);
   if (config.queryTimeout > 0 && dialect === 'mysql') {
     out.push(`SET SESSION max_execution_time = ${config.queryTimeout}`);
-  }
-  if (config.searchPath !== undefined && dialect === 'postgres') {
-    out.push(`SET search_path TO ${config.searchPath}`);
-  }
-  if (config.charset !== undefined) {
-    out.push(dialect === 'mysql' ? `SET NAMES ${config.charset}` : `SET client_encoding TO ${config.charset}`);
   }
   return out;
 }
@@ -172,21 +203,30 @@ export function sessionStatements(config: ResolvedConnectionConfig): readonly st
 
 /**
  * A reader/writer pool PAIR for ONE named connection (C1). `reader` serves read-intent statements;
- * `writer` serves write-intent statements, `withWriter` reads, and writer-sticky reads. When a
+ * `writer` serves write-intent statements, `withWriter` reads, and the reads after the request used the writer. When a
  * connection has no separate replica, `reader === writer` is the SAME pool object — reader/writer
  * routing then always lands on that one pool (the single-pool backward-compat case).
  */
+// @implements RW-1, CONF-8
 export interface ReaderWriterPools {
   readonly reader: AsyncConnectionPool;
   readonly writer: AsyncConnectionPool;
+  /**
+   * The pools' bound in MILLISECONDS on the wait for a connection ({@link ConnectionConfig.connectTimeoutMillis}).
+   * Inside a request scope a statement waits at most this long for its turn on the request's connection.
+   * Absent or `0` ⇒ no bound.
+   */
+  readonly connectTimeoutMillis?: number;
 }
 
 /** Build a {@link ReaderWriterPools} where reader === writer (single-pool, backward-compat). */
+// @implements RW-1
 export function singlePoolPair(pool: AsyncConnectionPool): ReaderWriterPools {
   return { reader: pool, writer: pool };
 }
 
 /** Build a {@link ReaderWriterPools} from a distinct reader + writer pool (reader/writer separation). */
+// @implements RW-1
 export function readerWriterPair(reader: AsyncConnectionPool, writer: AsyncConnectionPool): ReaderWriterPools {
   return { reader, writer };
 }
@@ -194,6 +234,7 @@ export function readerWriterPair(reader: AsyncConnectionPool, writer: AsyncConne
 // ── The connection registry (C2) — name → reader/writer pools ──────────────────
 
 /** The reserved name of the DEFAULT (unnamed) connection. An `intent.db` of `undefined` uses this. */
+// @implements MDB-1, GEN-6
 export const DEFAULT_CONNECTION = 'default';
 
 /**
@@ -207,6 +248,7 @@ export const DEFAULT_CONNECTION = 'default';
  *
  * `undefined`/`null` (the default connection) passes — that IS the single-connection case.
  */
+// @implements MDB-1, GEN-6
 export function assertRoutableNamedDb(db: string | undefined | null, contextDescription: string): void {
   if (effectiveConnection(db) === DEFAULT_CONNECTION) return;
   throw new Error(
@@ -217,6 +259,7 @@ export function assertRoutableNamedDb(db: string | undefined | null, contextDesc
 }
 
 /** A connection name reduced to its effective identity: unnamed ⇒ {@link DEFAULT_CONNECTION}. */
+// @implements MDB-1, GEN-6
 function effectiveConnection(db: string | undefined | null): string {
   return db === undefined || db === null ? DEFAULT_CONNECTION : db;
 }
@@ -237,6 +280,7 @@ function effectiveConnection(db: string | undefined | null): string {
  * every named-DB tx gate pins (a tx on `B` runs its body on `B`). A statement naming the SAME database
  * agrees too, and runs on the pin.
  */
+// @implements MDB-1, GEN-6
 export function assertTxDbAgrees(db: string | undefined | null, txDb: string | undefined | null): void {
   if (db === undefined || db === null) return; // an unnamed statement belongs to whatever the tx pinned
   const want = effectiveConnection(db);
@@ -260,10 +304,12 @@ export function assertTxDbAgrees(db: string | undefined | null, txDb: string | u
  * A single-DB deployment registers exactly one connection under {@link DEFAULT_CONNECTION} with
  * `reader === writer` ⇒ every intent routes to that one pool ⇒ byte-identical to Phase A/B.
  */
+// @implements MDB-1, GEN-6
 export class ConnectionRegistry {
   /** name → reader/writer pools. */
   private readonly connections: Map<string, ReaderWriterPools>;
 
+  // @implements MDB-1
   constructor(connections: ReadonlyMap<string, ReaderWriterPools>) {
     this.connections = new Map(connections);
   }
@@ -273,16 +319,13 @@ export class ConnectionRegistry {
    * backward-compat path: {@link import('./exec-context').PooledAsyncContext} built from a single
    * pool wraps it here so its `connectionFor` routes every intent to that one pool.
    */
+  // @implements RW-1
   static singleDefault(pool: AsyncConnectionPool): ConnectionRegistry {
     return new ConnectionRegistry(new Map([[DEFAULT_CONNECTION, singlePoolPair(pool)]]));
   }
 
-  /** Fluent builder: start from a default connection's pools, then `.add(name, pools)` more. */
-  static fromDefault(pools: ReaderWriterPools): ConnectionRegistryBuilder {
-    return new ConnectionRegistryBuilder().add(DEFAULT_CONNECTION, pools);
-  }
-
   /** The reader/writer pair for `name` (or {@link DEFAULT_CONNECTION} when `undefined`). Loud on a missing name. */
+  // @implements MDB-1, GEN-6
   pairFor(name: string | undefined): ReaderWriterPools {
     const key = effectiveConnection(name);
     const pair = this.connections.get(key);
@@ -298,32 +341,26 @@ export class ConnectionRegistry {
   }
 
   /** The registered connection names (for diagnostics / `closeAllPools`). */
+  // @implements MDB-1
   names(): readonly string[] {
     return [...this.connections.keys()];
-  }
-
-  /** Every DISTINCT pool object across all connections (a shared reader===writer counts once). */
-  distinctPools(): readonly AsyncConnectionPool[] {
-    const seen = new Set<AsyncConnectionPool>();
-    for (const pair of this.connections.values()) {
-      seen.add(pair.reader);
-      seen.add(pair.writer);
-    }
-    return [...seen];
   }
 }
 
 /** Incremental {@link ConnectionRegistry} builder (name → pools). */
+// @implements MDB-1
 export class ConnectionRegistryBuilder {
   private readonly connections = new Map<string, ReaderWriterPools>();
 
   /** Register `name` → its reader/writer pools (chainable). Re-adding a name overwrites it. */
+  // @implements MDB-1
   add(name: string, pools: ReaderWriterPools): this {
     this.connections.set(name, pools);
     return this;
   }
 
   /** Finalize into an immutable {@link ConnectionRegistry}. */
+  // @implements MDB-1
   build(): ConnectionRegistry {
     if (this.connections.size === 0) {
       throw new Error('scp connection routing: ConnectionRegistry must have at least the default connection');
@@ -332,84 +369,54 @@ export class ConnectionRegistryBuilder {
   }
 }
 
-// ── Writer-sticky + withWriter (C1) ────────────────────────────────────────────
+// ── withWriter (C1) ────────────────────────────────────────────────────────────
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { AsyncSlot } from '../AsyncSlot';
 
-/** Ambient "route reads to the writer" marker (mirror v1 `withWriter` writer context). */
-const writerScopeStore = new AsyncLocalStorage<true>();
+/** Ambient "route reads to the writer" marker (mirror v1 `withWriter` writer context): the databases (reader/writer pairs) whose reads go to the writer. */
+// @implements RW-3
+const writerScopeStore = new AsyncSlot<ReadonlySet<ReaderWriterPools>>();
 
-/** True if the current async scope is inside a {@link withWriter} scope. */
-export function inWriterScope(): boolean {
-  return writerScopeStore.getStore() === true;
+/** True if the current async scope is inside a {@link withWriter} scope of the database `pair`. */
+// @implements RW-3
+export function inWriterScope(pair: ReaderWriterPools): boolean {
+  return writerScopeStore.getStore()?.has(pair) === true;
 }
 
 /**
- * Run `fn` with reads pinned to the WRITER pool (mirror v1 `DBModel.withWriter`): every read `fn`
- * issues resolves the writer pool (read-your-writes without replication lag), and — because this ALSO
- * enters a {@link import('./tx-options').withReadOnly} scope — ANY write inside `fn` throws
- * {@link import('../types').WriteInReadOnlyContextError}. Nested `withWriter` is idempotent (already
- * in a writer scope ⇒ just run `fn`). Inside a transaction the tx-owned connection already wins in
- * `connectionFor`, so a `withWriter` there is a no-op on routing (matches v1 :2941).
+ * Run `fn` with the reads of the database `pair` pinned to its WRITER pool (mirror v1 `DBModel.withWriter`):
+ * every read `fn` issues on that database resolves its writer pool (read-your-writes without replication
+ * lag); the reads of the other databases keep their own routing. Because this ALSO enters a
+ * {@link import('./tx-options').withReadOnly} scope, ANY write inside `fn` throws
+ * {@link import('../types').WriteInReadOnlyContextError}. Nested `withWriter` of the same database is
+ * idempotent (already in its writer scope ⇒ just run `fn`). Inside a transaction the tx-owned connection
+ * already wins in `connectionFor`, so a `withWriter` there is a no-op on routing (matches v1 :2941).
+ * Without `pair` (a context without routing) only the request scope and the read-only scope apply.
  *
  * @param fn the read-your-writes scope body.
+ * @param pair the database whose reads go to its writer.
  */
-export function withWriter<R>(fn: () => Promise<R>): Promise<R> {
-  if (inWriterScope()) return fn();
+// @implements RW-3, REQ-1
+export function withWriter<R>(fn: () => Promise<R>, pair?: ReaderWriterPools): Promise<R> {
+  // Outside any request scope withWriter is a request scope of its own.
+  if (currentRequestScope() === undefined) return openRequestScope(() => withWriter(fn, pair));
+  const scope = writerScopeStore.getStore();
+  if (pair === undefined || scope?.has(pair) === true) return scope !== undefined ? fn() : withReadOnlyAsync(fn);
   // Enter BOTH the writer-routing marker and the read-only (write-reject) marker — v1's single
   // writerContext is both. `withReadOnly` (tx-options) owns the write-reject half.
-  return writerScopeStore.run(true, () => withReadOnlyAsync(fn));
-}
-
-/**
- * A writer-sticky CLOCK (C1, read-your-writes). After a request COMMITs, that request's reads route to
- * the WRITER pool for `stickyDurationMs`, so the just-committed row is visible despite reader-replica
- * lag. Other requests keep reading from the reader: they did not write, so they have no lag to hide.
- * A request is the scope opened by `Middleware.run` at the request entry, and the commit time is kept
- * in that scope (per clock, i.e. per routing config / DB base), so every read of the request sees it
- * at any `await` depth. Outside a request scope no commit time is kept and reads go to the reader.
- *
- * The tx runtime calls {@link mark} on commit; `connectionFor` reads {@link isSticky}.
- * `useWriterAfterTransaction=false` disables it entirely (`isSticky()` always false). A single-pool
- * deployment (reader === writer) is unaffected — the diverted pool is the same object.
- */
-export class WriterStickyClock {
-  private readonly enabled: boolean;
-  private readonly stickyDurationMs: number;
-  /** Injectable clock (tests advance it); defaults to `Date.now`. */
-  private readonly now: () => number;
-
-  constructor(opts: { useWriterAfterTransaction?: boolean; writerStickyDuration?: number; now?: () => number } = {}) {
-    this.enabled = opts.useWriterAfterTransaction ?? true;
-    this.stickyDurationMs = opts.writerStickyDuration ?? 5000;
-    this.now = opts.now ?? Date.now;
-  }
-
-  /** Record that the current request just committed. */
-  mark(): void {
-    if (this.enabled) currentRequestScope()?.commits.set(this, this.now());
-  }
-
-  /** Is a read in the current request sticky-to-writer (within `writerStickyDuration` of its last commit)? */
-  isSticky(): boolean {
-    if (!this.enabled) return false;
-    const at = currentRequestScope()?.commits.get(this);
-    return at !== undefined && this.now() - at < this.stickyDurationMs;
-  }
+  return writerScopeStore.run(new Set(scope).add(pair), () => withReadOnlyAsync(fn));
 }
 
 // ── The routing options a PooledAsyncContext carries (C1+C2+C3) ────────────────
 
 /**
  * The routing configuration a {@link import('./exec-context').PooledAsyncContext} carries to complete
- * its `connectionFor(intent)` resolution (steps 2-4): the multi-DB {@link ConnectionRegistry}, the
- * {@link WriterStickyClock}, and the resolved per-connection {@link ResolvedConnectionConfig} (for the
- * session statements the pool applies). Absent ⇒ the ctx falls back to its single default pool with
- * an always-false sticky clock — the byte-identical Phase A/B path.
+ * its `connectionFor(intent)` resolution (steps 2-4): the multi-DB {@link ConnectionRegistry}. Absent ⇒
+ * the ctx falls back to its single default pool — the byte-identical Phase A/B path.
  */
+// @implements RW-1, RW-2, MDB-1
 export interface RoutingConfig {
   readonly registry: ConnectionRegistry;
-  readonly sticky: WriterStickyClock;
 }
 
 // ── The core resolution (steps 2-4) — the ONE routing function the ports mirror ─
@@ -421,88 +428,26 @@ export interface RoutingConfig {
  *
  *   1. **named-DB** (`intent.db`) selects the {@link ReaderWriterPools} pair (loud on unknown name).
  *   2. within that pair: a WRITE ⇒ the writer pool.
- *   3. a READ in a {@link withWriter} scope OR within writer-sticky ⇒ the writer pool (read-your-writes).
+ *   3. a READ in a {@link withWriter} scope of that pair ⇒ the writer pool (read-your-writes).
  *   4. otherwise a READ ⇒ the reader pool.
+ *
+ * Once a statement of the current request went to the pair's writer by these steps, every later
+ * statement of the request on that pair goes to the writer too, to the end of the request; the next
+ * request starts on the reader. Outside any request scope it is an `SqlOutsideScopeError`.
  *
  * Single-pool (reader === writer) ⇒ every branch returns the same pool (backward-compat).
  */
+// @implements RW-1, RW-2, RW-3, REQ-3, MDB-1
 export function resolvePool(intent: { readonly write: boolean; readonly db?: string }, routing: RoutingConfig): AsyncConnectionPool {
   const pair = routing.registry.pairFor(intent.db);
-  if (intent.write) return pair.writer; // writes always to the writer
-  if (inWriterScope() || routing.sticky.isSticky()) return pair.writer; // read-your-writes
-  return pair.reader; // plain read → reader
-}
-
-// ── Session-config pool wrapper (C3) — apply queryTimeout/searchPath/charset ───
-
-/**
- * The RESET statements that undo {@link sessionStatements} on release (per dialect), so a session
- * knob (`statement_timeout` / `search_path` / `client_encoding` / `max_execution_time` / charset)
- * set for THIS configured connection does NOT leak to the next caller that draws the SAME underlying
- * pooled connection — pg/mysql2 do NOT auto-reset session state on release. `RESET`/`SET … DEFAULT`
- * restores the server default. Only the knobs `config` actually set are reset (an all-default config
- * ⇒ nothing to reset).
- */
-export function sessionResetStatements(config: ResolvedConnectionConfig): readonly string[] {
-  const out: string[] = [];
-  const dialect = config.driver;
-  if (dialect === 'sqlite') return out;
-  if (config.queryTimeout > 0 && dialect === 'mysql') out.push('SET SESSION max_execution_time = DEFAULT');
-  if (config.searchPath !== undefined && dialect === 'postgres') out.push('RESET search_path');
-  if (config.charset !== undefined) out.push(dialect === 'mysql' ? 'SET NAMES DEFAULT' : 'RESET client_encoding');
-  return out;
-}
-
-/**
- * Wrap an {@link AsyncConnectionPool} so every acquired connection first runs the
- * {@link sessionStatements} for `config` (statement timeout / search_path / charset) and, on release,
- * runs {@link sessionResetStatements} to restore the server defaults (so a pooled connection never
- * leaks THIS config's session state to the next caller — pg/mysql2 don't auto-reset on release). A
- * config with no session knobs (all defaults) ⇒ ZERO extra statements ⇒ the wrapper is a transparent
- * passthrough (backward-compat). This is where C3's `queryTimeout`/`searchPath`/`charset` become REAL
- * per-server effects — the acquired connection carries them for the statement(s) that run on it.
- *
- * If a session statement itself fails (e.g. an invalid search_path), the connection is released back
- * as DESTROYED so a mis-configured connection never re-enters the pool. On release, if a statement
- * ERRORED (the connection is possibly aborted — e.g. a fired statement timeout), the reset is SKIPPED
- * and the connection is DESTROYED (a poisoned connection must not re-enter the pool anyway).
- */
-export function configuredPool(pool: AsyncConnectionPool, config: ResolvedConnectionConfig): AsyncConnectionPool {
-  const session = sessionStatements(config);
-  if (session.length === 0) return pool; // no knobs set ⇒ transparent passthrough (byte-identical)
-  const reset = sessionResetStatements(config);
-  return {
-    async acquire() {
-      const conn = await pool.acquire();
-      try {
-        for (const stmt of session) await conn.run(stmt, []);
-      } catch (e) {
-        await pool.release(conn, true); // a failed session setup poisons the connection — drop it
-        throw e;
-      }
-      return conn;
-    },
-    async release(conn, destroy) {
-      // A destroyed (poisoned/aborted) connection is dropped — no point resetting it, and a reset on
-      // an aborted-by-timeout connection would itself fail. A CLEAN connection is reset to defaults.
-      if (destroy === true) {
-        await pool.release(conn, true);
-        return;
-      }
-      try {
-        for (const stmt of reset) await conn.run(stmt, []);
-      } catch {
-        await pool.release(conn, true); // reset failed ⇒ connection state unknown ⇒ drop it
-        return;
-      }
-      await pool.release(conn, false);
-    },
-  };
+  // The request decides (write / withWriter of this pair ⇒ writer, and the writer after the request used it).
+  return requestConnectionTable().route(pair, pair.reader, pair.writer, intent.write || inWriterScope(pair));
 }
 
 // ── setConfig / closeAllPools (C3 public surface) ──────────────────────────────
 
 /** A pool CLOSER — closes a pool's underlying connections (pg `pool.end()` / mysql2 `pool.end()`). */
+// @implements CONF-4
 export type PoolCloser = () => Promise<void>;
 
 /**
@@ -522,6 +467,7 @@ export type PoolCloser = () => Promise<void>;
  * imports no driver). The pool-executor adapters (`makesql/pool-executor.ts`) provide the concrete
  * pg/mysql2 factories; the port agents (#88-91) supply their language's equivalent — the SAME shape.
  */
+// @implements CONF-8, RW-1
 export type PoolFactory = (config: ResolvedConnectionConfig, role: 'reader' | 'writer') => { pool: AsyncConnectionPool; close: PoolCloser };
 
 /**
@@ -533,6 +479,7 @@ export type PoolFactory = (config: ResolvedConnectionConfig, role: 'reader' | 'w
  * `separateWriter: true` asks the factory for a DISTINCT writer pool (reader/writer replica split);
  * otherwise the factory's reader pool is reused as the writer (single-pool, reader === writer).
  */
+// @implements CONF-1, RW-1, MDB-1
 export interface ConnectionSetup {
   readonly name?: string; // default connection when absent
   readonly config?: ConnectionConfig;
@@ -550,14 +497,16 @@ export interface ConnectionSetup {
  *
  * For each setup: resolve the config, CALL its {@link PoolFactory} to construct the pool(s) — so
  * `minPool`/`maxPool`/`keepAlive`/`keepAliveInitialDelayMillis` are applied at `new Pool()` /
- * `createPool()` time (the config is the SOLE source of the cap) — then wrap each pool with
- * {@link configuredPool} so the SESSION knobs (queryTimeout/searchPath/charset) apply on checkout.
+ * `createPool()` time (the config is the SOLE source of the cap). The factory also applies the SESSION knobs (the MySQL
+ * charset/queryTimeout, {@link sessionStatements}) once on each connection, when it is made.
  */
+// @implements CONF-1, CONF-8, RW-1, MDB-1
 export function buildRoutingConfig(
   setups: readonly ConnectionSetup[],
-  stickyOpts: { useWriterAfterTransaction?: boolean; writerStickyDuration?: number } = {},
 ): { routing: RoutingConfig; close: PoolCloser } {
   if (setups.length === 0) throw new Error('scp setConfig: at least one connection setup is required');
+  // Every setup is looked at before a pool is built.
+  for (const s of setups) checkDriverSettings(s.config ?? {}, s.config?.driver ?? 'postgres', 'scp setConfig');
   const builder = new ConnectionRegistryBuilder();
   const closers: PoolCloser[] = [];
   for (const s of setups) {
@@ -565,29 +514,40 @@ export function buildRoutingConfig(
     // CONSTRUCT the reader pool from the resolved config (sizing/keepAlive land at `new Pool()`).
     const readerBuilt = s.poolFactory(resolved, 'reader');
     closers.push(readerBuilt.close);
-    const reader = configuredPool(readerBuilt.pool, resolved);
+    const reader = readerBuilt.pool;
     let pair: ReaderWriterPools;
     if (s.separateWriter === true) {
       const writerBuilt = s.poolFactory(resolved, 'writer');
       closers.push(writerBuilt.close);
-      pair = readerWriterPair(reader, configuredPool(writerBuilt.pool, resolved));
+      pair = readerWriterPair(reader, writerBuilt.pool);
     } else {
       pair = singlePoolPair(reader); // reader === writer (one constructed pool)
     }
-    builder.add(s.name ?? DEFAULT_CONNECTION, pair);
+    builder.add(s.name ?? DEFAULT_CONNECTION, { ...pair, connectTimeoutMillis: resolved.connectTimeoutMillis });
   }
-  const routing: RoutingConfig = { registry: builder.build(), sticky: new WriterStickyClock(stickyOpts) };
+  const routing: RoutingConfig = { registry: builder.build() };
   return { routing, close: () => closeRouting(closers) };
 }
 
-/** Close every DISTINCT pool closer (deduped by identity), tolerating individual failures. */
-async function closeRouting(closers: readonly PoolCloser[]): Promise<void> {
-  const seen = new Set<PoolCloser>();
-  for (const c of closers) {
-    if (seen.has(c)) continue;
-    seen.add(c);
-    await c().catch(() => undefined);
-  }
+/** Run every DISTINCT closer (deduped by identity), one after another, then throw the first failure (if any). */
+// @implements CONF-4
+export async function closeEach(closers: readonly PoolCloser[]): Promise<void> {
+  const failures: unknown[] = [];
+  for (const c of new Set(closers)) await c().catch((e: unknown) => void failures.push(e));
+  if (failures.length > 0) throw failures[0];
+}
+
+/** The writer's config: what `writerConfig` leaves out, a `queryTimeout` of 0 included, is that of the main config. */
+// @implements CONF-1, CONF-8
+export function writerConfigOf<C extends object>(config: C, writerConfig: C): C {
+  const written = Object.entries(writerConfig).filter(([key, value]) => value !== undefined && !(key === 'queryTimeout' && value === 0));
+  return { ...config, ...Object.fromEntries(written) } as C;
+}
+
+/** Close every DISTINCT pool closer (deduped by identity), then throw the first failure (if any), after the current request gave its connections back. */
+// @implements CONF-4
+function closeRouting(closers: readonly PoolCloser[]): Promise<void> {
+  return closeAfterRequestConnections(() => closeEach(closers));
 }
 
 // ── read-only async scope (bridge to tx-options withReadOnly for the async body) ─
@@ -600,6 +560,7 @@ import { withReadOnly } from './tx-options';
  * across the awaits inside `fn` because ALS spans the async chain). Kept here so {@link withWriter}
  * composes the write-reject half without exec-context needing to know about it.
  */
+// @implements RW-3
 function withReadOnlyAsync<R>(fn: () => Promise<R>): Promise<R> {
   return withReadOnly(fn);
 }

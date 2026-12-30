@@ -2,22 +2,27 @@
  * litedbmodel - Base Model Class
  */
 
-import { AsyncLocalStorage } from 'async_hooks';
-import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, UNKNOWN_COLUMN, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
-import { getSqlCastFormatter } from './drivers';
+import { append } from './append';
+import { AsyncSlot } from './AsyncSlot';
+import { assertTime, encodeJsonParam } from './scp/makesql/json-array';
+import { assertValue } from './one-value';
+import { DBBoolValue, DBNullValue, DBNotNullValue, DBToken, DBSubquery, DBExists, dbDynamic, dbNow, type SubqueryCondition, type SqlCastFormatter, makeLikeString, typeHoldsList } from './DBValues';
+import { type DriverType } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
 import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
-import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
-import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, assertOneEach, asText, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
-import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
-import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
-import { serializeRecord, getColumnMeta, isNumberColumn, isOneValueColumn, isTextColumn, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
+import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions } from './types';
+import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError, TransactionClosedError } from './types';
+import { type Column, type OrderSpec, type CVs, type CondObject, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, type WriteValue, type Widened, createColumn, columnsToNames, pairsToRecord, condsToRecord, comparedTime, serializeCondValue, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
+import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
+import { createMiddleware as createMiddlewareFn, registeredHere, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
+import { bitsAs, serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
+import { bitColumns, keepBits, readBits } from './scp/coltype';
 import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWrittenValue } from './drivers/pg-array-param';
+import { besideBytes } from './drivers/PostgresSqlBuilder';
 import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
-import { defaultLogger, takeScope, type DriverTypeCast, type PkeyMatch } from './drivers/types';
-import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
+import { defaultLogger, selectOf, tableOf, type DriverTypeCast, type Logger } from './drivers/types';
+import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, assertNoneBegun, createTransactionGuard, failedByHand, ranByHand, TransactionControl } from './connection-errors';
 import { isRetryableTxError } from './scp/tx-options';
 
 // Import LazyRelation module (static import for Vitest compatibility)
@@ -29,32 +34,167 @@ import { LazyRelationContext, type RelationType, type RelationConfig } from './L
 // much as a compiled write bundle — reaches the DB through this ONE ctx seam.
 import {
   buildContextFromConfig,
-  executeWriteAsync,
-  compileCreateBundle,
   renderRawSql,
   scpRuntimeGeneration,
   type RuntimeContext,
-  type DeriveColumnsOptions,
-  type ModelClassLike as ModelLike,
 } from './scp/dbmodel-runtime';
-import { mysqlPkHint } from './scp/makesql/mysql-returning';
+import { whereKeys, withWhere, writtenRows, type KeysOf, type MysqlKeys } from './scp/makesql/mysql-returning';
 import {
   transaction as scpTransaction,
   currentPinnedAsyncConnection,
   runWithPinnedAsyncConnection,
+  reportGivenConnectionOutcome,
+  MiddlewareChain,
   type AsyncConnection,
   type AsyncExecutionContext,
   type PinnedTx,
 } from './scp/exec-context';
-import { bitColumns, keepBits, readBits } from './scp/coltype';
-import { rawExecuteAsync, isReadOnlyStatement, type RawResult } from './scp/middleware';
+import { rawExecuteAsync, isReadOnlyStatement, isResendableStatement, type RawResult } from './scp/raw';
 // The row-lock tail SSoT (` FOR UPDATE` / ` FOR SHARE`) — shared with the SCP `compileSelect`, so the
 // imperative builder and the compiled statement render byte-identical locking clauses.
-import { lockTail, pageCountText } from './scp/makesql/compile-select';
-import { WriterStickyClock, withWriter as scpWithWriter } from './scp/connection-routing';
-import type { Scope } from 'behavior-contracts/runtime';
+import { boundCount, lockStatement, lockTail, pageCountText } from './scp/makesql/compile-select';
+import { withWriter as scpWithWriter } from './scp/connection-routing';
+import { connectionOf, deriveModelColumns, tableNameOf, uncastColumns, type ModelClassLike } from './scp/decorator-adapter';
+import type { STATICS } from './scp/said';
+import { compileInsertMany, compileUpdateMany } from './scp/makesql/compile-crud';
+import { assertOneValue, isListOrObject, listFormatter, type ColumnTypes } from './scp/makesql/json-array';
+import { currentConnectionTable, currentRequestScope, openRequestScope } from './RequestScope';
 
-// Transaction context stored in AsyncLocalStorage
+// ── The checks of the values of a condition against its columns ──────────────────
+// Not exported: a user's declarations (`declaration: true`) print them expanded, with exported names only.
+
+
+/** The object form of conditions, which the columns make and check. */
+// @implements COL-4, COND-13
+type CondsByColumn = Readonly<Record<string, unknown>>;
+
+/** What a condition compares a column of value type `V` with: what a write takes, or a list of those. `symbol` is `SKIP`, read so in a list an array method builds. */
+// @implements COL-4, COND-13
+type CondValue<V> = WriteValue<V> | null | undefined | symbol | readonly (WriteValue<V> | null | undefined)[];
+
+/** One key tuple of a composite-key condition, checked column by column; `R` is the tuple given. */
+// @implements COL-4, COND-13
+type KeyRow<K, R = never> = { readonly [I in keyof K]: K[I] extends Column<infer V, any> ? WriteValue<V> | null | undefined | (I extends keyof R ? Widened<V, R[I]> : never) : never };
+
+/** {@link Widened} of each of the columns `C`. */
+// @implements COL-4, COND-13
+type WidenedOf<C, X> = C extends Column<infer V, any> ? Widened<V, X> : never;
+
+/**
+ * A row of a composite key that does not fit: a tuple is checked column by column; an array of no known length (what
+ * `map` builds) fits when it holds values of the columns, whichever its place.
+ */
+// @implements COL-4, COND-13
+type MisfitRow<K, R> = R extends readonly unknown[]
+  ? number extends R['length']
+    ? R extends readonly ((KeyRow<K> extends readonly (infer V)[] ? V : never) | WidenedOf<K extends readonly (infer C)[] ? C : never, R[number]>)[] ? never : R
+    : R extends KeyRow<K, R> ? never : R
+  : R;
+
+/** The rows `X` of a composite key as they are when every one fits; else what they are checked against. */
+// @implements COL-4, COND-13
+type CheckedRows<K, X> = X extends readonly (infer R)[]
+  ? [MisfitRow<K, R>] extends [never] ? X : readonly KeyRow<K>[]
+  : readonly KeyRow<K>[];
+
+/** A value itself, or what a list (of lists) of them holds. */
+// @implements COL-4, COND-13
+type Leaf<X> = X extends readonly (infer Y)[] ? (Y extends readonly (infer Z)[] ? Z : Y) : X;
+
+/** {@link CondValue}, and the wider value {@link Widened} takes, or a list of those. */
+// @implements COL-4, COND-13
+type ComparedWith<V, X> = CondValue<V> | Widened<V, Leaf<X>> | readonly (Widened<V, Leaf<X>> | null | undefined)[];
+
+/**
+ * One condition, its value checked against the column it names: a `[column, value]`, a composite key, or a `sql` tag of
+ * one column with its value beside it. Anything else (a condition in text, a fragment, an `or()`) names no one column.
+ * A value whose type is not known (`PkeyResult.values`, a row of `execute()`) is taken as it is.
+ */
+// @implements COL-4, COND-13
+type CheckedCond<E> = E extends readonly [infer K, infer X]
+  ? unknown extends Leaf<X>
+    ? E
+    : [K] extends [Column<infer V, any>]
+      ? readonly [K, ComparedWith<V, X>]
+      : [K] extends [readonly Column<any, any>[]]
+        ? readonly [K, CheckedRows<K, X> | symbol]
+        : [K] extends [SqlTypedFragment<infer V, any>]
+          ? readonly [K, ComparedWith<V, X>]
+          : E
+  : E;
+
+/** {@link CheckedCond} of each condition of a list. */
+// @implements COL-4, COND-13
+type CheckedConds<C> = { readonly [I in keyof C]: CheckedCond<C[I]> };
+
+/** {@link CheckedConds} of each group of an `or()`. */
+// @implements COL-4, COND-13
+type CheckedGroups<G> = { readonly [I in keyof G]: CheckedConds<G[I]> };
+
+/**
+ * The conditions a method takes: a list `C`, each value checked against its column, or an object `O` the columns make.
+ * The two are inferred apart: with one type for both, the list an array method builds would not be read as tuples.
+ */
+// A column named by a type parameter (`User[k]`) leaves the conditional checks unresolved; its value is taken here by the
+// column's own parameter type, for conditions of one such column.
+// @implements COL-4, COND-13
+type KeyedValue<K extends Column<any, any>> = Parameters<K['eq']>[0] | null | undefined | symbol;
+// @implements COL-4, COND-13
+type KeyedList<K extends Column<any, any>> = readonly (readonly [K, KeyedValue<K> | readonly (Parameters<K['eq']>[0] | null | undefined)[]])[];
+// @implements COL-4, COND-13
+type KeyedRows<K extends Column<any, any>> = readonly (readonly (readonly [K, KeyedValue<K>])[])[];
+
+/**
+ * Lets `T` be read from a typed argument as well as from `this`: `Parameters<typeof User.find>` gives conditions typed for
+ * any model, and `User.find` takes them back. Conditions written in place do not carry it, so `T` is the model called.
+ * It checks nothing by itself, so the conditions are not checked twice.
+ */
+// @implements COL-4, COND-13
+type ConditionsOfModel<T> = { readonly __conditionsOf?: T };
+// @implements COL-4, COND-13
+type CondsArg<C, O, K extends Column<any, any>, T> = (((C & CheckedConds<C>) | KeyedList<K>) & ConditionsOfModel<T>) | O | RootConds;
+
+/**
+ * Conditions typed for `DBModel` itself (`CondsOf<typeof DBModel>`), as code over any model passes them on. `DBModel` is
+ * abstract, so their columns are of no model's instance: no column of a model is one of them, and conditions written in
+ * place are still checked.
+ */
+// @implements COL-4, COND-13
+type RootConds = CondsOf<typeof DBModel>;
+
+/** The `[column, value]` conditions of a subquery on the model `S`, each value checked against its column. */
+// @implements COL-4, COND-13
+type SubqueryArg<S, Q, K extends Column<any, any>> = (Q & CheckedConds<Q> & Array<readonly [Column<any, S>, unknown]>) | KeyedList<K>;
+
+/** {@link CVs} of each row of a list of rows. */
+// @implements COL-4, COND-13
+type CVRows<R> = { [I in keyof R]: R[I] extends readonly unknown[] ? RowCVs<R[I]> : never };
+
+/** {@link CVs} of a row, each pair also in the wider forms a row written in a list of rows has. */
+// @implements COL-4, COND-13
+type RowCVs<P extends readonly unknown[]> = { [J in keyof P]: CVs<[P[J]]>[0] | RowPair<P[J]> };
+
+/**
+ * A value of a row may be read-only (written under `as const`), and one wider than the column's type is taken as
+ * {@link Widened} says: the type of a literal is widened in the callback of `map`.
+ */
+// @implements COL-4, COND-13
+type RowPair<P> = P extends readonly [infer C, infer X]
+  ? C extends Column<infer V, any>
+    ? readonly [C, ReadonlyValue<V> | Widened<V, X> | WriteValue<V> | null | undefined | symbol]
+    : never
+  : never;
+
+/** `V` as `as const` writes it. */
+// @implements COL-4, COND-13
+type ReadonlyValue<V> = V extends readonly (infer E)[] ? readonly ReadonlyValue<E>[] : V extends object ? { readonly [K in keyof V]: ReadonlyValue<V[K]> } : V;
+
+/** The hooks of a middleware that take part in a method, not in a statement. */
+// @implements MW-1, GEN-9
+const METHOD_HOOKS = ['find', 'findOne', 'findById', 'count', 'create', 'createMany', 'update', 'updateMany', 'delete', 'query'] as const;
+
+// Transaction context of the current async execution
+// @implements TX-10-2, TX-7
 interface TransactionContext {
   connection: DBConnection;
   /** The connection the transaction was opened on, when it was given (`connection` is what func sees) */
@@ -64,43 +204,52 @@ interface TransactionContext {
   readonly onDriver?: true;
 }
 
-// Has a transaction begun on a connection of the driver? Until then no statement looks for one
+// Has a transaction begun on a connection of the driver ({@link TransactionContext.onDriver})? Until then no statement looks for one
+// @implements TX-15, MW-1
 let driverTransactions = false;
 
 // SCP-route connections returned by `acquireConnection()` → the SCP pool connection they stand for
+// @implements TX-7-2
 const scpAcquired = new WeakMap<DBConnection, AsyncConnection>();
 
+// Connections `acquireConnection()` returned inside a request: each stands for the request's writer
+// connection, and holds it — for a transaction given that connection — until `release()`; `kept`: which one it was
+// @implements TX-7-2, REQ-2
+interface ScopeAcquired {
+  kept: unknown;
+  hold: () => Promise<{ conn: AsyncConnection | DBConnection; release: (destroy: boolean) => Promise<void> | void }>;
+}
+// @implements TX-7-2, REQ-2
+const scopeAcquired = new WeakMap<DBConnection, ScopeAcquired>();
+
+// Which database a connection of `acquireConnection()` is one of
+// @implements TX-7
+const acquiredFrom = new WeakMap<DBConnection, ContextStore<TransactionContext>>();
+
 // Writer context for withWriter() (read-only writer access)
+// @implements RW-3
 interface WriterContext {
   readonly: true;  // Marker to indicate write operations should fail
 }
 
-// AsyncLocalStorage for transaction context
-const transactionContext = new AsyncLocalStorage<TransactionContext>();
+/** What DBModel uses of a context of the current async execution (an {@link AsyncSlot} or an `AsyncLocalStorage`). */
+// @implements TX-10-2, RW-3
+type ContextStore<T> = Pick<AsyncSlot<T>, 'getStore' | 'run'>;
 
-// AsyncLocalStorage for writer context (for withWriter())
-const writerContext = new AsyncLocalStorage<WriterContext>();
+// The transaction context (an AsyncSlot: the slots share one AsyncLocalStorage)
+// @implements TX-9, TX-10-2
+const transactionContext = new AsyncSlot<TransactionContext>();
 
-/**
- * Get current transaction context (if in a transaction)
- */
-export function getTransactionContext(): TransactionContext | undefined {
-  return transactionContext.getStore();
-}
+// The writer context (for withWriter())
+// @implements RW-3
+const writerContext = new AsyncSlot<WriterContext>();
 
 /**
  * Get current transaction connection (if in a transaction)
  */
+// @implements TX-3
 export function getTransactionConnection(): DBConnection | undefined {
   return transactionContext.getStore()?.connection;
-}
-
-/**
- * @deprecated Use getTransactionConnection() instead
- * @internal
- */
-export function getTransactionClient(): DBConnection | undefined {
-  return getTransactionConnection();
 }
 
 // ============================================
@@ -108,13 +257,8 @@ export function getTransactionClient(): DBConnection | undefined {
 // ============================================
 
 /** The casts of each driver, made once. */
+// @implements COL-2
 const readTypeCasts: Partial<Record<'postgres' | 'mysql' | 'sqlite', TypeCastFunctions>> = {};
-/**
- * The column, bare or in parentheses, of a condition key that compares it with a value, with a list (of `?`s and fixed
- * values) or with the two ends of a range.
- */
-const COLUMN_KEY = /^\s*(?:\(\s*)?(?:`?(\w+)`?\.)?`?(\w+)`?(?:\s*\))?(?:\s+NOT)?(?:\s*\bIN\s*\(\s*(?:\?|-?\d+(?:\.\d+)?|NULL|'[^'?\\]*'|\w+\(\s*\))(?:\s*,\s*(?:\?|-?\d+(?:\.\d+)?|NULL|'[^'?\\]*'|\w+\(\s*\)))*\s*\)|\s+BETWEEN\s+\?\s+AND\s+\?)?\s*$/i;
-const columnFormatters = new WeakMap<object, SqlCastFormatter>();
 
 /**
  * Base class for all database models in litedbmodel.
@@ -126,45 +270,9 @@ const columnFormatters = new WeakMap<object, SqlCastFormatter>();
  * - Transparent N+1 prevention via automatic batch loading
  * - Reader/writer separation for production deployments
  * 
- * @example
- * ```typescript
- * import { DBModel, model, column } from 'litedbmodel';
- * 
- * // 1. Define model
- * @model('users')
- * class UserModel extends DBModel {
- *   @column.number() id?: number;
- *   @column.text() name?: string;
- *   @column.text() email?: string;
- *   @column.boolean() is_active?: boolean;
- * }
- * export const User = UserModel.asModel();
- * 
- * // 2. Configure database
- * DBModel.setConfig({
- *   host: 'localhost',
- *   database: 'mydb',
- *   user: 'user',
- *   password: 'pass',
- * });
- * 
- * // 3. CRUD operations (writes require transaction)
- * await DBModel.transaction(async () => {
- *   await User.create([
- *     [User.name, 'John'],
- *     [User.email, 'john@example.com'],
- *   ]);
- *   await User.update([[User.id, 1]], [[User.name, 'Jane']]);
- *   await User.delete([[User.is_active, false]]);
- * });
- * 
- * // 4. Read operations
- * const users = await User.find([[User.is_active, true]]);
- * const john = await User.findOne([[User.email, 'john@example.com']]);
- * ```
- * 
  * @category Core
  */
+// @implements MODEL-1, API-1
 export abstract class DBModel {
   // ============================================
   // Static Table Configuration (Override in derived classes)
@@ -176,21 +284,8 @@ export abstract class DBModel {
   /**
    * Returns the model class with type-safe column properties.
    * Use this instead of manual casting with `ColumnsOf`.
-   * 
-   * @example
-   * ```typescript
-   * @model('users')
-   * class UserModel extends DBModel {
-   *   @column.number() id?: number;
-   *   @column.text() name?: string;
-   * }
-   * export const User = UserModel.asModel();
-   * export type User = UserModel;
-   * 
-   * // Now you can use User.id, User.name as Column references
-   * await User.find([[User.name, 'John']]);
-   * ```
    */
+  // @implements MODEL-1
   static asModel<T extends typeof DBModel>(this: T): T & ColumnsOf<InstanceType<T>> {
     return this as T & ColumnsOf<InstanceType<T>>;
   }
@@ -208,21 +303,11 @@ export abstract class DBModel {
   protected static DEFAULT_GROUP: Column | Column[] | string | null = null;
 
   /** @internal Default filter conditions — set via @model decorator */
-  protected static FIND_FILTER: Conds | null = null;
+  protected static FIND_FILTER: Conds | CondObject | null = null;
 
   /**
    * SQL query for query-based models (view models, aggregations, etc.)
    * When defined, the model uses this query as a CTE instead of TABLE_NAME.
-   * 
-   * @example
-   * ```typescript
-   * // Static query
-   * static QUERY = `
-   *   SELECT users.id, COUNT(posts.id) as post_count
-   *   FROM users LEFT JOIN posts ON users.id = posts.user_id
-   *   GROUP BY users.id
-   * `;
-   * ```
    */
   static QUERY: string | SqlFragment | SqlCondition | SqlTypedFragment | null = null;
 
@@ -245,20 +330,17 @@ export abstract class DBModel {
   // Database Configuration
   // ============================================
 
-  /** Database config */
+  /** Database config @internal */
   protected static _dbConfig: DBConfig | null = null;
 
-  /** Limit config for safety guards */
+  /** Limit config for safety guards @internal */
   protected static _limitConfig: LimitConfig = {};
 
-  /** Configuration options for reader/writer separation */
-  protected static _configOptions: DBConfigOptions = {
-    useWriterAfterTransaction: true,
-    writerStickyDuration: 5000,
-  };
+  /** How many times the configuration, or a limit of a model, was set. @internal */
+  static _configured = 0;
 
-  /** Writer-sticky clock of the v1 execution path (the SCP runtime carries its own in its routing). */
-  protected static _writerSticky: WriterStickyClock = new WriterStickyClock();
+  /** Configuration options for reader/writer separation @internal */
+  protected static _configOptions: DBConfigOptions = {};
 
   /**
    * The Phase A-E SCP runtime context (built lazily from `_dbConfig` for the live pg/mysql dialects).
@@ -278,52 +360,49 @@ export abstract class DBModel {
    * Get the SCP runtime context for this model's config (Phase F-2 / #105), lazily built from
    * `_dbConfig`. Returns `null` when the model should use the v1 in-proc path (sqlite, or no live
    * config, or the pg/mysql peer dep is unavailable) — the backward-compat fallback (empty middleware
-   * / single-DB / sqlite behavior unchanged). The routed reader/writer pools, writer-sticky, and the
-   * ctx seam (middleware + tx-pinning) all come from here. @internal
+   * / single-DB / sqlite behavior unchanged). The routed reader/writer pools and the
+   * ctx seam (middleware + tx-pinning) all come from here.
+   *
+   * The runtime belongs to the class that holds the config, and every model of that class shares it: a transaction
+   * holds a connection of one runtime's pools, so a model with a runtime of its own would write outside it. @internal
    */
+  // @implements CONF-1, CONF-8, RW-1
   protected static _getScpRuntime(): RuntimeContext | null {
     if (this._scpRuntime === false) return null;
     // A cached runtime is reusable only while its pools are still open — i.e. its generation still matches.
     // After a `closeAllPools()` bumped the generation, the cache points at a closed pool; fall through to
     // rebuild rather than hand back a runtime whose `acquire()` throws "pool after end" (#182).
     if (this._scpRuntime !== null && this._scpRuntimeGen === scpRuntimeGeneration()) return this._scpRuntime;
+    const owner = this._scpRuntimeOwner();
     const config = this._dbConfig;
     const driver = config?.driver ?? (config ? 'postgres' : undefined);
     if (config === null || driver === 'sqlite' || driver === undefined) {
-      this._scpRuntime = false;
+      owner._scpRuntime = false;
       return null;
     }
     try {
       const rt = buildContextFromConfig(
-        {
-          ...(config.host !== undefined ? { host: config.host } : {}),
-          ...(config.port !== undefined ? { port: config.port } : {}),
-          ...(config.database !== undefined ? { database: config.database } : {}),
-          ...(config.user !== undefined ? { user: config.user } : {}),
-          ...(config.password !== undefined ? { password: config.password } : {}),
-          ...(config.max !== undefined ? { max: config.max } : {}),
-          ...(config.timeout !== undefined ? { timeout: config.timeout } : {}),
-          ...(config.queryTimeout !== undefined ? { queryTimeout: config.queryTimeout } : {}),
-          ...(config.idleTimeoutMillis !== undefined ? { idleTimeoutMillis: config.idleTimeoutMillis } : {}),
-          ...(config.keepAlive !== undefined ? { keepAlive: config.keepAlive } : {}),
-          ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
-          ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
-          driver: driver as 'postgres' | 'mysql',
-        },
+        // The fields of the config were checked when it was set (`DBHandler`); `toConnectionConfig` reads each of them.
+        { ...config, driver: driver as 'postgres' | 'mysql' },
         {
           ...(this._configOptions.writerConfig !== undefined ? { writerConfig: this._configOptions.writerConfig as never } : {}),
-          ...(this._configOptions.useWriterAfterTransaction !== undefined ? { useWriterAfterTransaction: this._configOptions.useWriterAfterTransaction } : {}),
-          ...(this._configOptions.writerStickyDuration !== undefined ? { writerStickyDuration: this._configOptions.writerStickyDuration } : {}),
+          ...(this._configOptions.logger !== undefined ? { logger: this._configOptions.logger } : {}),
         },
       );
-      this._scpRuntime = rt;
-      this._scpRuntimeGen = scpRuntimeGeneration();
+      owner._scpRuntime = rt;
+      owner._scpRuntimeGen = scpRuntimeGeneration();
       return rt;
     } catch {
       // The pg/mysql peer dep is unavailable (or pool construction failed) — fall back to the v1 path.
-      this._scpRuntime = false;
+      owner._scpRuntime = false;
       return null;
     }
+  }
+
+  /** The class that holds the config this class uses: `DBModel`, or the nearest base class with a config of its own. */
+  // @implements MDB-1
+  private static _scpRuntimeOwner(): typeof DBModel {
+    return Object.prototype.hasOwnProperty.call(this, '_scpRuntime') ? this : (Object.getPrototypeOf(this) as typeof DBModel)._scpRuntimeOwner();
   }
 
   /**
@@ -334,116 +413,43 @@ export abstract class DBModel {
    * reconfigure leaked a routed pool set with no handle left to reach it. The displaced runtime stays in
    * `dbmodel-runtime`'s own registry and is closed by `closeAllPools()`. @internal
    */
+  // @implements CONF-1-1
   protected static _resetScpRuntime(): void {
     this._scpRuntime = null;
   }
 
-  /** Cached §4.1 column-type overrides for the SCP read/write bundle (per class). @internal */
-  private static _scpColumnTypesCache: WeakMap<object, DeriveColumnsOptions> = new WeakMap();
-
   /**
-   * The §4.1 column-type OVERRIDES for the SCP read/write bundle (the F1 `columnTypes` escape hatch).
-   * A column whose SQL type cannot be derived from its family — `@column.number()`, whose JS `number`
-   * backs an INTEGER just as well as a REAL/DECIMAL (pg returns DECIMAL as a string that an `int32`
-   * materialize REJECTS) — would otherwise take the blanket-INTEGER default and THROW. Because
-   * the DBModel read path does its OWN v1 de-box (`_createInstance` → `typeCastFromDB`), the SCP typed
-   * read only needs a NON-THROWING, passthrough-safe SQL type for such columns: we pin them to `TEXT`
-   * (passthrough — the driver value flows through unchanged, then v1 casts it). Columns WITH a derivable
-   * type (every family but `@column.number()`) keep it. This preserves the v1 read contract exactly
-   * (int→number, string→string) while never throwing on a column whose width the model did not state.
-   * @internal
+   * Is the SCP execution path usable RIGHT NOW? An `execute` hook is given a statement as it is written, with `?`
+   * ({@link _applyExecuteMiddleware}), and the pools of the SCP runtime take it rendered for the database: with a
+   * middleware registered, the statements run on the pools of the driver, and a transaction that began there stays there
+   * when its middlewares are taken off. Phase F-2 (#105). @internal
    */
-  protected static _scpColumnTypes(): DeriveColumnsOptions | undefined {
-    const cached = DBModel._scpColumnTypesCache.get(this);
-    if (cached !== undefined) return cached;
-    const meta = getColumnMeta(this);
-    const columnTypes: Record<string, string> = {};
-    if (meta !== undefined) {
-      for (const [propKey, m] of meta) {
-        const baseSqlType = (m as { baseSqlType?: string }).baseSqlType;
-        // A column with an EXPLICIT `@column.*` family (`sqlCast`: boolean / bigint / uuid / jsonb /
-        // date / timestamp / *Array) keeps its derived SQL type — that family de-box matches v1's.
-        if (m.sqlCast !== undefined) continue;
-        // A cast-free family that still DECLARES its SQL type (`@column.text()` → TEXT) is
-        // unambiguous — keep it, so the SCP typed de-box fires exactly as the v1 contract.
-        if (baseSqlType !== undefined) continue;
-        // What remains states no SQL type at all: `@column.number()` (AMBIGUOUS — a JS number backs an
-        // INTEGER just as well as a DECIMAL/NUMERIC column, and pg returns DECIMAL as a string that
-        // `int32` materialize would REJECT), `@column.passthrough()` and `@column.custom()`. Pin these
-        // to `TEXT` = passthrough:
-        // the DBModel path does its OWN v1 de-box (`_createInstance` → `typeCastFromDB`), so the SCP
-        // read only needs a NON-THROWING passthrough (int→number, decimal→number, string→string — the
-        // exact v1 read contract). This is F1's `columnTypes` escape hatch for the un-derivable number.
-        columnTypes[propKey] = 'TEXT';
-      }
-    }
-    const result: DeriveColumnsOptions = { columnTypes };
-    DBModel._scpColumnTypesCache.set(this, result);
-    return result;
-  }
-
-  /**
-   * Is the SCP execution path usable RIGHT NOW? The v1 method/SQL middleware system
-   * (`src/Middleware.ts` + `DBModel.use`) is a SEPARATE registry from the SCP middleware chain, so a
-   * registered v1 middleware must keep the v1 execute path (its `execute`/method hooks fire exactly as
-   * before — backward-compat). With NO v1 middleware, the SCP path (routing/tx via the ctx seam, plus
-   * the SCP middleware chain for `src/scp` `use()`) drives execution. Phase F-2 (#105). @internal
-   */
+  // @implements MW-1
   protected static _scpUsable(): boolean {
-    return DBModel._middlewares.length === 0 && !(driverTransactions && this._getTransactionContext().getStore()?.onDriver);
+    return registeredHere().length === 0 && !(driverTransactions && this._getTransactionContext().getStore()?.onDriver);
   }
 
   /**
    * Initialize DBModel with database config.
-   * Call this once at application startup.
-   * 
-   * @example
-   * ```typescript
-   * import { DBModel } from 'litedbmodel';
-   * 
-   * // Basic configuration
-   * DBModel.setConfig({
-   *   host: 'localhost',
-   *   port: 5432,
-   *   database: 'mydb',
-   *   user: 'user',
-   *   password: 'pass',
-   * });
-   * 
-   * // With reader/writer separation
-   * DBModel.setConfig(
-   *   { host: 'reader.db.example.com', database: 'mydb', ... },
-   *   {
-   *     writerConfig: { host: 'writer.db.example.com', database: 'mydb', ... },
-   *     useWriterAfterTransaction: true,  // Keep using writer after transaction
-   *     writerStickyDuration: 5000,       // Duration in ms
-   *   }
-   * );
-   * ```
+   * Call this once at application startup. A later call replaces the config and every option: an option it does
+   * not give has its default, not the value of the earlier call.
    */
+  // @implements CONF-1, CONF-1-1, CONF-3, LIMIT-1
   static setConfig(
     config: DBConfig,
     options?: DBConfigOptions
   ): void {
-    initDBHandler(config, { 
+    initDBHandler(config, {
       writerConfig: options?.writerConfig, 
       logger: options?.logger,
-      useWriterAfterTransaction: options?.useWriterAfterTransaction,
-      writerStickyDuration: options?.writerStickyDuration,
     });
     this._dbConfig = config;
     this._limitConfig = {
       findHardLimit: options?.findHardLimit,
       hasManyHardLimit: options?.hasManyHardLimit,
     };
-    this._configOptions = {
-      ...this._configOptions,
-      ...options,
-    };
-    this._writerSticky = new WriterStickyClock({
-      useWriterAfterTransaction: this._configOptions.useWriterAfterTransaction,
-      writerStickyDuration: this._configOptions.writerStickyDuration,
-    });
+    this._configOptions = { ...options };
+    DBModel._configured++;
     // Phase F-2 (#105): drop the cached SCP runtime so the next op rebuilds it from the new config
     // (new reader/writer pools + routing). The v1 DBHandler above still owns its own pools (used by
     // the v1 fallback path + tx-context bridging); the SCP runtime owns the routed pools for the
@@ -454,28 +460,24 @@ export abstract class DBModel {
   /**
    * Get current limit configuration.
    */
+  // @implements LIMIT-1
   static getLimitConfig(): LimitConfig {
     return { ...this._limitConfig };
   }
 
   /**
    * Update limit configuration.
-   * @example
-   * ```typescript
-   * // Set limits after initial config
-   * DBModel.setLimitConfig({ findHardLimit: 5000, hasManyHardLimit: 500 });
-   * 
-   * // Disable limits
-   * DBModel.setLimitConfig({ findHardLimit: null, hasManyHardLimit: null });
-   * ```
    */
+  // @implements LIMIT-1
   static setLimitConfig(config: LimitConfig): void {
     this._limitConfig = { ...this._limitConfig, ...config };
+    DBModel._configured++;
   }
 
   /**
    * Get database config
    */
+  // @implements CONF-1
   static getDBConfig(): DBConfig | null {
     return this._dbConfig;
   }
@@ -484,6 +486,7 @@ export abstract class DBModel {
    * Get the database driver type.
    * Returns 'postgres', 'mysql', or 'sqlite'.
    */
+  // @implements CONF-1
   static getDriverType(): 'postgres' | 'mysql' | 'sqlite' {
     return this.getHandler().getDriverType();
   }
@@ -492,6 +495,7 @@ export abstract class DBModel {
    * The casts for the values this model's driver returns; the configured ones where no handler is
    * initialized. Read by the `typeCastFromDB` that `@model` generates. @internal
    */
+  // @implements COL-2
   static _readTypeCast(): TypeCastFunctions {
     let driver: 'postgres' | 'mysql' | 'sqlite';
     try {
@@ -503,43 +507,114 @@ export abstract class DBModel {
   }
 
   /**
-   * Get SQL cast formatter for the current driver.
+   * How the current driver writes the casts and the lists of a condition on this model.
    * Returns undefined if DBHandler is not initialized (safe for tests).
    * @internal
    */
-  protected static _getSqlCastFormatter(): SqlCastFormatter | undefined {
-    let formatter: SqlCastFormatter;
+  // @implements SQL-2
+  protected static _getSqlCastFormatter(joined = false): SqlCastFormatter | undefined {
+    let driver: DriverType;
     try {
-      formatter = getSqlCastFormatter(this.getDriverType());
+      driver = this.getDriverType();
     } catch {
       // DBHandler not initialized - return undefined (no casting)
       return undefined;
     }
-    return formatter.listPlaceholder === undefined ? formatter : this._columnFormatter(formatter);
+    let formatters = DBModel._formatters.get(this);
+    if (formatters === undefined) DBModel._formatters.set(this, (formatters = {}));
+    const of = joined ? (`${driver} joined` as const) : driver;
+    return (formatters[of] ??= listFormatter(driver, tableNameOf(this as unknown as ModelClassLike), this._columnTypes(), this.isQueryBased(), uncastColumns(this as unknown as ModelClassLike), joined));
   }
 
-  /** `formatter` that also says the `sqlCast` of the column of this model a condition key names (`col`, `table.col NOT`, `col IN (?)`). */
-  private static _columnFormatter(formatter: SqlCastFormatter): SqlCastFormatter {
-    let bound = columnFormatters.get(this);
-    if (bound === undefined) {
-      const casts = getSqlCastMap(this);
-      const columnCast = (key: string): string | undefined => {
-        const named = COLUMN_KEY.exec(key);
-        if (named === null || (named[1] !== undefined && named[1] !== this.getTableName())) return UNKNOWN_COLUMN;
-        return casts.get(named[2]);
-      };
-      bound = Object.assign((placeholder: string, sqlType: string) => formatter(placeholder, sqlType), formatter, { columnCast });
-      columnFormatters.set(this, bound);
-    }
-    return bound;
+  /** The declared SQL type of each column. @internal */
+  // @implements SQL-2, REL-1-1
+  /** Whether `column` holds a list: an array column, a JSON column, or a passthrough column (of a type the declaration does not say). */
+  // @implements SEC-1, COL-1
+  private static _holdsList(): (column: string) => boolean {
+    const types = this._columnTypes() ?? {};
+    const uncast = uncastColumns(this as unknown as ModelClassLike);
+    const lists = new Set([...uncast, ...Object.keys(types).filter((column) => typeHoldsList(types[column]))]);
+    return (column) => lists.has(column);
   }
 
   /**
+   * Each key and value of a row of a batch write is one value, but for a column that holds a list: PostgreSQL would spread a
+   * list into the values of the other rows, so that rows it does not name are written. A key is checked as it is given, a
+   * value as it is stored.
+   */
+  // @implements SEC-1, CRUD-6, CRUD-8
+  private static _assertBatchValues(given: readonly Record<string, unknown>[], stored: readonly Record<string, unknown>[], keys: readonly string[]): void {
+    const holds = this._holdsList();
+    for (let i = 0; i < stored.length; i++) {
+      for (const key of keys) if (key in given[i] && !holds(key)) assertOneValue(given[i][key], key);
+      for (const column in stored[i]) if (typeof stored[i][column] === 'object' && !holds(column)) assertOneValue(stored[i][column], column);
+    }
+  }
+
+  /**
+   * The rows of a batch write as their values of passthrough columns are bound when a row is written alone: SQLite takes a
+   * list as its JSON text, and a time that is none fails.
+   */
+  // @implements CRUD-6, CRUD-8, COL-3
+  private static _passedThrough(records: Record<string, unknown>[], driver: DriverType): Record<string, unknown>[] {
+    const uncast = [...uncastColumns(this as unknown as ModelClassLike)];
+    if (uncast.length === 0) return records;
+    return records.map((record) => {
+      let out = record;
+      for (const column of uncast) {
+        const value = record[column];
+        if (value instanceof Date) assertTime(value);
+        else if (driver === 'sqlite' && Array.isArray(value)) out = { ...out, [column]: JSON.stringify(value) };
+      }
+      return out;
+    });
+  }
+
+  /**
+   * A row written alone on MySQL, an object or a list of a passthrough column as createMany writes it: its JSON, which the
+   * server writes in its own form (`["a", "b"]`). mysql2 writes an object as `[object Object]` and a list as its elements.
+   */
+  // @implements CRUD-5, CRUD-6, COL-3
+  private static _documentText(record: Record<string, unknown>): Record<string, unknown> {
+    if (this.getDriverType() !== 'mysql') return record;
+    let out = record;
+    for (const column of uncastColumns(this as unknown as ModelClassLike)) {
+      const value = record[column];
+      // Encoded as a field of a record of a batch write, and read out of the JSON by the server, as there.
+      if (isListOrObject(value)) out = { ...out, [column]: dbDynamic("JSON_EXTRACT(?, '$[0].v')", [encodeJsonParam('mysql', [{ v: value }])]) };
+    }
+    return out;
+  }
+
+  /**
+   * The declared types of the columns. On MySQL, which compares a text and a number by other rules than two of one kind, a column of
+   * `@column.passthrough()`, whose type the declaration does not say, is none of them.
+   */
+  private static _columnTypes(): ColumnTypes | undefined {
+    const model = this as unknown as ModelClassLike;
+    const types = deriveModelColumns(model)[tableNameOf(model)];
+    const uncast = uncastColumns(model);
+    return types === undefined || uncast.size === 0 || this._getConditionTypeCast()?.driverName !== 'mysql' ? types : Object.fromEntries(Object.entries(types).filter(([column]) => !uncast.has(column)));
+  }
+
+  /** The declared SQL type of each of `columns`, `undefined` for one the declaration does not type. @internal */
+  // @implements REL-1-1
+  static _typesOf(columns: readonly string[]): (string | undefined)[] {
+    const types = this._columnTypes() ?? {};
+    return columns.map((column) => types[column]);
+  }
+
+  /** {@link _getSqlCastFormatter} of each model, by driver, and for a statement that joins its table. @internal */
+  private static readonly _formatters = new WeakMap<typeof DBModel, Partial<Record<DriverType | `${DriverType} joined`, SqlCastFormatter>>>();
+
+  /**
    * A subquery's `[column, value]` conditions, each literal value bound the way the column's family
-   * writes it (see {@link _getConditionTypeCast}); a correlation reference passes through, and a
-   * condition whose value is `SKIP` is left out.
+   * writes it (see {@link _getConditionTypeCast}); a correlation reference passes through, and a condition
+   * whose value is `SKIP` is left out. A list is written by the types of the model of its column, which is not the one the
+   * statement is on, or by its values where that one says no type.
    * @internal
    */
+  // @implements COND-5, COND-6, COND-12, SQL-2, SEC-1
   protected static _subqueryConditions(
     conditions: ReadonlyArray<readonly [Column<any, any>, unknown]>
   ): SubqueryCondition[] {
@@ -548,8 +623,15 @@ export abstract class DBModel {
       .filter(([, value]) => value !== SKIP)
       .map(([col, value]) => ({
         column: col,
-        value: serializeCondValue(col, value, typeCast),
+        value: value instanceof DBToken ? comparedTime(col, value, typeCast) : serializeCondValue(col, value, typeCast),
+        ...(isListOrObject(value) || value instanceof DBToken ? { columnTypes: (col.modelClass as typeof DBModel | undefined)?._columnTypes() ?? {}, uncast: col.modelClass && uncastColumns(col.modelClass as unknown as ModelClassLike) } : {}),
       }));
+  }
+
+  /** Conditions on this model, their values bound as its columns write them. @internal */
+  // @implements COND-1, COND-12
+  static _conditionRecord(conditions: Conds | CondObject, qualifier?: string): ConditionObject {
+    return condsToRecord(conditions, this._getConditionTypeCast(), qualifier, this) as ConditionObject;
   }
 
   /**
@@ -557,6 +639,7 @@ export abstract class DBModel {
    * Returns undefined if DBHandler is not initialized, like {@link _getSqlCastFormatter}.
    * @internal
    */
+  // @implements COND-12
   protected static _getConditionTypeCast(): DriverTypeCast | undefined {
     try {
       return getTypeCast(this.getDriverType());
@@ -567,9 +650,10 @@ export abstract class DBModel {
 
   /**
    * Get a DBHandler instance for this model: the transaction's handler inside a transaction, else the
-   * default handler (whose reads `execute()` sends to the writer inside `withWriter()` or while
-   * writer-sticky).
+   * default handler (whose reads `execute()` sends to the writer inside `withWriter()`).
+   * @internal
    */
+  // @implements RW-1, RW-3
   protected static getHandler(): DBHandler {
     const txContext = this._getTransactionContext().getStore();
     if (txContext) {
@@ -582,32 +666,29 @@ export abstract class DBModel {
   }
 
   /**
-   * Check if this async chain should read from the writer because it committed a transaction within
-   * `writerStickyDuration` (read-your-writes for the request that wrote).
-   */
-  protected static _shouldUseWriterSticky(): boolean {
-    return this._writerSticky.isSticky();
-  }
-
-  /**
    * Get transaction context storage.
    * Override in subclass to use independent transaction context.
+   * @internal
    */
-  protected static _getTransactionContext(): AsyncLocalStorage<TransactionContext> {
+  // @implements MDB-1
+  protected static _getTransactionContext(): ContextStore<TransactionContext> {
     return transactionContext;
   }
 
   /**
    * Get writer context storage.
    * Override in subclass to use independent writer context.
+   * @internal
    */
-  protected static _getWriterContext(): AsyncLocalStorage<WriterContext> {
+  // @implements MDB-1, RW-3
+  protected static _getWriterContext(): ContextStore<WriterContext> {
     return writerContext;
   }
 
   /**
    * Check if currently in a withWriter context.
    */
+  // @implements RW-3
   static inWriterContext(): boolean {
     return this._getWriterContext().getStore() !== undefined;
   }
@@ -616,9 +697,6 @@ export abstract class DBModel {
   // Middleware System
   // ============================================
 
-  /** Middleware class stack */
-  private static _middlewares: MiddlewareClass[] = [];
-
   /**
    * Register a middleware class to intercept DBModel methods.
    * 
@@ -626,86 +704,24 @@ export abstract class DBModel {
    * 
    * @param MiddlewareClass - Middleware class to register
    * @returns Function to unregister the middleware
-   * 
-   * @example
-   * ```typescript
-   * class LoggerMiddleware extends Middleware {
-   *   logs: string[] = [];
-   *   
-   *   async execute(next: NextExecute, sql: string, params?: unknown[]) {
-   *     this.logs.push(sql);
-   *     const start = Date.now();
-   *     const result = await next(sql, params);
-   *     console.log(`SQL: ${sql} (${Date.now() - start}ms)`);
-   *     return result;
-   *   }
-   *   
-   *   getLogs() {
-   *     return this.logs;
-   *   }
-   * }
-   * 
-   * DBModel.use(LoggerMiddleware);
-   * 
-   * // One request
-   * await Middleware.run(async () => {
-   *   await handleRequest();
-   *   console.log(LoggerMiddleware.getCurrentContext().getLogs());
-   * });
-   * ```
    */
+  // @implements MW-1
   static use(MiddlewareClass: MiddlewareClass): () => void {
-    this._middlewares.push(MiddlewareClass);
+    const registered = registeredHere();
+    registered.push(MiddlewareClass);
     
     return () => {
-      const index = this._middlewares.indexOf(MiddlewareClass);
+      const index = registered.indexOf(MiddlewareClass);
       if (index !== -1) {
-        this._middlewares.splice(index, 1);
+        registered.splice(index, 1);
       }
     };
   }
 
   /**
-   * Create a middleware class from a configuration object.
-   * 
-   * This is a simpler alternative to extending the Middleware class directly.
-   * Each request gets its own copy of the state object via AsyncLocalStorage.
-   * 
-   * @param config - Middleware configuration with state and hook functions
-   * @returns A middleware class that can be passed to DBModel.use()
-   * 
-   * @example
-   * ```typescript
-   * // Simple logger (no state)
-   * const LoggerMiddleware = DBModel.createMiddleware({
-   *   execute: async function(next, sql, params) {
-   *     console.log('SQL:', sql);
-   *     return next(sql, params);
-   *   }
-   * });
-   * 
-   * // With per-request state
-   * const TenantMiddleware = DBModel.createMiddleware({
-   *   state: { tenantId: 0, logs: [] as string[] },
-   *   
-   *   // Note: hook signature is (model, next, ...args) for method-level hooks
-   *   find: async function(model, next, conditions, options) {
-   *     // `this` is typed as { tenantId: number; logs: string[] }
-   *     this.logs.push(`find on ${model.TABLE_NAME}`);
-   *     if (model.tenant_id) {
-   *       conditions = [[model.tenant_id, this.tenantId], ...conditions];
-   *     }
-   *     return next(conditions, options);
-   *   }
-   * });
-   * 
-   * // Register
-   * DBModel.use(TenantMiddleware);
-   * 
-   * // Set tenant for the current request (inside Middleware.run at the request entry, type-safe)
-   * TenantMiddleware.getCurrentContext().tenantId = 123;
-   * ```
+   * Same as {@link createMiddleware}.
    */
+  // @implements MW-1
   static createMiddleware<S extends object = Record<string, never>>(
     config: MiddlewareConfig<S>
   ): CreatedMiddlewareClass<S> {
@@ -717,10 +733,12 @@ export abstract class DBModel {
    * @param MiddlewareClass - Middleware class to remove
    * @returns true if middleware was found and removed
    */
+  // @implements MW-1
   static removeMiddleware(MiddlewareClass: MiddlewareClass): boolean {
-    const index = this._middlewares.indexOf(MiddlewareClass);
+    const registered = registeredHere();
+    const index = registered.indexOf(MiddlewareClass);
     if (index !== -1) {
-      this._middlewares.splice(index, 1);
+      registered.splice(index, 1);
       return true;
     }
     return false;
@@ -729,34 +747,38 @@ export abstract class DBModel {
   /**
    * Clear all middlewares (useful for testing)
    */
+  // @implements MW-1
   static clearMiddlewares(): void {
-    this._middlewares = [];
+    registeredHere().length = 0;
   }
 
   /**
    * Get registered middleware classes
    */
+  // @implements MW-1
   static getMiddlewares(): readonly MiddlewareClass[] {
-    return this._middlewares;
+    return registeredHere();
   }
 
   /**
    * Apply middlewares to a core function (with model context)
    * @internal
    */
+  // @implements MW-1, MW-2
   private static _applyMiddleware<Args extends unknown[], R>(
     methodName: 'find' | 'findOne' | 'findById' | 'count' | 'create' | 'createMany' | 'update' | 'updateMany' | 'delete' | 'query',
     core: (...args: Args) => Promise<R>,
     args: Args
   ): Promise<R> {
+    const registered = registeredHere();
     // Fast path: no middlewares registered
-    if (this._middlewares.length === 0) {
+    if (registered.length === 0) {
       return core(...args);
     }
     
     let next: (...a: Args) => Promise<R> = core;
-    for (let i = this._middlewares.length - 1; i >= 0; i--) {
-      const MWClass = this._middlewares[i];
+    for (let i = registered.length - 1; i >= 0; i--) {
+      const MWClass = registered[i];
       // The per-request instance, as the registry sees it: a bag of OPTIONAL hooks. Which hooks a
       // middleware implements is its own choice, so the lookup is by name — and a factory-built
       // middleware's state may legitimately shadow a hook of the same name.
@@ -774,13 +796,15 @@ export abstract class DBModel {
    * Apply middlewares to execute (no model context)
    * @internal
    */
+  // @implements MW-1
   private static _applyExecuteMiddleware(
     core: (sql: string, params?: unknown[]) => Promise<ExecuteResult>,
     sql: string,
     params?: unknown[]
   ): Promise<ExecuteResult> {
+    const registered = registeredHere();
     // Fast path: no middlewares registered
-    if (this._middlewares.length === 0) {
+    if (registered.length === 0) {
       return core(sql, params);
     }
     
@@ -790,8 +814,8 @@ export abstract class DBModel {
       bits = bitColumns(read.rows);
       return read;
     };
-    for (let i = this._middlewares.length - 1; i >= 0; i--) {
-      const MWClass = this._middlewares[i];
+    for (let i = registered.length - 1; i >= 0; i--) {
+      const MWClass = registered[i];
       const instance = MWClass.getCurrentContext() as Partial<Middleware>;
       if (instance.execute) {
         const currentNext = next;
@@ -814,79 +838,50 @@ export abstract class DBModel {
    * CTE first, then the QUERY of a query-based model under the model's name, unless the custom CTE took it.
    * @internal
    */
-  private static _withClause(custom: SelectOptions['cte'], params: unknown[], withQuery = true, keys?: PkeyMatch): string {
-    if (!custom && this.QUERY === null && keys?.cte === undefined) return '';
+  // @implements QM-1
+  private static _withClause(custom: SelectOptions['cte'], params: unknown[], withQuery = true): string {
     const ctes: string[] = [];
-    if (keys?.cte !== undefined) {
-      ctes.push(keys.cte);
-      params.push(...keys.params);
-    }
     if (custom) {
       ctes.push(`${custom.name} AS (${custom.sql})`);
-      params.push(...(custom.params ?? []));
+      append(params, custom.params ?? []);
     }
     const query = withQuery && custom?.name !== this.getCTEAlias() ? this._resolveQuery() : null;
     if (query) {
       ctes.push(`${this.getCTEAlias()} AS (${query.sql})`);
-      params.push(...query.params);
+      append(params, query.params);
     }
     return ctes.length > 0 ? `WITH ${ctes.join(', ')} ` : '';
   }
 
   /**
-   * A database takes the lock clause of a statement for the tables the statement itself reads, and not for those of a query
-   * in its WITH or its FROM: a read `from` such a one would lock no row, without an error. It is told by the first word.
-   * @internal
-   */
-  private static _assertLocksRows(from: string, cte: string | undefined): void {
-    const [first] = from.trim().split(/\s/, 1);
-    if (!first.startsWith('(') && first !== cte && !(this.isQueryBased() && first === this.getCTEAlias())) return;
-    throw new Error(
-      `${this.name}: forUpdate and forShare lock the rows of a table, and this read is of a query (a QUERY, a cte or a subquery), whose rows they would leave unlocked. ` +
-        'Lock the rows first by a model of the table itself, or write FOR UPDATE in the SQL of the query.',
-    );
-  }
-
-  /**
    * Build SELECT SQL from conditions and options
-   *
-   * `keys`: of a `findById`, in place of the conditions. The group and the order the model declares for its `find` are not
-   * added, and the default filter names its columns by `ref`.
+   * @param byKey - The read of `findById`: the order and the grouping the model declares are not its own
    * @internal
    */
+  // @implements CRUD-1, MODEL-2, MODEL-3, COND-3, QM-1
   protected static _buildSelectSQL<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
     options: SelectOptions = {},
-    keys?: PkeyMatch
+    byKey = false
   ): { sql: string; params: unknown[] } {
+    // A `tableName` of the options is a text, of one table or of more: the columns stand alone beside it
+    const formatter = this._getSqlCastFormatter(Boolean(options.join) && !options.tableName);
     const params: unknown[] = [];
     const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
     const selectCols = options.select || this.SELECT_COLUMN;
-    if (options.forUpdate || options.forShare) this._assertLocksRows(tableName, options.cte?.name);
-
-    // The values are bound in the order of the text: WITH, then JOIN, then WHERE
-    let sql = this._withClause(options.cte, params, true, keys);
+    const arranged = this._arranged(options, () => this.getDriverType(), byKey);
+    // The values are bound in the order of the text: WITH, then JOIN, then WHERE, then OFFSET
+    let sql = this._withClause(options.cte, params);
 
     // Handle JOIN params (prepended to condition params)
-    if (keys?.join !== undefined && keys.cte === undefined) params.push(...keys.params);
     if (options.joinParams && options.joinParams.length > 0) {
-      params.push(...options.joinParams);
+      append(params, options.joinParams);
     }
 
-    // Get formatter for driver-specific SQL type casting (safe for tests)
-    let whereClause: string;
-    if (keys === undefined) {
-      const formatter = this._getSqlCastFormatter();
-      whereClause = this._whereClause(conditions, params, formatter);
-    } else {
-      if (keys.where !== undefined) params.push(...keys.params);
-      const filter = takeScope((qualifier) => this._scopeFragment(qualifier), params, keys.ref);
-      whereClause = keys.where === undefined || filter === '' ? keys.where ?? filter : `${keys.where} AND ${filter}`;
-    }
+    const whereClause = this._whereClause(conditions, params, formatter);
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
-    if (keys?.join !== undefined) sql += ` ${keys.join}`;
     
     // Add JOIN clause if provided
     if (options.join) {
@@ -897,27 +892,27 @@ export abstract class DBModel {
       sql += ` WHERE ${whereClause}`;
     }
 
-    const groupClause = options.group || (keys === undefined ? this.getGroupByClause() : null);
-    if (groupClause) {
-      sql += ` GROUP BY ${groupClause}`;
+    if (arranged.group) {
+      sql += ` GROUP BY ${arranged.group}`;
     }
 
-    const orderClause = options.order || (keys === undefined ? orderToString(this.DEFAULT_ORDER) : null);
-    if (orderClause) {
-      sql += ` ORDER BY ${orderClause}`;
+    if (arranged.order) {
+      sql += ` ORDER BY ${arranged.order}`;
     }
 
+    // The pages of one size are one text, whose plan the database keeps
     if (options.limit !== undefined) {
       sql += ` LIMIT ${pageCountText('LIMIT', options.limit)}`;
     }
 
     if (options.offset !== undefined) {
-      sql += ` OFFSET ${pageCountText('OFFSET', options.offset)}`;
+      sql += ' OFFSET ?';
+      params.push(boundCount('OFFSET', options.offset).bind);
     }
 
     // Row lock (` FOR UPDATE` / ` FOR SHARE`) — rendered by the ONE `lockTail` aggregation point the
     // SCP `compileSelect` also consumes, so the imperative and the compiled text cannot drift.
-    sql += lockTail(options);
+    sql += lockTail(options, () => this.getDriverType());
 
     if (options.append) {
       sql += ` ${options.append}`;
@@ -935,18 +930,8 @@ export abstract class DBModel {
    * @param options - SELECT options (order, limit, select, etc.)
    * @param params - Optional parameter array to append to (for joining with outer query)
    * @returns Object with sql and params
-   * 
-   * @example
-   * ```typescript
-   * // Build a subquery SQL
-   * const { sql, params } = User.buildSelectSQL(
-   *   { status: 'active' },
-   *   { select: 'id', order: 'created_at DESC', limit: 10 }
-   * );
-   * // sql: "SELECT id FROM users WHERE status = ? ORDER BY created_at DESC LIMIT 10"
-   * // params: ['active']
-   * ```
    */
+  // @implements RAW-3
   public static buildSelectSQL<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -962,13 +947,11 @@ export abstract class DBModel {
 
     // Handle JOIN params
     if (options.joinParams && options.joinParams.length > 0) {
-      params.push(...options.joinParams);
+      append(params, options.joinParams);
     }
 
     const normalizedCond = normalizeConditions(conditions);
-    // Get formatter for driver-specific SQL type casting (safe for tests)
-    const formatter = this._getSqlCastFormatter();
-    const whereClause = normalizedCond.compile(params, formatter);
+    const whereClause = normalizedCond.compile(params, this._getSqlCastFormatter());
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -986,7 +969,7 @@ export abstract class DBModel {
     }
 
     if (options.order) {
-      const orderStr = typeof options.order === 'string' ? options.order : orderToString(options.order);
+      const orderStr = orderToString(options.order, () => this.getDriverType());
       if (orderStr) {
         sql += ` ORDER BY ${orderStr}`;
       }
@@ -1011,6 +994,7 @@ export abstract class DBModel {
    * Build SELECT SQL and execute via query()
    * @internal
    */
+  // @implements CRUD-1
   private static async _select<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -1020,7 +1004,29 @@ export abstract class DBModel {
     // compile-free — by the v1 builder. It still reaches the DB through the SCP ctx seam: `query` →
     // `execute` → `_scpRawExecute`, so routing, middleware and an ambient transaction pin all apply.
     const { sql, params } = this._buildSelectSQL(conditions, options);
+    await this._takeLock(options);
     return this.query(sql, params);
+  }
+
+  /** Before a read that asks for a lock, on SQLite: the statement that takes it, in a transaction. */
+  // @implements CRUD-9
+  private static async _takeLock(options: SelectOptions): Promise<void> {
+    const from = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
+    const lock = lockStatement(options, () => this.getDriverType(), this, from, options.cte?.name);
+    if (lock !== undefined && this.inTransaction()) await this.execute(lock);
+  }
+
+  /** How a relation of this model with a LIMIT per parent is read ({@link import('./scp/makesql/compile-relation').compileSingleKeyLimited}). @internal */
+  // @implements REL-3, QM-1
+  static _limitedRead(): { dialect: DriverType; tableName: string; select: string; ranked: string; cte?: { name: string; sql: string; params: unknown[] }; formatter?: SqlCastFormatter } {
+    const [tableName, query] = [this.getTableName(), this._resolveQuery()];
+    return { dialect: this.getDriverType(), tableName, select: this.SELECT_COLUMN, ranked: '*', cte: query === null ? undefined : { name: tableName, ...query }, formatter: this._getSqlCastFormatter() };
+  }
+
+  /** What this model selects in a statement that joins `table` with the keys it looks for. @internal */
+  // @implements REL-1-1
+  static _selectOf(table: string): string {
+    return selectOf(table, this.SELECT_COLUMN);
   }
 
   /**
@@ -1028,9 +1034,10 @@ export abstract class DBModel {
    * when it declares none. The one conversion every read that applies the filter consumes: the select and
    * count builders, and the per-parent window of a `limit`ed relation. @internal
    */
+  // @implements MODEL-3
   static _findFilterConditions(qualifier?: string): ConditionObject | undefined {
     if (!this.FIND_FILTER) return undefined;
-    return condsToRecord(this.FIND_FILTER, this._getConditionTypeCast(), qualifier) as ConditionObject;
+    return this._conditionRecord(this.FIND_FILTER, qualifier);
   }
 
   /**
@@ -1039,6 +1046,7 @@ export abstract class DBModel {
    * existing rows — find / findOne / count / findById / update / delete / updateMany / relation loads —
    * applies the filter through this and {@link _scopeFragment}. `qualifier` names the table's alias. @internal
    */
+  // @implements MODEL-3
   static _scopedConditions(conditions: ConditionObject | undefined, qualifier?: string): ConditionObject {
     return withDefaultFilter(conditions, this._findFilterConditions(qualifier));
   }
@@ -1048,6 +1056,7 @@ export abstract class DBModel {
    * {@link _scopedConditions} compiled once, its values appended to `params`. The ONE WHERE compile of the
    * select, count, update and delete builders. @internal
    */
+  // @implements MODEL-3, COND-7
   protected static _whereClause(conditions: ConditionObject, params: unknown[], formatter?: SqlCastFormatter): string {
     return normalizeConditions(this._scopedConditions(conditions)).compile(params, formatter);
   }
@@ -1057,18 +1066,66 @@ export abstract class DBModel {
    * text (findById, updateMany): `(<filter>)` and its values, ANDed AFTER the builder's own predicate.
    * `undefined` when the model declares none. @internal
    */
+  // @implements MODEL-3, MODEL-3-1
   protected static _scopeFragment(qualifier?: string): { sql: string; params: unknown[] } | undefined {
     return defaultFilterFragment(this._findFilterConditions(qualifier), this._getSqlCastFormatter());
   }
 
-  /** Build model instances from raw rows, wiring the deferred relation context (v1 `query` parity). @internal */
-  protected static _instancesFromRows<T extends typeof DBModel>(this: T, rows: Record<string, unknown>[]): InstanceType<T>[] {
-    const instances = rows.map((row) => this._createInstance<T>(row));
-    if (instances.length > 1) {
-      const deferredRef: [typeof DBModel, DBModel[]] = [this, instances as DBModel[]];
-      for (const inst of instances) (inst as DBModel)._deferredContext = deferredRef;
+  /** Does a middleware take part in `find`, `create`, …, or only in the statements they run? @internal */
+  // @implements GEN-9
+  static _changesMethods(): boolean {
+    return registeredHere().some((m) => {
+      const instance = m.getCurrentContext() as Partial<Record<string, unknown>>;
+      return METHOD_HOOKS.some((name) => typeof instance[name] === 'function');
+    });
+  }
+
+  /**
+   * Where generated code runs the statements of this model: on the connections of its methods, through the middleware of
+   * its `execute`. The statement of a write, `INSERT` for one, fails outside a transaction as the method does. @internal
+   */
+  // @implements GEN-8, TX-9
+  static _statements(write?: string): AsyncExecutionContext {
+    if (write !== undefined) this._checkWriteAllowed(write);
+    const rt = this._getScpRuntime();
+    if (rt !== null && this._scpUsable()) return rt.ctx;
+    const owner = this._scpRuntimeOwner();
+    let made = DBModel._executing.get(owner);
+    if (made === undefined) {
+      const connection: AsyncConnection = {
+        // The generated code reads each column as its declared type; a record is made of what `find` has, and of the integers of SQLite.
+        execute: async (sql, params, as) => {
+          const { rows } = await owner._execute(sql, [...params], as?.keys, as?.record === undefined || owner.getDriverType() === 'sqlite');
+          return as?.record === undefined ? rows : (rows.map((row) => as.record!.ofRow(row)) as typeof rows);
+        },
+        run: async (sql, params) => ({ changes: (await owner.execute(sql, [...params])).rowCount ?? 0, lastInsertRowid: 0 }),
+      };
+      const ctx: AsyncExecutionContext = {
+        connectionFor: () => connection,
+        middleware: new MiddlewareChain(),
+        withConnection: () => ctx,
+        inTransaction: () => owner.inTransaction(),
+      };
+      DBModel._executing.set(owner, (made = ctx));
     }
-    return instances;
+    return made;
+  }
+
+  private static readonly _executing = new WeakMap<object, AsyncExecutionContext>();
+
+  /** What `@model` and the class say of its statements, for {@link import('./behaviors').modelStamp}: `said` reads each option, or leaves it out. @internal */
+  // @implements GEN-8
+  static _declaration(said: <T>(option: keyof typeof STATICS, read: () => T) => T | undefined): Record<string, unknown> {
+    return {
+      table: this.getTableName(),
+      updateTable: this.UPDATE_TABLE_NAME,
+      select: this.SELECT_COLUMN,
+      order: said('order', () => this.DEFAULT_ORDER),
+      filter: said('filter', () => this.FIND_FILTER),
+      group: said('group', () => this.getGroupByClause()),
+      query: said('query', () => this._resolveQuery()),
+      connection: connectionOf(this as unknown as ModelClassLike),
+    };
   }
 
   /**
@@ -1082,6 +1139,7 @@ export abstract class DBModel {
    * @returns Model instances
    * @internal - Used by LazyRelation
    */
+  // @implements LIMIT-1, REL-3
   static async _selectForRelation<T extends typeof DBModel>(
     this: T,
     conditionsOrSql: ConditionObject | string,
@@ -1090,6 +1148,8 @@ export abstract class DBModel {
       hardLimit?: number | null;
       propertyKey?: string;
       sourceModelName?: string;
+      /** A column the statement (raw SQL) adds for itself: the instances do not have it. */
+      without?: string;
     }
   ): Promise<InstanceType<T>[]> {
     // Determine effective hardLimit
@@ -1126,7 +1186,8 @@ export abstract class DBModel {
       params = built.params;
     }
     
-    const results = await this.query(sql, params);
+    const query = this.query as (this: T, sql: string, params: unknown[], without?: string) => Promise<InstanceType<T>[]>;
+    const results = await query.call(this, sql, params, relationConfig?.without) as InstanceType<T>[];
     
     // Check if hardLimit was exceeded
     if (shouldCheckLimit && results.length > effectiveHardLimit!) {
@@ -1146,6 +1207,7 @@ export abstract class DBModel {
    * Build COUNT SQL and execute with query middleware
    * @internal
    */
+  // @implements CRUD-1, MODEL-3, QM-1
   private static async _count<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -1174,6 +1236,7 @@ export abstract class DBModel {
    * Throws WriteOutsideTransactionError or WriteInReadOnlyContextError if not allowed.
    * @internal
    */
+  // @implements TX-9, RW-3
   protected static _checkWriteAllowed(operation: string): void {
     // Check if in withWriter context (read-only)
     if (this._getWriterContext().getStore()) {
@@ -1189,6 +1252,7 @@ export abstract class DBModel {
    * Build INSERT SQL and execute with query middleware
    * @internal
    */
+  // @implements CRUD-4, CRUD-5, CRUD-7, SQL-2, TX-9
   private static async _insert<T extends typeof DBModel>(
     this: T,
     values: Record<string, unknown> | Record<string, unknown>[],
@@ -1211,55 +1275,13 @@ export abstract class DBModel {
     const sqlCastMap = getSqlCastMap(this);
 
     // Apply serialization based on column metadata
-    const records = rawRecords.map(r => serializeRecord(this, r, typeCast));
-
-    // Group records by their column pattern (SKIP pattern grouping)
-    // Each group has the same set of columns, enabling batch INSERT without DEFAULT keyword
-
-    // Fast path: single record — skip Map/sort/join overhead
-    let groupedByPattern: Map<string, {
-      columns: string[];
-      records: Record<string, unknown>[];
-      rawRecords: Record<string, unknown>[];
-    }>;
-
-    if (records.length === 1) {
-      const record = records[0];
-      const recordColumns: string[] = [];
-      for (const key of Object.keys(record)) {
-        const val = record[key];
-        if (val !== undefined && !(val instanceof DBImmediateValue && val.value === 'DEFAULT')) {
-          recordColumns.push(key);
-        }
-      }
-      // v2 (breaking vs v1.x): compiled SQL uses deterministic CANONICAL (alphabetical)
-      // column order — language-neutral and required for cross-language byte-identical
-      // conformance (WS7). This aligns the imperative single-record path with the
-      // multi-record path (below) AND with the SCP Backend-Compile path (bridge.ts, which
-      // reads bc-canonical port keys), so "v2 direct execution == SCP" holds by construction.
-      recordColumns.sort();
-      groupedByPattern = new Map([['_', { columns: recordColumns, records: [record], rawRecords: [rawRecords[0]] }]]);
-    } else {
-      groupedByPattern = new Map();
-      for (let i = 0; i < records.length; i++) {
-        const record = records[i];
-        const recordColumns: string[] = [];
-        for (const key of Object.keys(record)) {
-          const val = record[key];
-          if (val !== undefined && !(val instanceof DBImmediateValue && val.value === 'DEFAULT')) {
-            recordColumns.push(key);
-          }
-        }
-        recordColumns.sort();
-        const patternKey = recordColumns.join(',');
-
-        if (!groupedByPattern.has(patternKey)) {
-          groupedByPattern.set(patternKey, { columns: recordColumns, records: [], rawRecords: [] });
-        }
-        const group = groupedByPattern.get(patternKey)!;
-        group.records.push(record);
-        group.rawRecords.push(rawRecords[i]);
-      }
+    const serialized = rawRecords.map(r => serializeRecord(this, r, typeCast));
+    const passed = Array.isArray(values) ? this._passedThrough(serialized, driverType) : serialized;
+    // MySQL writes its values in the statement, a document as its JSON.
+    const records = passed.map(r => this._documentText(r));
+    // A time that is none fails here as in the published version, which writes NULL where a middleware is registered.
+    if (driverType === 'mysql' && !Array.isArray(values) && this._getScpRuntime() !== null && this._scpUsable() && !(options.conflict && !options.onConflict)) {
+      for (const value of Object.values(records[0])) if (value instanceof Date) assertTime(value);
     }
 
     // Helper to convert Column symbols to strings
@@ -1273,98 +1295,33 @@ export abstract class DBModel {
     const onConflictUpdateCols = options.onConflictUpdate === 'all'
       ? 'all' as const
       : options.onConflictUpdate?.map(toColName);
+    if (Array.isArray(values)) this._assertBatchValues(rawRecords, records, [...getPrimaryKey(this).columns, ...(onConflictCols ?? [])]);
 
-    // Phase F-2 (#105): route the INSERT through the SCP batch-write bundle (compileCreateBundle →
-    // executeTransactionAsync on the writer, write=tx guard). `compileInsertMany` reproduces the v1
-    // `buildInsert` byte-for-byte (per the parity rule), so the executed SQL is identical; onConflict*
-    // ride the build options unchanged. The legacy raw `conflict` string (no structured onConflict) is
-    // NOT modeled in the SCP builder — that rare path keeps the v1 execute loop below. Requires the
-    // rows to be a SINGLE column-pattern group (the common case); a heterogeneous multi-pattern insert
-    // and the legacy conflict path fall through to the v1 loop.
-    const rt = this._getScpRuntime();
-    const singleGroup = groupedByPattern.size === 1 ? [...groupedByPattern.values()][0] : undefined;
-    if (
-      rt !== null &&
-      this._scpUsable() &&
-      singleGroup !== undefined &&
-      !(options.conflict && !options.onConflict)
-    ) {
-      // The SCP MySQL batch INSERT wraps values in a JSON array (`json_each`), so a Date value would
-      // be JSON-serialized to an ISO string (`…T…Z`) that MySQL's `CAST(… AS DATETIME)` rejects. The v1
-      // direct-param path passes a Date object (mysql2 formats it). For the batch/JSON path, pre-format
-      // any Date to the MySQL `YYYY-MM-DD HH:MM:SS.mmm` string the CAST accepts (PG/SQLite pass Date
-      // straight through their own binding, so this is mysql-only). Phase F-2 (#105).
-      const scpRecords = rt.dialect === 'mysql' ? singleGroup.records.map((r) => this._mysqlDateStrings(r)) : singleGroup.records;
-      const bundle = compileCreateBundle(
-        this as unknown as ModelLike,
-        'create',
-        {
-          tableName,
-          records: scpRecords,
-          rawRecords: singleGroup.rawRecords,
-          sqlCastMap,
-          ...(onConflictCols !== undefined ? { onConflict: onConflictCols } : {}),
-          ...(options.onConflictIgnore !== undefined ? { onConflictIgnore: options.onConflictIgnore } : {}),
-          ...(onConflictUpdateCols !== undefined ? { onConflictUpdate: onConflictUpdateCols } : {}),
-          ...(options.returning !== undefined ? { returning: options.returning } : {}),
-          // The model's PK travels with the write so a dialect without native RETURNING can recover
-          // the rows it wrote by the REAL key — the auto-increment range, or the values the write
-          // itself bound (UUID / client-supplied / composite). Omitting it is what made those
-          // models silently return no rows.
-          pk: (() => {
-            const k = getPrimaryKey(this);
-            return { columns: k.columns, autoInc: k.autoInc };
-          })(),
-        },
-        rt.dialect,
-        this._scpColumnTypes(),
-      );
-      const result = await executeWriteAsync(bundle, {} as Scope, rt);
-      const rows = this._writeResultRows(result);
-      return rows.map((row) => this._createInstance<T>(row));
-    }
+    const conflict = {
+      ...(onConflictCols !== undefined ? { onConflict: onConflictCols } : {}),
+      ...(options.onConflictIgnore !== undefined ? { onConflictIgnore: options.onConflictIgnore } : {}),
+      ...(onConflictUpdateCols !== undefined ? { onConflictUpdate: onConflictUpdateCols } : {}),
+    };
+    const written = { tableName, records, rawRecords, sqlCastMap, ...conflict, ...(options.returning !== undefined ? { returning: options.returning } : {}) };
+    // The records of a list are one parameter, or one per column; a record is a statement of its values.
+    const statements = compileInsertMany(driverType, { ...written, one: !Array.isArray(values), ...(options.returning || Array.isArray(values) ? { columnTypes: this._columnTypes() } : {}), ...(options.returning ? { pk: getPrimaryKey(this), uncast: uncastColumns(this as unknown as ModelClassLike) } : {}) });
+    if (statements[0].keys !== undefined && options.conflict) throw new Error('MySQL cannot return the keys of a create with a conflict clause of its own: use onConflict');
 
-    // Execute INSERT for each group (v1 path — heterogeneous patterns / legacy conflict / v1 fallback).
     const allResults: InstanceType<T>[] = [];
-
-    for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of groupedByPattern.values()) {
-      // Use SqlBuilder to build the INSERT SQL
-      const buildResult = sqlBuilder.buildInsert({
-        tableName,
-        columns,
-        records: groupRecords,
-        rawRecords: groupRawRecords,
-        sqlCastMap,
-        onConflict: onConflictCols,
-        onConflictIgnore: options.onConflictIgnore,
-        onConflictUpdate: onConflictUpdateCols,
-        returning: options.returning,
-      });
-
-      // Handle legacy conflict option (raw SQL string)
-      let sql = buildResult.sql;
+    for (const { sql: insert, params, keys, records: written } of statements) {
+      let sql = insert;
       if (!options.onConflict && options.conflict) {
-        // Legacy: append raw conflict string
-        sql = sql.replace(/ RETURNING.*$/, '');  // Remove RETURNING if present
-        sql += ` ${options.conflict}`;
+        // The caller's own conflict clause, before RETURNING. SQLite reads one after `FROM x` as the ON of a join.
+        sql = sql.replace(/ RETURNING.*$/, '');
+        sql += `${driverType === 'sqlite' && Array.isArray(values) ? ' WHERE true' : ''} ${options.conflict}`;
         if (options.returning) {
           sql += ` RETURNING ${options.returning}`;
         }
       }
-      // MySQL has no native RETURNING: the SAME strip-before-execute PK / conflict hint the SCP path
-      // carries ({@link mysqlPkHint}) tells the driver's emulation which rows this INSERT wrote.
-      if (options.returning && this.getDriverType() === 'mysql') {
-        const k = getPrimaryKey(this);
-        sql = mysqlPkHint(
-          { sql, params: buildResult.params, pk: { columns: k.columns, autoInc: k.autoInc } },
-          onConflictCols !== undefined && onConflictCols.length > 0 ? onConflictCols.join(',') : undefined,
-          options.onConflictIgnore === true ? 'ignore' : undefined,
-        ).sql;
-      }
-
-      const result = await this.execute(sql, buildResult.params);
-      const instances = (result.rows as Record<string, unknown>[]).map((row) => this._createInstance<T>(row));
-      allResults.push(...instances);
+      const result = await this._execute(sql, params as unknown[], keys?.plan ?? undefined);
+      if (keys !== undefined) result.rows = writtenRows(keys, written, result.rows);
+      const instances = this._createInstances<T>(result.rows as Record<string, unknown>[]);
+      append(allResults, instances);
     }
 
     return allResults;
@@ -1374,6 +1331,7 @@ export abstract class DBModel {
    * Build UPDATE SQL and execute with query middleware
    * @internal
    */
+  // @implements MODEL-3, CRUD-4, TX-9
   private static async _update<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -1389,7 +1347,7 @@ export abstract class DBModel {
     const typeCast = getTypeCast(driverType);
 
     // Apply serialization based on column metadata
-    const serializedValues = serializeRecord(this, values, typeCast);
+    const serializedValues = this._documentText(serializeRecord(this, values, typeCast));
 
     // Get sqlCast map and formatter for type casting in UPDATE
     const sqlCastMap = getSqlCastMap(this);
@@ -1416,37 +1374,34 @@ export abstract class DBModel {
       return [];
     }
 
-    // The statement must carry conditions of its OWN: the default filter alone never selects the rows.
-    if (normalizeConditions(conditions).compile([], formatter) === '') {
-      throw new Error('UPDATE requires conditions');
-    }
-    const whereClause = this._whereClause(conditions, params, formatter);
-
-    let sql = `UPDATE ${tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}`;
-
-    if (options.returning) {
-      sql = this._withReturning(sql, options.returning, options.returningKey);
-    }
-
-    const result = await this.execute(sql, params);
-    return (result.rows as Record<string, unknown>[]).map((row) => this._createInstance<T>(row));
+    const { rows } = await this._writeWhere('UPDATE', `UPDATE ${tableName} SET ${setClauses.join(', ')}`, params, conditions, options.returning, () => {
+      // A key that is written as the condition has it stays.
+      const kept = (c: string): boolean => String((conditions[c] as { value?: unknown } | undefined)?.value ?? conditions[c]) === String(serializedValues[c]);
+      return whereKeys(tableName, options.returning!, Object.keys(serializedValues).filter((c) => !(c in conditions && kept(c))));
+    });
+    return this._createInstances<T>(rows);
   }
 
-  /**
-   * Append ` RETURNING <cols>` to a write — and, on MySQL (no native RETURNING), the strip-before-execute
-   * PK hint the connection seam's emulation keys the written rows by ({@link mysqlPkHint}).
-   * @internal
-   */
-  private static _withReturning(sql: string, returning: string, key: ReturningKey | undefined): string {
-    const withReturning = `${sql} RETURNING ${returning}`;
-    if (key === undefined || this.getDriverType() !== 'mysql') return withReturning;
-    return mysqlPkHint({ sql: withReturning, params: [], pk: key }).sql;
+  /** Run an UPDATE / a DELETE with its WHERE, returning the columns `returning` of its rows: on MySQL, by `keys`. @internal */
+  // @implements CRUD-3, CRUD-4-1, MODEL-3
+  private static _writeWhere(what: string, head: string, params: unknown[], conditions: ConditionObject, returning: readonly string[] | undefined, keys: () => KeysOf): Promise<ExecuteResult> {
+    const bound: unknown[] = [];
+    const formatter = this._getSqlCastFormatter();
+    const where = this._whereClause(conditions, bound, formatter);
+    // The statement must carry conditions of its OWN: the default filter alone never selects the rows.
+    if ((this.FIND_FILTER ? normalizeConditions(conditions).compile([], formatter) : where) === '') {
+      throw new Error(`${what} requires conditions`);
+    }
+    const plan = returning === undefined || this.getDriverType() !== 'mysql' ? undefined : withWhere(keys(), { sql: where, params: bound }).plan!;
+    const sql = `${head} WHERE ${where}${returning === undefined || plan !== undefined ? '' : ` RETURNING ${returning.join(', ')}`}`;
+    return this._execute(sql, [...params, ...bound], plan);
   }
 
   /**
    * Build DELETE SQL and execute with query middleware
    * @internal
    */
+  // @implements MODEL-3, CRUD-4, TX-9
   private static async _delete<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -1456,54 +1411,62 @@ export abstract class DBModel {
     this._checkWriteAllowed('DELETE');
 
     const tableName = options.tableName || this.getUpdateTableName();
-    const params: unknown[] = [];
-
-    // Get formatter for driver-specific SQL type casting (safe for tests)
-    const formatter = this._getSqlCastFormatter();
-    // The statement must carry conditions of its OWN: the default filter alone never selects the rows.
-    if (normalizeConditions(conditions).compile([], formatter) === '') {
-      throw new Error('DELETE requires conditions');
-    }
-    const whereClause = this._whereClause(conditions, params, formatter);
-
-    let sql = `DELETE FROM ${tableName} WHERE ${whereClause}`;
-
-    if (options.returning) {
-      sql = this._withReturning(sql, options.returning, options.returningKey);
-    }
-
-    const result = await this.execute(sql, params);
-    return (result.rows as Record<string, unknown>[]).map((row) => this._createInstance<T>(row));
+    const { rows } = await this._writeWhere('DELETE', `DELETE FROM ${tableName}`, [], conditions, options.returning, () => whereKeys(tableName, options.returning!));
+    return this._createInstances<T>(rows);
   }
 
   /**
    * Create model instance from raw row data
    * @internal
    */
+  // @implements CRUD-1, COL-2
   protected static _createInstance<T extends typeof DBModel>(
     this: T,
-    row: Record<string, unknown>
+    row: Record<string, unknown>,
+    without?: string,
+    bits = true
   ): InstanceType<T> {
     const instance = new (this as unknown as new () => InstanceType<T>)();
-    Object.assign(instance, row);
-    readBits(row, instance as Record<string, unknown>, (column) => isNumberColumn(this, column));
+    if (without === undefined) Object.assign(instance, row);
+    else for (const name in row) if (name !== without) (instance as Record<string, unknown>)[name] = row[name];
+    if (bits) readBits(row, instance as Record<string, unknown>, (column) => bitsAs(getColumnMeta(this)?.get(column)));
     instance.typeCastFromDB();
     return instance;
+  }
+
+  /** The instances of the rows of one result ({@link _createInstance}). */
+  // @implements CRUD-1, COL-2, COL-8
+  private static _createInstances<T extends typeof DBModel>(this: T, rows: Record<string, unknown>[], without?: string): InstanceType<T>[] {
+    const bits = bitColumns(rows) !== undefined;
+    return rows.map((row) => this._createInstance<T>(row, without, bits));
+  }
+
+  /**
+   * The instance of a row of keys a write returns. An integer past a BIGINT, and bytes under a declaration of a
+   * text or a decimal, are given as the driver gives them, as 2.3.12 does: the checks of the cast are of the rows a read gives.
+   */
+  // @implements CRUD-4, CRUD-4-1
+  private static _writtenKeyInstance<T extends typeof DBModel>(this: T, row: Record<string, unknown>): InstanceType<T> {
+    const past = Object.entries(row).filter(([name, v]) => (typeof v === 'bigint' ? BigInt.asIntN(64, v) !== v : v instanceof Uint8Array && /^(?:TEXT|NUMERIC)$/.test(this._typesOf([name])[0] ?? '')));
+    if (past.length === 0) return this._createInstance<T>(row);
+    return Object.assign(this._createInstance<T>(Object.fromEntries(Object.entries(row).filter(([name]) => !past.some(([p]) => p === name)))), Object.fromEntries(past));
   }
 
   /**
    * Route a raw `(sql, params)` through the SCP ctx seam (the escape-hatch / Fragment path) via
    * `rawExecuteAsync`: a statement that returns rows runs the READ seam, any other the WRITE seam, and
    * only a certainly read-only statement (`isReadOnlyStatement`) is routed to the reader — `INSERT …
-   * RETURNING` goes to the writer. The seam applies the SCP middleware chain + connection routing;
+   * RETURNING` goes to the writer. The seam applies the connection routing;
    * inside a SCP `transaction(fn)` the ALS pin resolves the tx connection so the statement joins the
-   * transaction. Phase F-2 (#105). @internal
+   * transaction. Outside one, a statement {@link isResendableStatement} allows is sent once more after a
+   * connection error. `keys`: {@link import('./scp/exec-context').StatementIntent.keys}. Phase F-2 (#105). @internal
    */
-  protected static _scpRawExecute(sql: string, params: unknown[], rt: RuntimeContext): Promise<RawResult> {
+  // @implements RAW-2, TX-8, CRUD-4-1
+  protected static _scpRawExecute(sql: string, params: unknown[], rt: RuntimeContext, keys?: MysqlKeys): Promise<RawResult> {
     const ctx = rt.ctx as unknown as AsyncExecutionContext;
     // v1-built SQL uses `?` placeholders; the SCP seam passes SQL verbatim, so renumber `?`→`$N` for
     // postgres (mysql keeps `?`) — the conversion v1's DBHandler did on the imperative path.
-    return rawExecuteAsync(ctx, renderRawSql(sql, rt.dialect), params);
+    return rawExecuteAsync(ctx, renderRawSql(sql, rt.dialect), params, { resend: isResendableStatement, keys });
   }
 
   /**
@@ -1511,78 +1474,42 @@ export abstract class DBModel {
    * `conn` (the transaction's guarded pin, or an acquired connection), so it reaches that connection and
    * never a pooled one. @internal
    */
+  // @implements TX-7, TX-7-2
   protected static _scpPinnedQuery(pin: PinnedTx, rt: RuntimeContext): DBConnection['query'] {
-    return (sql, params) => runWithPinnedAsyncConnection(rt.ctx, pin, async () => {
-      const { rows, rowCount } = await this._scpRawExecute(sql, params ?? [], rt);
+    return (sql, params, keys) => runWithPinnedAsyncConnection(rt.ctx, pin, async () => {
+      const { rows, rowCount } = await this._scpRawExecute(sql, params ?? [], rt, keys);
       return { rows, rowCount: rowCount ?? rows.length };
     });
-  }
-
-  /**
-   * Convert any `Date` value in a record to the MySQL `YYYY-MM-DD HH:MM:SS.mmm` string (server-local
-   * wall-clock, matching mysql2's own Date→DATETIME formatting) so it survives the SCP MySQL batch
-   * INSERT's JSON-array round-trip + `CAST(… AS DATETIME)`. Non-Date values pass through. @internal
-   */
-  protected static _mysqlDateStrings(record: Record<string, unknown>): Record<string, unknown> {
-    let out: Record<string, unknown> | undefined;
-    for (const [k, v] of Object.entries(record)) {
-      if (v instanceof Date) {
-        if (out === undefined) out = { ...record };
-        const p = (n: number, w = 2) => String(n).padStart(w, '0');
-        out[k] = `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())} ${p(v.getHours())}:${p(v.getMinutes())}:${p(v.getSeconds())}.${p(v.getMilliseconds(), 3)}`;
-      }
-    }
-    return out ?? record;
-  }
-
-  /**
-   * Flatten a SCP {@link executeWriteAsync} result (a `TransactionResult`) into the RETURNING rows the
-   * v1 write path returns: a batch write exposes every group's rows via `returnedRows`; a single-write
-   * Command exposes its one row via `entity`. A non-returning write yields `[]`. Phase F-2 (#105). @internal
-   */
-  protected static _writeResultRows(result: { entity: Record<string, unknown> | null; returnedRows?: readonly (readonly Record<string, unknown>[])[] }): Record<string, unknown>[] {
-    if (result.returnedRows !== undefined) {
-      const out: Record<string, unknown>[] = [];
-      for (const group of result.returnedRows) out.push(...group);
-      return out;
-    }
-    return result.entity !== null ? [result.entity] : [];
   }
 
   /**
    * Build PkeyResult from rows containing primary key values
    * @internal
    */
-  protected static _buildPkeyResult(
-    rows: Record<string, unknown>[],
-    pkeyColumns?: Column[]
-  ): PkeyResult {
-    const pkeyCols = pkeyColumns || this._getPkeyColumnsWithDefault();
-    const pkeyColumnNames = columnsToNames(pkeyCols);
-    const values: unknown[][] = rows.map(row => 
-      pkeyColumnNames.map(colName => row[colName])
-    );
-    return { key: pkeyCols, values };
+  // @implements CRUD-2, CRUD-3
+  protected static _buildPkeyResult(written: readonly DBModel[], pkeyColumns: Column[]): PkeyResult {
+    const names = columnsToNames(pkeyColumns);
+    return { key: pkeyColumns, values: written.map((row) => names.map((name) => (row as unknown as Record<string, unknown>)[name])) };
   }
 
   // ============================================
   // Static Convenience Values
   // ============================================
 
-  /** Boolean TRUE value */
+  /** Same as {@link dbTrue}. */
   static readonly true = new DBBoolValue(true);
 
-  /** Boolean FALSE value */
+  /** Same as {@link dbFalse}. */
   static readonly false = new DBBoolValue(false);
 
-  /** NULL value */
+  /** Same as {@link dbNull}. */
   static readonly null = new DBNullValue();
 
-  /** NOT NULL value */
+  /** Same as {@link dbNotNull}. */
   static readonly notNull = new DBNotNullValue();
 
-  /** NOW() value */
-  static readonly now = new DBImmediateValue('NOW()');
+  /** Same as {@link dbNow}. */
+  static readonly now = dbNow();
 
   // ============================================
   // Static Subquery Methods
@@ -1599,39 +1526,12 @@ export abstract class DBModel {
    * @param keyPairs - Key pairs: [[parentCol, targetCol], ...] or single pair [parentCol, targetCol]
    * @param conditions - WHERE conditions for subquery (columns must belong to target model S)
    * @returns Condition tuple for use in find() conditions
-   *
-   * @example
-   * ```typescript
-   * import { parentRef } from 'litedbmodel';
-   *
-   * // Single key: id IN (SELECT user_id FROM orders WHERE status = 'paid')
-   * await User.find([
-   *   User.inSubquery([[User.id, Order.user_id]], [
-   *     [Order.status, 'paid']
-   *   ])
-   * ]);
-   *
-   * // Composite key: (id, group_id) IN (SELECT user_id, group_id FROM orders WHERE ...)
-   * await User.find([
-   *   User.inSubquery([
-   *     [User.id, Order.user_id],
-   *     [User.group_id, Order.group_id],
-   *   ], [[Order.status, 'paid']])
-   * ]);
-   *
-   * // Correlated subquery with parentRef
-   * await User.find([
-   *   User.inSubquery([[User.id, Order.user_id]], [
-   *     [Order.tenant_id, parentRef(User.tenant_id)],
-   *     [Order.status, 'paid']
-   *   ])
-   * ]);
-   * ```
    */
-  static inSubquery<T extends typeof DBModel, S>(
+  // @implements COND-5
+  static inSubquery<T extends typeof DBModel, S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(
     this: T,
     keyPairs: KeyPair | CompositeKeyPairs,
-    conditions: Array<readonly [Column<any, S>, unknown]> = []
+    conditions: SubqueryArg<S, Q, K> = [] as unknown as SubqueryArg<S, Q, K>
   ): readonly [string, DBSubquery] {
     // Parse key pairs (same logic as relation decorators)
     const pairs = Array.isArray(keyPairs[0]) ? keyPairs as CompositeKeyPairs : [keyPairs as KeyPair];
@@ -1641,7 +1541,7 @@ export abstract class DBModel {
     // Get target table name from selectColumns (they all have same tableName)
     const targetTableName = selectColumns[0]?.tableName ?? '';
     // Column already has tableName, pass directly
-    const subqueryConditions = this._subqueryConditions(conditions);
+    const subqueryConditions = this._subqueryConditions(conditions as ReadonlyArray<readonly [Column<any, any>, unknown]>);
     return ['__subquery__', new DBSubquery(parentColumns, targetTableName, selectColumns, subqueryConditions, 'IN')] as const;
   }
 
@@ -1656,27 +1556,12 @@ export abstract class DBModel {
    * @param keyPairs - Key pairs: [[parentCol, targetCol], ...] or single pair [parentCol, targetCol]
    * @param conditions - WHERE conditions for subquery (columns must belong to target model S)
    * @returns Condition tuple for use in find() conditions
-   *
-   * @example
-   * ```typescript
-   * // users.id NOT IN (SELECT banned_users.user_id FROM banned_users)
-   * await User.find([
-   *   User.notInSubquery([[User.id, BannedUser.user_id]])
-   * ]);
-   *
-   * // Composite key NOT IN
-   * await User.find([
-   *   User.notInSubquery([
-   *     [User.id, BannedUser.user_id],
-   *     [User.tenant_id, BannedUser.tenant_id],
-   *   ])
-   * ]);
-   * ```
    */
-  static notInSubquery<T extends typeof DBModel, S>(
+  // @implements COND-5
+  static notInSubquery<T extends typeof DBModel, S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(
     this: T,
     keyPairs: KeyPair | CompositeKeyPairs,
-    conditions: Array<readonly [Column<any, S>, unknown]> = []
+    conditions: SubqueryArg<S, Q, K> = [] as unknown as SubqueryArg<S, Q, K>
   ): readonly [string, DBSubquery] {
     // Parse key pairs (same logic as relation decorators)
     const pairs = Array.isArray(keyPairs[0]) ? keyPairs as CompositeKeyPairs : [keyPairs as KeyPair];
@@ -1686,7 +1571,7 @@ export abstract class DBModel {
     // Get target table name from selectColumns (they all have same tableName)
     const targetTableName = selectColumns[0]?.tableName ?? '';
     // Column already has tableName, pass directly
-    const subqueryConditions = this._subqueryConditions(conditions);
+    const subqueryConditions = this._subqueryConditions(conditions as ReadonlyArray<readonly [Column<any, any>, unknown]>);
     return ['__subquery__', new DBSubquery(parentColumns, targetTableName, selectColumns, subqueryConditions, 'NOT IN')] as const;
   }
 
@@ -1699,27 +1584,15 @@ export abstract class DBModel {
    * @typeParam S - Target model instance type
    * @param conditions - WHERE conditions for subquery (columns determine target table)
    * @returns Condition tuple for use in find() conditions
-   *
-   * @example
-   * ```typescript
-   * import { parentRef } from 'litedbmodel';
-   *
-   * // EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id)
-   * await User.find([
-   *   [User.is_active, true],
-   *   User.exists([
-   *     [Order.user_id, parentRef(User.id)]
-   *   ])
-   * ]);
-   * ```
    */
-  static exists<S>(
-    conditions: Array<readonly [Column<any, S>, unknown]>
+  // @implements COND-5
+  static exists<S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(
+    conditions: SubqueryArg<S, Q, K>
   ): readonly [string, DBExists] {
     // Get target table name from conditions (they all have same tableName)
-    const targetTableName = conditions[0]?.[0]?.tableName ?? '';
+    const targetTableName = (conditions[0]?.[0] as Column<any, any> | undefined)?.tableName ?? '';
     // Column already has tableName, pass directly
-    const subqueryConditions = this._subqueryConditions(conditions);
+    const subqueryConditions = this._subqueryConditions(conditions as ReadonlyArray<readonly [Column<any, any>, unknown]>);
     return ['__exists__', new DBExists(targetTableName, subqueryConditions, false)] as const;
   }
 
@@ -1732,26 +1605,15 @@ export abstract class DBModel {
    * @typeParam S - Target model instance type
    * @param conditions - WHERE conditions for subquery (columns determine target table)
    * @returns Condition tuple for use in find() conditions
-   *
-   * @example
-   * ```typescript
-   * import { parentRef } from 'litedbmodel';
-   *
-   * // NOT EXISTS (SELECT 1 FROM banned_users WHERE banned_users.user_id = users.id)
-   * await User.find([
-   *   User.notExists([
-   *     [BannedUser.user_id, parentRef(User.id)]
-   *   ])
-   * ]);
-   * ```
    */
-  static notExists<S>(
-    conditions: Array<readonly [Column<any, S>, unknown]>
+  // @implements COND-5
+  static notExists<S, Q extends ReadonlyArray<readonly [Column<any, any>, unknown]>, K extends Column<any, S> = never>(
+    conditions: SubqueryArg<S, Q, K>
   ): readonly [string, DBExists] {
     // Get target table name from conditions (they all have same tableName)
-    const targetTableName = conditions[0]?.[0]?.tableName ?? '';
+    const targetTableName = (conditions[0]?.[0] as Column<any, any> | undefined)?.tableName ?? '';
     // Column already has tableName, pass directly
-    const subqueryConditions = this._subqueryConditions(conditions);
+    const subqueryConditions = this._subqueryConditions(conditions as ReadonlyArray<readonly [Column<any, any>, unknown]>);
     return ['__exists__', new DBExists(targetTableName, subqueryConditions, true)] as const;
   }
 
@@ -1768,6 +1630,7 @@ export abstract class DBModel {
    * maps that answer onto the `Column` statics the imperative builders bind against.
    * @internal
    */
+  // @implements COL-5
   protected static _getPkeyColumnsWithDefault(): Column[] {
     // 1. Explicit PKEY_COLUMNS takes precedence — already Column objects.
     if (this.PKEY_COLUMNS) {
@@ -1804,6 +1667,7 @@ export abstract class DBModel {
    * Converts Column or Column[] to comma-separated column names
    * @internal
    */
+  // @implements MODEL-2
   static getGroupByClause(): string | null {
     const group = this.DEFAULT_GROUP;
     if (!group) return null;
@@ -1815,6 +1679,12 @@ export abstract class DBModel {
     return group.columnName;
   }
 
+  /** The GROUP BY and the ORDER BY of a read of the model: what the read gives, else what the model has, but of `findById` (`byKey`). The generated code has them of here too. @internal */
+  // @implements MODEL-2, GEN-2
+  static _arranged(given: { readonly group?: string; readonly order?: OrderSpec | string | null }, dialect: () => DriverType, byKey = false): { readonly group?: string; readonly order?: string } {
+    return { group: given.group || (byKey ? undefined : this.getGroupByClause()) || undefined, order: orderToString(given.order || (byKey ? null : this.DEFAULT_ORDER), dialect) || undefined };
+  }
+
   // ============================================
   // Static Table Name Accessors
   // ============================================
@@ -1823,6 +1693,7 @@ export abstract class DBModel {
    * Get table name for SELECT queries.
    * For query-based models, returns the CTE alias (TABLE_NAME).
    */
+  // @implements MODEL-1
   static getTableName(): string {
     return this.TABLE_NAME;
   }
@@ -1831,6 +1702,7 @@ export abstract class DBModel {
    * Get the CTE alias for query-based models.
    * @internal
    */
+  // @implements QM-1
   static getCTEAlias(): string {
     return this.TABLE_NAME || 'derived';
   }
@@ -1840,6 +1712,7 @@ export abstract class DBModel {
    * Handles both string and SqlFragment QUERY types.
    * @internal
    */
+  // @implements QM-1
   static _resolveQuery(): { sql: string; params: unknown[] } | null {
     if (this.QUERY === null) return null;
     if (typeof this.QUERY === 'string') {
@@ -1848,29 +1721,15 @@ export abstract class DBModel {
     // SqlFragment: params come from the fragment, plus any _queryParams
     const fragmentParams = [...this.QUERY.params];
     if (this._queryParams) {
-      fragmentParams.push(...this._queryParams);
+      append(fragmentParams, this._queryParams);
     }
     return { sql: this.QUERY.sql, params: fragmentParams };
   }
 
   /**
-   * Get query parameters (set via withQuery()).
-   * @internal
-   */
-  static getQueryParams(): unknown[] {
-    if (this.QUERY !== null && typeof this.QUERY !== 'string' && isAnySqlFragment(this.QUERY)) {
-      const fragmentParams = [...this.QUERY.params];
-      if (this._queryParams) {
-        fragmentParams.push(...this._queryParams);
-      }
-      return fragmentParams;
-    }
-    return this._queryParams ? [...this._queryParams] : [];
-  }
-
-  /**
    * Check if this model is query-based (uses QUERY instead of TABLE_NAME)
    */
+  // @implements QM-1
   static isQueryBased(): boolean {
     return this.QUERY !== null;
   }
@@ -1879,27 +1738,14 @@ export abstract class DBModel {
    * Create a new model class bound to specific query parameters.
    * Used for parameterized query-based models.
    * Accepts either `{ sql, params }` object or a `SqlFragment` from `sql` tagged template.
-   * 
+   *
+   * Name the model (`@model('...')`) differently from every table the query reads: the query becomes a
+   * common table expression of that name, and SQLite rejects a name that reads itself as a circular reference.
+   *
    * @param queryConfig - Query configuration with sql and params, or SqlFragment
    * @returns A new model class with bound parameters
-   * 
-   * @example
-   * ```typescript
-   * import { sql } from 'litedbmodel';
-   * 
-   * class SalesReportModel extends DBModel {
-   *   static forPeriod(startDate: string, endDate: string) {
-   *     return this.withQuery(sql`
-   *       SELECT p.id, SUM(oi.quantity) AS total
-   *       FROM products p
-   *       JOIN order_items oi ON p.id = oi.product_id
-   *       WHERE oi.created_at >= ${startDate} AND oi.created_at < ${endDate}
-   *       GROUP BY p.id
-   *     `);
-   *   }
-   * }
-   * ```
    */
+  // @implements QM-1
   static withQuery<T extends typeof DBModel>(
     this: T,
     queryConfig: { sql: string; params?: unknown[] } | SqlFragment | SqlCondition | SqlTypedFragment
@@ -1950,6 +1796,7 @@ export abstract class DBModel {
    * Get table name for UPDATE/DELETE queries.
    * Query-based models cannot be updated/deleted directly.
    */
+  // @implements MODEL-2, QM-1
   static getUpdateTableName(): string {
     if (this.QUERY) {
       throw new Error('Query-based models cannot be updated or deleted directly');
@@ -1961,18 +1808,19 @@ export abstract class DBModel {
   // Instance Properties (set by query results)
   // ============================================
 
-  /** Instance reference to the static class */
+  /** Instance reference to the static class @internal */
   protected _modelClass: typeof DBModel;
 
-  /** Per-instance cache for loaded relations (lazy-initialized) */
-  protected _relationCache: Map<string, unknown> | null = null;
+  /** Per-instance cache for loaded relations (lazy-initialized) @internal */
+  _relationCache: Map<string, unknown> | null = null;
 
   /** Reference to the relation context (for batch loading) */
   private _relationContext: LazyRelationContext | null = null;
 
-  /** Deferred context info: [sourceClass, records] set by _select, resolved on first relation access */
+  /** Deferred context info: [sourceClass, records] set by _select, resolved on first relation access @internal */
   _deferredContext: [typeof DBModel, DBModel[]] | null = null;
 
+  // @implements MODEL-1
   constructor() {
     this._modelClass = this.constructor as typeof DBModel;
   }
@@ -1986,6 +1834,7 @@ export abstract class DBModel {
    * Called by LazyRelationContext when records are loaded.
    * @internal
    */
+  // @implements REL-1
   _setRelationContext(context: LazyRelationContext): void {
     this._relationContext = context;
     this._deferredContext = null;
@@ -1995,6 +1844,7 @@ export abstract class DBModel {
    * Get the relation context (or create one for single record).
    * @internal
    */
+  // @implements REL-1
   protected _getRelationContext(): LazyRelationContext {
     if (!this._relationContext) {
       if (this._deferredContext) {
@@ -2014,6 +1864,7 @@ export abstract class DBModel {
    * Clear the relation cache for this instance.
    * Also clears the context cache to force reload from DB.
    */
+  // @implements REL-7
   clearRelationCache(): void {
     if (this._relationCache) {
       this._relationCache.clear();
@@ -2033,14 +1884,15 @@ export abstract class DBModel {
    * @returns Promise of related records
    * @internal
    */
+  // @implements REL-1, REL-2, REL-3, LIMIT-1
   async _loadRelation(
     relationType: RelationType,
     target: Column,
     config: {
       sourceKeys: string[];
       targetKeys: string[];
-      order: string | null;
-      where?: Conds;
+      order: OrderSpec | null;
+      where?: Conds | CondObject;
       limit?: number;
       hardLimit?: number | null;
       relationName?: string;
@@ -2055,9 +1907,9 @@ export abstract class DBModel {
     const relationConfig: RelationConfig = {
       targetClass: TargetClass,
       conditions: config.where
-        ? (condsToRecord(config.where, TargetClass._getConditionTypeCast()) as ConditionObject)
+        ? TargetClass._conditionRecord(config.where)
         : undefined,
-      order: config.order,
+      order: orderToString(config.order, () => TargetClass.getDriverType()),
       limit: config.limit,
       hardLimit: config.hardLimit,
       relationName: config.relationName,
@@ -2086,26 +1938,7 @@ export abstract class DBModel {
 
     // Load from context (batch loading)
     const result = await context.getRelation<DBModel>(this, relationType, relationConfig);
-    
-    // Check hardLimit for hasMany relations
-    if (relationType === 'hasMany' && Array.isArray(result)) {
-      // Determine effective limit: per-relation hardLimit > global hasManyHardLimit
-      // undefined = use global, null = no limit
-      const effectiveLimit = config.hardLimit === undefined
-        ? TargetClass._limitConfig.hasManyHardLimit // the target model's own cap, as _selectForRelation reads it (#354)
-        : config.hardLimit;
-      
-      if (effectiveLimit != null && result.length > effectiveLimit) {
-        throw new LimitExceededError(
-          effectiveLimit,
-          result.length,
-          'relation',
-          this.constructor.name,
-          config.relationName
-        );
-      }
-    }
-    
+
     if (!this._relationCache) this._relationCache = new Map();
     this._relationCache.set(cacheKey, result);
 
@@ -2127,6 +1960,7 @@ export abstract class DBModel {
    * Called automatically by @model decorator.
    * @internal
    */
+  // @implements REL-2
   static _registerModel(name: string, modelClass: typeof DBModel): void {
     DBModel._modelRegistry.set(name, modelClass);
   }
@@ -2135,8 +1969,25 @@ export abstract class DBModel {
    * Get a model class by name from the registry.
    * @internal
    */
+  // @implements REL-2
   static _getModelByName(name: string): typeof DBModel | undefined {
     return DBModel._modelRegistry.get(name);
+  }
+
+  /** A model of the class `base`, which `createDBBase()` made. @internal */
+  // @implements GEN-6
+  static _modelIn(base: typeof DBModel): typeof DBModel | undefined {
+    return [...DBModel._modelRegistry.values()].find((m) => m.prototype instanceof base);
+  }
+
+  /**
+   * The name a model class is declared by. `User.name` is not it where the model has a column `name`; a class
+   * `withQuery()` made has its model's.
+   * @internal
+   */
+  // @implements GEN-8, LIMIT-1
+  static _nameOfModel(modelClass: typeof DBModel): string {
+    return (modelClass as { _modelName?: string })._modelName ?? modelClass.name;
   }
 
   // ============================================
@@ -2146,15 +1997,9 @@ export abstract class DBModel {
   /**
    * Called after loading from DB to convert types
    * Override in derived class to implement type conversions
-   *
-   * @example
-   * ```typescript
-   * typeCastFromDB(): void {
-   *   this.created_at = PostgresHelper.castToDatetime(this.created_at);
-   *   this.is_active = PostgresHelper.castToBoolean(this.is_active);
-   * }
-   * ```
+   * @internal
    */
+  // @implements COL-2
   typeCastFromDB(): void {
     // Override in derived class
   }
@@ -2167,6 +2012,7 @@ export abstract class DBModel {
    * Get primary key as object
    * @returns Object with primary key column names and values, or null if not set
    */
+  // @implements COL-5
   getPkey(): Record<string, unknown> | null {
     const pkeyColumns = this._modelClass._getPkeyColumnsWithDefault();
     const result: Record<string, unknown> = {};
@@ -2188,6 +2034,7 @@ export abstract class DBModel {
    * Set primary key value
    * @param key - Single value for single-column PK, or object for composite PK
    */
+  // @implements COL-5
   setPkey(key: unknown): void {
     const columnNames = columnsToNames(this._modelClass._getPkeyColumnsWithDefault());
 
@@ -2206,6 +2053,7 @@ export abstract class DBModel {
   /**
    * Get primary key as string (for logging, caching, etc.)
    */
+  // @implements COL-5
   getPkeyString(): string {
     const pkey = this.getPkey();
     if (!pkey) {
@@ -2218,6 +2066,7 @@ export abstract class DBModel {
    * Get single-column ID value
    * @returns ID value or undefined
    */
+  // @implements COL-5
   getSingleColId(): unknown {
     const columnNames = columnsToNames(this._modelClass._getPkeyColumnsWithDefault());
     if (columnNames.length !== 1) {
@@ -2233,6 +2082,7 @@ export abstract class DBModel {
   /**
    * Create a shallow copy of the model instance
    */
+  // @implements MODEL-4
   clone<T extends DBModel>(this: T): T {
     const copy = Object.create(Object.getPrototypeOf(this));
     return Object.assign(copy, this);
@@ -2241,6 +2091,7 @@ export abstract class DBModel {
   /**
    * Copy properties from another object
    */
+  // @implements MODEL-4
   assign(source: Partial<this>): this {
     return Object.assign(this, source);
   }
@@ -2252,10 +2103,12 @@ export abstract class DBModel {
   /**
    * Convert to plain object
    */
+  // @implements MODEL-4
   toObject(): Record<string, unknown> {
     const result: Record<string, unknown> = {};
+    const columns = getColumnMeta(this.constructor);
     for (const key of Object.keys(this)) {
-      if (!key.startsWith('_')) {
+      if (!key.startsWith('_') || columns?.has(key)) {
         result[key] = (this as Record<string, unknown>)[key];
       }
     }
@@ -2265,6 +2118,7 @@ export abstract class DBModel {
   /**
    * Convert to JSON-serializable object
    */
+  // @implements MODEL-4
   toJSON(): Record<string, unknown> {
     return this.toObject();
   }
@@ -2276,6 +2130,7 @@ export abstract class DBModel {
   /**
    * Create an instance from a plain object
    */
+  // @implements MODEL-4
   static fromObject<T extends DBModel>(
     this: new () => T,
     obj: Record<string, unknown>
@@ -2289,6 +2144,7 @@ export abstract class DBModel {
   /**
    * Create multiple instances from an array of plain objects
    */
+  // @implements MODEL-4
   static fromObjects<T extends DBModel>(
     this: new () => T,
     objs: Record<string, unknown>[]
@@ -2299,6 +2155,7 @@ export abstract class DBModel {
   /**
    * Get column values from an array of model instances
    */
+  // @implements MODEL-4
   static columnList<T extends DBModel>(
     records: T[],
     columnName: string
@@ -2309,6 +2166,7 @@ export abstract class DBModel {
   /**
    * Create a hash map by property value
    */
+  // @implements MODEL-4
   static hashByProperty<T extends DBModel>(
     records: T[],
     propertyKey: string
@@ -2325,6 +2183,7 @@ export abstract class DBModel {
   /**
    * Group records by property value
    */
+  // @implements MODEL-4
   static groupByProperty<T extends DBModel>(
     records: T[],
     propertyKey: string
@@ -2344,6 +2203,7 @@ export abstract class DBModel {
   /**
    * Get ID list from records
    */
+  // @implements MODEL-4
   static idList<T extends DBModel>(records: T[], column?: string): unknown[] {
     const col = column || columnsToNames(this._getPkeyColumnsWithDefault())[0];
     return this.columnList(records, col);
@@ -2354,15 +2214,9 @@ export abstract class DBModel {
    *
    * On SQLite the condition must name the escape character: [sql`${User.name} LIKE ? ESCAPE '\\'`, pattern]
    */
-  static makeLikeString(
-    src: string,
-    front: boolean = true,
-    back: boolean = true
-  ): string {
-    const escaped = src.replace(/[%_\\]/g, '\\$&');
-    const prefix = front ? '%' : '';
-    const suffix = back ? '%' : '';
-    return `${prefix}${escaped}${suffix}`;
+  // @implements COND-4
+  static makeLikeString(src: string, front: boolean = true, back: boolean = true): string {
+    return makeLikeString(src, front, back);
   }
 
   // ============================================
@@ -2375,27 +2229,13 @@ export abstract class DBModel {
    *
    * @param condGroups - Arrays of conditions to OR together
    * @returns OR condition that can be used in find(), findOne(), etc.
-   *
-   * @example
-   * ```typescript
-   * // (role = 'admin') OR (role = 'moderator')
-   * const admins = await User.find([
-   *   [User.deleted, false],
-   *   User.or(
-   *     [[User.role, 'admin']],
-   *     [[User.role, 'moderator']],
-   *   ),
-   * ]);
-   *
-   * // This will cause a compile error:
-   * User.or([[OtherModel.id, 1]]);  // Error: OtherModel.id is not a User column
-   * ```
    */
-  static or<T extends typeof DBModel>(
+  // @implements COND-3
+  static or<T extends typeof DBModel, G extends readonly (CondsOf<T> | CondObject)[], K extends Column<any, InstanceType<T>> = never>(
     this: T,
-    ...condGroups: readonly CondsOf<T>[]
+    ...condGroups: (((G & CheckedGroups<G>) | KeyedList<K>[]) & ConditionsOfModel<T>) | CondsOf<typeof DBModel>[]
   ): OrCondOf<T> {
-    return createOrCond(condGroups);
+    return createOrCond<T>(condGroups as readonly (CondsOf<T> | CondObject)[]);
   }
 
   // ============================================
@@ -2409,31 +2249,20 @@ export abstract class DBModel {
    * @param conditions - Array of condition tuples
    * @param options - Query options (order, limit, offset, etc.)
    * @returns Array of model instances
-   *
-   * @example
-   * ```typescript
-   * const users = await User.find([
-   *   [User.is_active, true],
-   *   [`${User.age} >= ?`, 18],
-   * ]);
-   *
-   * // With OR conditions (use Model.or() for type safety)
-   * const admins = await User.find([
-   *   [User.deleted, false],
-   *   User.or(
-   *     [[User.role, 'admin']],
-   *     [[User.role, 'moderator']],
-   *   ),
-   * ]);
-   * ```
    */
-  static find<T extends typeof DBModel>(
+  // @implements CRUD-1, LIMIT-1, MW-1
+  static find<
+    T extends typeof DBModel,
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
     this: T,
-    conditions: CondsOf<T>,
+    conditions: CondsArg<C, O, K, T>,
     options?: SelectOptions
   ): Promise<InstanceType<T>[]> {
-    const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T>[]> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), undefined, (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+    const core = async (conds: Conds | CondObject, opts?: SelectOptions): Promise<InstanceType<T>[]> => {
+      const conditionRecord = this._conditionRecord(conds);
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
       const hardLimit = this._limitConfig.findHardLimit; // the calling model's own cap, not the root's (#354)
@@ -2450,7 +2279,7 @@ export abstract class DBModel {
           hardLimit,
           results.length,  // At least this many (actually more may exist)
           'find',
-          this.name
+          DBModel._nameOfModel(this)
         );
       }
       
@@ -2465,21 +2294,20 @@ export abstract class DBModel {
    * @param conditions - Array of condition tuples
    * @param options - Query options
    * @returns Model instance or null
-   *
-   * @example
-   * ```typescript
-   * const user = await User.findOne([
-   *   [User.email, 'test@example.com'],
-   * ]);
-   * ```
    */
-  static findOne<T extends typeof DBModel>(
+  // @implements CRUD-1, MW-1
+  static findOne<
+    T extends typeof DBModel,
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
     this: T,
-    conditions: CondsOf<T>,
+    conditions: CondsArg<C, O, K, T>,
     options?: SelectOptions
   ): Promise<InstanceType<T> | null> {
-    const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T> | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), undefined, (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+    const core = async (conds: Conds | CondObject, opts?: SelectOptions): Promise<InstanceType<T> | null> => {
+      const conditionRecord = this._conditionRecord(conds);
       const results = await this._select(conditionRecord, { ...opts, limit: 1 });
       return results.length > 0 ? results[0] : null;
     };
@@ -2491,27 +2319,10 @@ export abstract class DBModel {
    * Efficiently fetches multiple records by their primary keys.
    *
    * @param pkeyResult - Object with `values` property containing 2D array of PK values
-   * @param options - Query options
+   * @param options - The options of `find`. The order, the grouping and the `findHardLimit` of the model are not added
    * @returns Array of model instances (empty array if no matches)
-   *
-   * @example
-   * ```typescript
-   * // Single record
-   * const [user] = await User.findById({ values: [[1]] });
-   * 
-   * // Multiple records
-   * const users = await User.findById({ values: [[1], [2], [3]] });
-   * 
-   * // Composite PK
-   * const [entry] = await TenantUser.findById({
-   *   values: [[1, 100]]  // [tenant_id, id]
-   * });
-   * 
-   * // Use with write operation result
-   * const result = await User.update(..., { returning: true });
-   * const users = await User.findById(result);
-   * ```
    */
+  // @implements CRUD-1, CRUD-7, SQL-2, MW-1
   static findById<T extends typeof DBModel>(
     this: T,
     pkeyResult: Pick<PkeyResult, 'values'>,
@@ -2521,55 +2332,34 @@ export abstract class DBModel {
       input: Pick<PkeyResult, 'values'>,
       opts?: SelectOptions
     ): Promise<InstanceType<T>[]> => {
-      const { values } = input;
+      let { values } = input;
 
       if (!values || values.length === 0) {
         return [];
       }
 
-      const pkeyColumns = this._getPkeyColumnsWithDefault();
-      const pkeyColumnNames = columnsToNames(pkeyColumns);
-      if (values.some(holdsSkip)) throw skipAsValue(`a key of findById(), columns (${pkeyColumnNames.join(', ')})`);
-      const typeCast = this._getConditionTypeCast();
-      for (const key of values) for (let i = 0; i < key.length; i++) {
-        const value = key[i] as unknown;
-        if (value === null || (typeof value !== 'object' && typeof value !== 'function')) continue;
-        assertNoFragment(value, () => pkeyColumnNames[i]);
-        if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]);
-        assertOneEach([value], pkeyColumnNames[i], typeCast, () => pkeyColumns[i].oneValue === true);
-      }
-      // MySQL compares a column of texts with texts
-      const texts = typeCast?.driverName === 'mysql' && pkeyColumns.some((col) => col.text === true);
-      const fromQuery = this.isQueryBased();
-      const tableName = fromQuery ? this.getCTEAlias() : this.getTableName();
-      const driverType = this.getDriverType();
-      if (driverType === 'sqlite' && (opts?.forUpdate || opts?.forShare)) {
-        throw new Error('findById(): SQLite has no row locks, so it takes no forUpdate and no forShare. Protect a read before a write by how the transaction that writes begins.');
-      }
-      const sqlBuilder = getSqlBuilder(driverType);
-
-      // Keys that are joined are a table beside the model's, which is called `t` then, unless the options join one. The
-      // columns are not qualified beside a `tableName` of the options: it is a text, of one table or of more.
-      const alias = !opts?.tableName && !opts?.join && sqlBuilder.joinsCompositePkeys && pkeyColumns.length > 1 ? 't' : undefined;
-      const ref = opts?.tableName ? undefined : opts?.join ? tableName : alias;
-      const keys = sqlBuilder.buildPkeyMatch({
-        tableName,
-        fromQuery,
-        ref,
-        pkeyColumns: pkeyColumnNames,
-        pkeyValues: texts ? values.map((key) => key.map((value, i) => asText(pkeyColumns[i], value, typeCast))) : values,
-        sqlCastMap: getSqlCastMap(this),
+      const pkey = this._getPkeyColumnsWithDefault();
+      if (values.some(holdsSkip)) throw skipAsValue(`a key of findById(), columns (${columnsToNames(pkey).join(', ')})`);
+      const holds = this._holdsList();
+      const names = columnsToNames(pkey);
+      for (const row of values) (row as readonly unknown[]).forEach((key, i) => {
+        // A `dbRaw()` and the like is written as SQL.
+        assertValue(key, names[i] ?? names[0]);
+        if (!holds(names[i] ?? names[0])) assertOneValue(key, names[i] ?? names[0]);
       });
-      const select = opts?.select || this.SELECT_COLUMN;
-      const { sql, params } = this._buildSelectSQL({}, {
-        ...opts,
-        tableName: opts?.tableName || (alias === undefined ? tableName : `${tableName} AS ${alias}`),
-        select: keys.join !== undefined && select === '*' ? `${ref}.*` : select,
-        order: opts?.order === undefined || typeof opts.order === 'string' ? opts?.order : orderToString(opts.order) ?? undefined,
-      }, keys);
+      if (this.getDriverType() === 'postgres' && values.some((row) => row.some((key) => key instanceof Uint8Array))) {
+        const columns = pkey.map((_, i) => besideBytes(values.map((row) => row[i])));
+        values = values.map((_, row) => columns.map((keys) => keys[row]));
+      }
+      // In a join the keys name their table: the other one may have columns of the same names.
+      // A `tableName` of the options is a text, of one table or of more: it is not taken apart, and the keys stand alone
+      const table = opts?.join && !opts.tableName ? tableOf(this.isQueryBased() ? this.getCTEAlias() : this.getTableName()).ref : undefined;
+      const keys = this._conditionRecord([pkey.length === 1 ? [pkey[0], values.map((v) => v[0])] : [pkey, values]], pkey.length === 1 ? table : undefined);
+      const { sql, params } = this._buildSelectSQL(keys, opts, true);
+      if (opts !== undefined) await this._takeLock(opts);
 
       const result = await this.execute(sql, params);
-      return (result.rows as Record<string, unknown>[]).map(row => this._createInstance<T>(row));
+      return this._readTogether(this._createInstances<T>(result.rows as Record<string, unknown>[]));
     };
     return this._applyMiddleware('findById', core, [pkeyResult, options]);
   }
@@ -2579,18 +2369,19 @@ export abstract class DBModel {
    *
    * @param conditions - Array of condition tuples
    * @returns Count
-   *
-   * @example
-   * ```typescript
-   * const count = await User.count([[User.is_active, true]]);
-   * ```
    */
-  static count<T extends typeof DBModel>(
+  // @implements CRUD-1, MW-1
+  static count<
+    T extends typeof DBModel,
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
     this: T,
-    conditions: CondsOf<T>
+    conditions: CondsArg<C, O, K, T>
   ): Promise<number> {
-    const core = async (conds: Conds): Promise<number> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), undefined, (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+    const core = async (conds: Conds | CondObject): Promise<number> => {
+      const conditionRecord = this._conditionRecord(conds);
       return this._count(conditionRecord);
     };
     return this._applyMiddleware('count', core, [conditions]);
@@ -2603,23 +2394,24 @@ export abstract class DBModel {
    * @param pairs - Array of [Column, value] tuples
    * @param options - Insert options (returning: true to get PkeyResult)
    * @returns null by default, or PkeyResult if returning: true
-   *
-   * @example
-   * ```typescript
-   * // Default: returns null
-   * await User.create([
-   *   [User.name, 'John'],
-   *   [User.email, 'john@test.com'],
-   * ]);
-   * 
-   * // With returning: true → PkeyResult
-   * const result = await User.create([
-   *   [User.name, 'John'],
-   *   [User.email, 'john@test.com'],
-   * ], { returning: true });
-   * const [user] = await User.findById(result);
-   * ```
    */
+  // @implements CRUD-2, CRUD-5, MW-1
+  static create<
+    T extends typeof DBModel,
+    P extends readonly (readonly [Column<any, any>, any])[]
+  >(
+    this: T,
+    pairs: P & CVs<P>,
+    options: InsertOptions<InstanceType<T>> & { returning: true }
+  ): Promise<PkeyResult>;
+  static create<
+    T extends typeof DBModel,
+    P extends readonly (readonly [Column<any, any>, any])[]
+  >(
+    this: T,
+    pairs: P & CVs<P>,
+    options?: InsertOptions<InstanceType<T>>
+  ): Promise<PkeyResult | null>;
   static create<
     T extends typeof DBModel,
     P extends readonly (readonly [Column<any, any>, any])[]
@@ -2654,15 +2446,7 @@ export abstract class DBModel {
       insertOpts.returning = pkeyColumnNames.join(', ');
       const instances = await this._insert(values, insertOpts);
       
-      if (instances.length === 0) {
-        return { key: pkeyColumns, values: [] };
-      }
-      
-      // Extract PK values from returned instances
-      const pkeyValues: unknown[][] = instances.map(instance => 
-        pkeyColumnNames.map(col => (instance as Record<string, unknown>)[col])
-      );
-      return { key: pkeyColumns, values: pkeyValues };
+      return this._buildPkeyResult(instances, pkeyColumns);
     };
     return this._applyMiddleware('create', core, [pairs, options]);
   }
@@ -2670,29 +2454,26 @@ export abstract class DBModel {
   /**
    * Create multiple records using type-safe column-value tuples.
    *
+   * The rows are not split into batches: split a very large list yourself.
+   *
    * @param pairsArray - Array of tuple arrays
    * @param options - Insert options (returning: true to get PkeyResult)
    * @returns null by default, or PkeyResult if returning: true
-   *
-   * @example
-   * ```typescript
-   * // Default: returns null
-   * await User.createMany([
-   *   [[User.name, 'John'], [User.email, 'john@test.com']],
-   *   [[User.name, 'Jane'], [User.email, 'jane@test.com']],
-   * ]);
-   * 
-   * // With returning: true → PkeyResult
-   * const result = await User.createMany([
-   *   [[User.name, 'John'], [User.email, 'john@test.com']],
-   *   [[User.name, 'Jane'], [User.email, 'jane@test.com']],
-   * ], { returning: true });
-   * const users = await User.findById(result);
-   * ```
    */
-  static createMany<T extends typeof DBModel>(
+  // @implements CRUD-2, CRUD-8, MW-1
+  static createMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(
     this: T,
-    pairsArray: readonly (readonly (readonly [Column<any, any>, any])[])[], 
+    pairsArray: (R & CVRows<R>) | KeyedRows<K>,
+    options: InsertOptions<InstanceType<T>> & { returning: true }
+  ): Promise<PkeyResult>;
+  static createMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(
+    this: T,
+    pairsArray: (R & CVRows<R>) | KeyedRows<K>,
+    options?: InsertOptions<InstanceType<T>>
+  ): Promise<PkeyResult | null>;
+  static createMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(
+    this: T,
+    pairsArray: (R & CVRows<R>) | KeyedRows<K>,
     options?: InsertOptions<InstanceType<T>>
   ): Promise<PkeyResult | null> {
     const core = async (
@@ -2721,15 +2502,7 @@ export abstract class DBModel {
       insertOpts.returning = pkeyColumnNames.join(', ');
       const instances = await this._insert(valuesArray, insertOpts);
       
-      if (instances.length === 0) {
-        return { key: pkeyColumns, values: [] };
-      }
-      
-      // Extract PK values from returned instances
-      const pkeyValues: unknown[][] = instances.map(instance => 
-        pkeyColumnNames.map(col => (instance as Record<string, unknown>)[col])
-      );
-      return { key: pkeyColumns, values: pkeyValues };
+      return this._buildPkeyResult(instances, pkeyColumns);
     };
     return this._applyMiddleware('createMany', core, [pairsArray, options]);
   }
@@ -2742,39 +2515,50 @@ export abstract class DBModel {
    * @param values - Array of [Column, value] tuples for SET clause
    * @param options - Update options (returning: true to get PkeyResult)
    * @returns null by default, or PkeyResult if returning: true
-   *
-   * @example
-   * ```typescript
-   * // Default: returns null
-   * await User.update(
-   *   [[User.id, 1]],
-   *   [[User.name, 'Jane']],
-   * );
-   * 
-   * // With returning: true → PkeyResult
-   * const result = await User.update(
-   *   [[User.status, 'pending']],
-   *   [[User.status, 'active']],
-   *   { returning: true }
-   * );
-   * const users = await User.findById(result);
-   * ```
    */
+  // @implements CRUD-2, CRUD-3, MW-1
   static update<
     T extends typeof DBModel,
-    V extends readonly (readonly [Column<any, any>, any])[]
+    V extends readonly (readonly [Column<any, any>, any])[],
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
   >(
     this: T,
-    conditions: CondsOf<T>,
+    conditions: CondsArg<C, O, K, T>,
+    values: V & CVs<V>,
+    options: UpdateOptions & { returning: true }
+  ): Promise<PkeyResult>;
+  static update<
+    T extends typeof DBModel,
+    V extends readonly (readonly [Column<any, any>, any])[],
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
+    this: T,
+    conditions: CondsArg<C, O, K, T>,
+    values: V & CVs<V>,
+    options?: UpdateOptions
+  ): Promise<PkeyResult | null>;
+  static update<
+    T extends typeof DBModel,
+    V extends readonly (readonly [Column<any, any>, any])[],
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
+    this: T,
+    conditions: CondsArg<C, O, K, T>,
     values: V & CVs<V>,
     options?: UpdateOptions
   ): Promise<PkeyResult | null> {
     const core = async (
-      conds: Conds,
+      conds: Conds | CondObject,
       vals: readonly (readonly [Column<any, any>, any])[],
       opts?: UpdateOptions
     ): Promise<PkeyResult | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), undefined, (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+      const conditionRecord = this._conditionRecord(conds);
       const valueRecord = pairsToRecord(vals);
       
       if (!opts?.returning) {
@@ -2783,17 +2567,9 @@ export abstract class DBModel {
         return null;
       }
       
-      // With returning: true - get PkeyResult. MySQL has no native RETURNING: the connection seam
-      // emulates it (src/scp/makesql/mysql-returning.ts — the rows the UPDATE writes are locked and
-      // keyed BEFORE it runs), so every dialect asks for the same RETURNING here.
       const pkeyColumns = this._getPkeyColumnsWithDefault();
-      const pkeyColumnNames = columnsToNames(pkeyColumns);
-      const updateOpts = { returning: pkeyColumnNames.join(', '), returningKey: { columns: pkeyColumnNames, autoInc: null } };
-      const instances = await this._update(conditionRecord, valueRecord, updateOpts);
-      return this._buildPkeyResult(
-        instances.map(i => i as unknown as Record<string, unknown>),
-        pkeyColumns
-      );
+      const instances = await this._update(conditionRecord, valueRecord, { returning: columnsToNames(pkeyColumns) });
+      return this._buildPkeyResult(instances, pkeyColumns);
     };
     return this._applyMiddleware('update', core, [conditions, values, options]);
   }
@@ -2803,24 +2579,40 @@ export abstract class DBModel {
    * @param conditions - Filter conditions
    * @param options - Delete options (returning: true to get PkeyResult)
    * @returns null by default, or PkeyResult if returning: true
-   *
-   * @example
-   * ```typescript
-   * // Default: returns null
-   * await User.delete([[User.is_active, false]]);
-   * 
-   * // With returning: true → PkeyResult
-   * const result = await User.delete([[User.is_active, false]], { returning: true });
-   * // result: { key: [User.id], values: [[4], [5]] }
-   * ```
    */
-  static delete<T extends typeof DBModel>(
+  // @implements CRUD-2, CRUD-3, MW-1
+  static delete<
+    T extends typeof DBModel,
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
     this: T,
-    conditions: CondsOf<T>,
+    conditions: CondsArg<C, O, K, T>,
+    options: DeleteOptions & { returning: true }
+  ): Promise<PkeyResult>;
+  static delete<
+    T extends typeof DBModel,
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
+    this: T,
+    conditions: CondsArg<C, O, K, T>,
+    options?: DeleteOptions
+  ): Promise<PkeyResult | null>;
+  static delete<
+    T extends typeof DBModel,
+    C extends CondsOf<T> = CondsOf<T>,
+    O extends CondsByColumn = never,
+    K extends Column<any, InstanceType<T>> = never
+  >(
+    this: T,
+    conditions: CondsArg<C, O, K, T>,
     options?: DeleteOptions
   ): Promise<PkeyResult | null> {
-    const core = async (conds: Conds, opts?: DeleteOptions): Promise<PkeyResult | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), undefined, (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+    const core = async (conds: Conds | CondObject, opts?: DeleteOptions): Promise<PkeyResult | null> => {
+      const conditionRecord = this._conditionRecord(conds);
       
       if (!opts?.returning) {
         // No RETURNING - just delete
@@ -2828,17 +2620,9 @@ export abstract class DBModel {
         return null;
       }
       
-      // With returning: true - get PkeyResult. MySQL has no native RETURNING: the connection seam
-      // emulates it (src/scp/makesql/mysql-returning.ts — the pre-image is a LOCKING read and the
-      // DELETE must remove exactly those rows), so every dialect asks for the same RETURNING here.
       const pkeyColumns = this._getPkeyColumnsWithDefault();
-      const pkeyColumnNames = columnsToNames(pkeyColumns);
-      const deleteOpts = { returning: pkeyColumnNames.join(', '), returningKey: { columns: pkeyColumnNames, autoInc: null } };
-      const instances = await this._delete(conditionRecord, deleteOpts);
-      return this._buildPkeyResult(
-        instances.map(i => i as unknown as Record<string, unknown>),
-        pkeyColumns
-      );
+      const instances = await this._delete(conditionRecord, { returning: columnsToNames(pkeyColumns) });
+      return this._buildPkeyResult(instances, pkeyColumns);
     };
     return this._applyMiddleware('delete', core, [conditions, options]);
   }
@@ -2847,29 +2631,28 @@ export abstract class DBModel {
    * Update multiple records with different values per row.
    * Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
    *
+   * `keyColumns` must identify each row (the primary key or a unique constraint) and every row must give them;
+   * the other columns are set. The rows are not split into batches: split a very large list yourself.
+   * Do not give the same row twice in one call: which of its values is written is not determined.
+   *
    * @param rows - Array of [Column, value][] tuples, each representing one row's values
    * @param options - Options including keyColumns to identify rows
    * @returns null by default, or PkeyResult if returning: true
-   *
-   * @example
-   * ```typescript
-   * // Default: returns null
-   * await User.updateMany([
-   *   [[User.id, 1], [User.name, 'John'], [User.email, 'john@example.com']],
-   *   [[User.id, 2], [User.name, 'Jane'], [User.email, 'jane@example.com']],
-   * ], { keyColumns: [User.id] });
-   * 
-   * // With returning: true → PkeyResult
-   * const result = await User.updateMany([
-   *   [[User.id, 1], [User.name, 'John']],
-   *   [[User.id, 2], [User.name, 'Jane']],
-   * ], { keyColumns: [User.id], returning: true });
-   * const users = await User.findById(result);
-   * ```
    */
-  static updateMany<T extends typeof DBModel>(
+  // @implements CRUD-6, CRUD-3, CRUD-4, CRUD-7, WRITE-1, TX-9, MW-1
+  static updateMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(
     this: T,
-    rows: readonly (readonly (readonly [Column<any, any>, any])[])[],
+    rows: (R & CVRows<R>) | KeyedRows<K>,
+    options: UpdateManyOptions & { returning: true }
+  ): Promise<PkeyResult>;
+  static updateMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(
+    this: T,
+    rows: (R & CVRows<R>) | KeyedRows<K>,
+    options: UpdateManyOptions
+  ): Promise<PkeyResult | null>;
+  static updateMany<T extends typeof DBModel, R extends readonly (readonly (readonly [Column<any, any>, any])[])[], K extends Column<any, any> = never>(
+    this: T,
+    rows: (R & CVRows<R>) | KeyedRows<K>,
     options: UpdateManyOptions
   ): Promise<PkeyResult | null> {
     const core = async (
@@ -2894,15 +2677,9 @@ export abstract class DBModel {
       const driverType = this.getDriverType();
       const sqlBuilder = getSqlBuilder(driverType);
       // Written and matched as create / update store it: through the column's serializer, keys included
-      // A key is bound, but in the UPDATE of MySQL; so is every value on PostgreSQL. An SQL value would be bound as a text
-      for (const record of rawRecords) {
-        for (const col of Object.keys(record)) {
-          const bound = driverType === 'postgres' || (keyColumnNames.includes(col) && (driverType === 'sqlite' || opts.returning));
-          if (bound && record[col] instanceof DBToken) throw sqlAsValue(col);
-        }
-      }
-      const rowRecords = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
-      for (const col of keyColumnsArray) if (col.text === true) for (const record of rowRecords) if (col.columnName in record) record[col.columnName] = asText(col, record[col.columnName], sqlBuilder.typeCast);
+      const serialized = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
+      this._assertBatchValues(rawRecords, serialized, keyColumnNames);
+      const rowRecords = this._passedThrough(serialized, driverType);
 
       // Get union of all value columns across all records (for SKIP support)
       const valueColumnSet = new Set<string>();
@@ -2949,53 +2726,27 @@ export abstract class DBModel {
         }
       }
 
-      // Build RETURNING clause using SqlBuilder
-      const returning = opts.returning 
-        ? sqlBuilder.buildReturning(tableName, pkeyColumnNames, 't')
-        : undefined;
-
-      // Use SqlBuilder to generate SQL
-      const buildResult = sqlBuilder.buildUpdateMany({
+      // MySQL writes its values in the statement, a document as its JSON.
+      const written = driverType === 'mysql' ? rowRecords.map((r) => this._documentText(r)) : rowRecords;
+      const { sql, params, keys } = compileUpdateMany(driverType, {
         tableName,
         keyColumns: keyColumnNames,
         updateColumns: valueColumnNames,
-        records: rowRecords,
+        records: written,
         rawRecords,
         sqlCastMap,
         skipMap,
-        returning,
+        ...(opts.returning ? (driverType === 'mysql' ? { pk: pkeyColumnNames, uncast: uncastColumns(this as unknown as ModelClassLike) } : { returning: sqlBuilder.buildReturning(tableName, pkeyColumnNames, 't') }) : {}),
         scope: (qualifier) => this._scopeFragment(qualifier),
-      });
+      }, this._columnTypes());
 
-      // Driver doesn't support RETURNING - SELECT the PKs of the rows the UPDATE will write, BEFORE it
-      // runs: the same keys AND the same default filter, which the UPDATE may itself change.
-      const preImage =
-        opts.returning && !sqlBuilder.supportsReturning && sqlBuilder.buildSelectPkeys
-          ? sqlBuilder.buildSelectPkeys({
-              tableName,
-              pkeyColumns: pkeyColumnNames,
-              keyColumns: keyColumnNames,
-              keyValues: rowRecords.map(r => keyColumnNames.map(col => r[col])),
-              sqlCastMap,
-              scope: (qualifier) => this._scopeFragment(qualifier),
-            })
-          : undefined;
-      const selectResult = preImage !== undefined ? await this.execute(preImage.sql, preImage.params) : undefined;
-
-      // Execute the update
-      const result = await this.execute(buildResult.sql, buildResult.params);
+      const result = await this._execute(sql, params as unknown[], keys?.plan ?? undefined);
 
       if (!opts.returning) {
         return null;
       }
 
-      // Build PkeyResult
-      if (selectResult !== undefined) {
-        return this._buildPkeyResult(selectResult.rows as Record<string, unknown>[], pkeyColumns);
-      } else {
-        // PostgreSQL/SQLite: Use RETURNING result
-        return this._buildPkeyResult(result.rows as Record<string, unknown>[], pkeyColumns);
-      }
+      return this._buildPkeyResult(result.rows.map((row) => this._writtenKeyInstance<T>(row as Record<string, unknown>)), pkeyColumns);
     };
     return this._applyMiddleware('updateMany', core, [rows, options]);
   }
@@ -3011,22 +2762,8 @@ export abstract class DBModel {
    * @param sql - SQL query string or SqlFragment
    * @param params - Query parameters (ignored when SqlFragment is passed)
    * @returns QueryResult with rows, rowCount
-   * 
-   * @example
-   * ```typescript
-   * // Traditional
-   * const result = await DBModel.execute(
-   *   'SELECT * FROM users WHERE id = $1',
-   *   [1]
-   * );
-   * 
-   * // With sql tag
-   * import { sql } from 'litedbmodel';
-   * const result = await DBModel.execute(
-   *   sql`SELECT process_daily_aggregates(${targetDate})`
-   * );
-   * ```
    */
+  // @implements RAW-2, TX-9-1
   static execute(sql: string, params?: unknown[]): Promise<ExecuteResult>;
   static execute(fragment: SqlFragment | SqlCondition | SqlTypedFragment): Promise<ExecuteResult>;
   static execute(
@@ -3040,31 +2777,37 @@ export abstract class DBModel {
     } else {
       sql = sqlOrFragment as string;
     }
+    return this._execute(sql, params);
+  }
+
+  /** {@link execute} of a statement, with what gives the primary keys of the rows it writes on MySQL ({@link MysqlKeys}), and `exact` as {@link DBConnection.query} takes it. @internal */
+  // @implements RAW-2, CRUD-4-1
+  static _execute(sql: string, params?: unknown[], keys?: MysqlKeys, exact = false): Promise<ExecuteResult> {
+    // Before a middleware sees the statement: nothing of it is sent.
+    const skipped = params?.findIndex(holdsSkip) ?? -1;
+    if (skipped >= 0) return Promise.reject(skipAsValue(`parameter ${skipped + 1} of the statement`));
     const core = async (s: string, p?: unknown[]): Promise<ExecuteResult> => {
-      p?.forEach((value, i) => {
-        if (holdsSkip(value)) throw skipAsValue(`parameter ${i + 1} of the statement`);
-      });
       // Phase F-2 (#105): the ESCAPE-HATCH / Fragment path through the SCP ctx seam. When the SCP
-      // runtime is active (and no v1 middleware), route raw execute/query THROUGH the seam so an
-      // ambient SCP transaction pin (the tx connection), reader/writer routing, and the SCP middleware
-      // chain all apply — the SAME central point every SCP-generated statement uses. A SELECT/RETURNING
+      // runtime is active (and no middleware), route raw execute/query THROUGH the seam so an
+      // ambient SCP transaction pin (the tx connection) and reader/writer routing
+      // apply — the SAME central point every SCP-generated statement uses. A SELECT/RETURNING
       // runs the read seam; any other statement the write seam (writer routing). This is what lets a v1
       // -fallback op (CTE / QUERY view / updateMany / findById) join a `transaction(fn)` correctly.
       const rt = this._getScpRuntime();
       if (rt !== null && this._scpUsable()) {
-        const { rows, rowCount } = await this._scpRawExecute(s, p || [], rt);
+        const { rows, rowCount } = await this._scpRawExecute(s, p || [], rt, keys);
         return { rows, rowCount: rowCount ?? rows.length };
       }
 
       const handler = this.getHandler();
 
       // The writer for any statement that is not certainly read-only (INSERT … RETURNING, SELECT … FOR
-      // UPDATE included), inside withWriter, or while writer-sticky.
+      // UPDATE included), and inside withWriter.
       const readOnly = isReadOnlyStatement(s);
-      const useWriter = !readOnly || this._getWriterContext().getStore() !== undefined || this._shouldUseWriterSticky();
+      const useWriter = !readOnly || this._getWriterContext().getStore() !== undefined;
       const result = useWriter
-        ? await handler.executeOnWriter(s, p || [], readOnly)
-        : await handler.execute(s, p || []);
+        ? await handler.executeOnWriter(s, p || [], readOnly, keys, exact)
+        : await handler.execute(s, p || [], exact);
 
       return {
         rows: result.rows as Record<string, unknown>[],
@@ -3081,45 +2824,39 @@ export abstract class DBModel {
    * @param sql - SQL query
    * @param params - Query parameters
    * @returns Model instances
-   *
-   * @example
-   * ```typescript
-   * const users = await User.query(
-   *   'SELECT * FROM users WHERE is_active = $1',
-   *   [true]
-   * );
-   * 
-   * // Complex join query
-   * const posts = await Post.query(`
-   *   SELECT p.* FROM posts p
-   *   JOIN users u ON p.user_id = u.id
-   *   WHERE u.email = $1
-   * `, ['admin@example.com']);
-   * ```
    */
+  // @implements RAW-1, MW-1
   static query<T extends typeof DBModel>(
     this: T,
     sql: string,
     params?: unknown[]
+  ): Promise<InstanceType<T>[]>;
+  // `without`: a column the statement adds for itself, which the instances do not have
+  static query<T extends typeof DBModel>(
+    this: T,
+    sql: string,
+    params?: unknown[],
+    without?: string
   ): Promise<InstanceType<T>[]> {
     const core = async (s: string, p?: unknown[]): Promise<InstanceType<T>[]> => {
       // Calls execute() to go through execute middleware
       const result = await this.execute(s, p);
       
       // Create model instances from raw rows
-      const instances = result.rows.map((row) => this._createInstance<T>(row));
-      
-      // Defer relation context setup — only materialized on first relation access
-      if (instances.length > 1) {
-        const deferredRef: [typeof DBModel, DBModel[]] = [this, instances as DBModel[]];
-        for (const inst of instances) {
-          (inst as DBModel)._deferredContext = deferredRef;
-        }
-      }
-      
-      return instances;
+      return this._readTogether(this._createInstances<T>(result.rows, without));
     };
     return this._applyMiddleware('query', core, [sql, params]);
+  }
+
+  /** The rows of one read, whose relations are each loaded once for all of them. */
+  // @implements REL-1
+  private static _readTogether<R extends DBModel>(instances: R[]): R[] {
+    // Defer relation context setup — only materialized on first relation access
+    if (instances.length > 1) {
+      const deferredRef: [typeof DBModel, DBModel[]] = [this, instances];
+      for (const inst of instances) inst._deferredContext = deferredRef;
+    }
+    return instances;
   }
 
   // ============================================
@@ -3129,6 +2866,7 @@ export abstract class DBModel {
   /**
    * Check if currently in a transaction
    */
+  // @implements TX-9
   static inTransaction(): boolean {
     return this._getTransactionContext().getStore() !== undefined;
   }
@@ -3138,39 +2876,29 @@ export abstract class DBModel {
    * All model operations inside the callback will use the same database connection.
    * Supports automatic retry on deadlock/serialization errors.
    *
+   * A `transaction()` inside a transaction of the same class joins it (there are no savepoints). SQLite has
+   * one connection: overlapping transactions run one after the other and statements outside them wait, and
+   * waiting longer than `DBConfig.timeout` (30 seconds by default) is an error.
+   *
    * @param func - Function to execute within transaction
    * @param options - Transaction options (retry settings)
    * @returns Result of the function
-   *
-   * @example
-   * ```typescript
-   * // Basic transaction
-   * await DBModel.transaction(async () => {
-   *   const user = await User.findFirst({ [User.def.id]: 1 });
-   *   await Account.updateAll(
-   *     { [Account.def.user_id]: user.id },
-   *     { [Account.def.balance]: user.balance - 100 }
-   *   );
-   *   await Transaction.create({ user_id: user.id, amount: -100 });
-   * });
-   *
-   * // Transaction with return value
-   * const result = await DBModel.transaction(async () => {
-   *   const user = await User.create({ name: 'Alice' });
-   *   return user;
-   * });
-   *
-   * // Transaction with options
-   * await DBModel.transaction(
-   *   async () => { ... },
-   *   { retryLimit: 5, retryDuration: 100 }
-   * );
-   * ```
    */
-  static async transaction<R>(
+  // @implements TX-10, TX-10-2, TX-7-1, REQ-1, TX-12
+  static transaction<R>(
     func: () => Promise<R>,
     options: TransactionOptions = {}
   ): Promise<R> {
+    // Outside any request scope the transaction is a request scope of its own (its connections are given
+    // back when it settles)
+    if (currentRequestScope() === undefined) return openRequestScope(() => this.transaction(func, options));
+    if (options.connection === undefined && !this.inTransaction()) return this._transactionOn(func, options, undefined);
+    return this._transactionGiven(func, options);
+  }
+
+  /** {@link transaction} inside another, or on a connection given to it. @internal */
+  // @implements TX-7, TX-7-1, TX-10-2
+  private static async _transactionGiven<R>(func: () => Promise<R>, options: TransactionOptions): Promise<R> {
     const txContext = this._getTransactionContext();
 
     // Check if already in a transaction (nested transaction)
@@ -3182,21 +2910,56 @@ export abstract class DBModel {
       return func();
     }
 
-    // Phase F-2 (#105): when the SCP runtime is active (and no v1 middleware), open the transaction on
+    const database = options.connection !== undefined ? acquiredFrom.get(options.connection) : undefined;
+    if (database !== undefined && database !== txContext) throw new Error('transaction(): the connection given is one of another database');
+
+    // A connection acquireConnection() returned inside the request stands for the request's writer
+    // connection: the transaction holds that connection for its duration and then only gives the hold
+    // back, under the rules of a given connection (not retried on a connection error, not released by
+    // the transaction — the request keeps it). A connection the transaction's last attempt left in an
+    // unknown state is dropped from the request with the hold; the next statement takes a new one.
+    const acquired = options.connection !== undefined ? scopeAcquired.get(options.connection) : undefined;
+    if (acquired === undefined) return this._transactionOn(func, options, undefined);
+    const held = await acquired.hold();
+    let broken = false;
+    try {
+      const { kept } = held.conn;
+      if (acquired.kept !== undefined && kept !== undefined && kept !== acquired.kept) throw new Error('transaction(): the connection given broke');
+      return await this._transactionOn(func, options, { conn: held.conn, report: (b) => { broken = b; } });
+    } finally {
+      await held.release(broken);
+    }
+  }
+
+  /**
+   * {@link transaction} outside an enclosing transaction. `held`: the request's connection a given
+   * `options.connection` acquired inside the request stands for (held by the caller), and the receiver of
+   * whether each attempt left it in an unknown state.
+   * @internal
+   */
+  // @implements TX-1, TX-2, TX-4, TX-7, TX-10, TX-11, TX-13, RW-2, TX-15
+  protected static async _transactionOn<R>(
+    func: () => Promise<R>,
+    options: TransactionOptions,
+    held: { conn: unknown; report: (broken: boolean) => void } | undefined,
+  ): Promise<R> {
+    const txContext = this._getTransactionContext();
+
+    // Phase F-2 (#105): when the SCP runtime is active (and no middleware), open the transaction on
     // the SCP tx runtime (`scpTransaction` — one owned pooled connection pinned in the SCP ALS, the
-    // isolation-aware BEGIN/COMMIT + #81 retry). Every op inside `func` joins it: an SCP write via
-    // `executeWriteAsync` (its `executeTransactionAsync` sees the ambient pin → no new BEGIN), an SCP
-    // read / a v1-fallback `execute()` via the SCP seam (the ALS pin resolves the tx connection). We
+    // isolation-aware BEGIN/COMMIT + #81 retry). Every op inside `func` joins it: a statement via the SCP seam (the ALS
+    // pin resolves the tx connection; no new BEGIN). We
     // ALSO set the v1 `transactionContext` marker (a sentinel connection) so v1 code that checks
     // `inTransaction()` / `_checkWriteAllowed` / `getCurrentConnection()` still sees an active tx.
     const rt = this._getScpRuntime();
     if (rt !== null && this._scpUsable()) {
-      // A given connection runs on the SCP pool's connection it was acquired as
-      const given = options.connection ? scpAcquired.get(options.connection) : undefined;
+      // A given connection runs on the SCP pool's connection it was acquired as (inside a request: the
+      // request's writer connection, held by `transaction`)
+      const given = held !== undefined ? (held.conn as AsyncConnection) : options.connection ? scpAcquired.get(options.connection) : undefined;
       if (options.connection && given === undefined) {
         throw new Error('transaction(): the connection option was not acquired by acquireConnection() on this SCP runtime');
       }
-      // The SCP transaction stamps the SCP routing's writer-sticky clock itself.
+      if (held !== undefined) reportGivenConnectionOutcome(given!, held.report);
       return scpTransaction(
         rt.ctx,
         () => {
@@ -3224,16 +2987,12 @@ export abstract class DBModel {
     const retryLimit = options.retryLimit ?? 3;
     const retryDuration = options.retryDuration ?? 200;
     const rollbackOnly = options.rollbackOnly ?? false;
-    
-    // Determine if we should enable writer sticky after this transaction
-    // Per-transaction option overrides global config
-    const useWriterAfterTransaction = options.useWriterAfterTransaction ?? 
-      this._configOptions.useWriterAfterTransaction ?? true;
 
     let attempt = 0;
     // Set when the previous attempt failed with a connection error: the pool may still hold dead
-    // connections, so this attempt runs only on a connection that passed a probe (at most retryLimit tried).
+    // connections, so this attempt runs only on a connection that passed a probe (at most retryLimit tried, and two: the one that broke may be there still).
     let afterConnectionError = false;
+    let replaced = false;
 
     while (true) {
       attempt++;
@@ -3241,42 +3000,51 @@ export abstract class DBModel {
       // transaction retry decides it the same way). A given connection is released by whoever acquired it,
       // never here.
       let connection: DBConnection | undefined;
-      let begun = false;
+      let control: TransactionControl<Awaited<ReturnType<DBConnection['query']>>> | undefined;
       let destroyConnection = false;
       let committing = false;
 
       try {
-        const conn = options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
+        const conn = (held?.conn as DBConnection | undefined) ?? options.connection ?? await handler.getConnection(afterConnectionError ? Math.max(retryLimit, 2) : undefined);
         connection = conn;
-        // func sees the connection only through this guard; BEGIN/COMMIT/ROLLBACK use `conn` directly
-        const guard = createTransactionGuard(this._configOptions.logger ?? defaultLogger);
+        assertNoneBegun(conn);
+        // func sees the connection only through this guard; BEGIN/COMMIT/ROLLBACK use `conn` directly and pass the
+        // `execute` hooks of the middlewares.
+        control = new TransactionControl((s, p) => conn.query(s, p as unknown[]), () => (registeredHere().length === 0 ? undefined : (s, send) => this._applyExecuteMiddleware(send, s, [])), () => this.getDriverType() === 'mysql');
+        const guard = createTransactionGuard(this._configOptions.logger ?? defaultLogger, conn, control);
         const guarded: DBConnection = {
-          query: (sql, params) => guard.run(() => conn.query(sql, params)),
+          query: (sql, params, key, exact) => guard.run(sql, () => conn.query(sql, params, key, exact)),
           release: (error) => conn.release(error),
         };
-        await conn.query('BEGIN');
-        begun = true;
+        await control.begin(['BEGIN']);
 
-        const context: TransactionContext = { connection: guarded, opened: conn, onDriver: true };
-        const result = await guard.settle(() => txContext.run(context, func));
+        const context: TransactionContext = { connection: guarded, opened: options.connection ?? conn, onDriver: true };
+        const body = (): Promise<R> => txContext.run(context, func);
+        const result = await guard.settle(() => conn.holding?.(body) ?? body());
 
         if (rollbackOnly) {
           // Rollback instead of commit (for preview/dry-run scenarios)
-          await conn.query('ROLLBACK');
+          if (guard.ended()) control.open = false;
+          else await control.rollback();
         } else {
+          guard.assertOpen();
           committing = true;
-          await conn.query('COMMIT');
-          if (useWriterAfterTransaction) this._writerSticky.mark();
+          await control.commit(guard.failure());
         }
         return result;
       } catch (error) {
-        destroyConnection = true;
-        try {
-          // Without a BEGIN of ours there is nothing to undo, and the connection may hold a transaction of its owner
-          if (begun) await connection?.query('ROLLBACK');
-        } catch {
-          // ROLLBACK failed — connection is in an unknown state.
-          // destroyConnection is already true; original error is preserved.
+        // A connection in an unknown state is destroyed (a retry, and the request's next statement, take a
+        // fresh one): after a connection error, a failed BEGIN, a failed ROLLBACK (below), or a statement left
+        // unfinished when func settled (TransactionClosedError). After a clean ROLLBACK it is kept.
+        // Without a BEGIN of ours there is nothing to undo, and the connection may hold a transaction of its owner
+        await control?.undo();
+        destroyConnection = control !== undefined && (!control.begun || control.open || error instanceof TransactionClosedError || (error instanceof Error && isConnectionError(error)));
+
+        // Nothing was sent before a BEGIN that failed: it is run once more on another connection
+        if (control?.begun === false && !replaced && options.connection === undefined && error instanceof Error && isConnectionError(error)) {
+          replaced = afterConnectionError = true;
+          attempt--;
+          continue;
         }
 
         // A connection error at COMMIT leaves the outcome unknown (the server may have committed
@@ -3285,6 +3053,7 @@ export abstract class DBModel {
         if (
           retryOnError &&
           attempt < retryLimit &&
+          control?.committed !== true &&
           !isUnretriedConnectionError(error, { committing, givenConnection: options.connection !== undefined }) &&
           isRetryableTxError(error, isConnectionError)
         ) {
@@ -3296,6 +3065,7 @@ export abstract class DBModel {
         throw error;
       } finally {
         if (!options.connection) connection?.release(destroyConnection || undefined);
+        else held?.report(destroyConnection);
       }
     }
   }
@@ -3304,43 +3074,116 @@ export abstract class DBModel {
    * Acquire a writer connection (the one `transaction()` takes) and return it. Pass it as
    * `TransactionOptions.connection` to open transactions on it, so that connections can be taken in the
    * same order by every process. The caller releases it with `release()`, which is safe to call twice;
-   * `release(error)` destroys the connection instead of returning it to the pool. On the SCP route it is
-   * the SCP writer pool's connection (`withTransactionAsync` runs on it); on the v1 branch the handler's.
+   * `release(error)` destroys the connection instead of returning it to the pool.
+   *
+   * Inside a request scope it is the request's writer connection: its statements wait for the request's
+   * statements ahead of them, and a transaction given it runs as a transaction given no connection — on
+   * that same connection. `release()` does nothing (the connection is given back at the end of the
+   * request). `release(error)` destroys the connection, after the request's statements ahead of it; the
+   * request's later statements run on a connection taken anew. After the end of the request it is a
+   * connection of its own, as described above. Outside any request scope it is an `SqlOutsideScopeError`.
    */
+  // @implements TX-7-2, REQ-2
   static async acquireConnection(): Promise<DBConnection> {
     const rt = this._getScpRuntime();
+    const logger = (): Logger => this._configOptions.logger ?? defaultLogger;
     let query: DBConnection['query'];
     let free: (error?: Error | boolean) => void;
     let scpConnection: AsyncConnection | undefined;
-    if (rt !== null && this._scpUsable()) {
+    let transactionEnded: DBConnection['transactionEnded'];
+    let commitsFirst: boolean | undefined;
+    let inTransaction: DBConnection['inTransaction'];
+    let hold: ScopeAcquired['hold'] | undefined;
+    let taken: { readonly kept?: unknown } | undefined;
+    if (currentConnectionTable() !== undefined) {
+      // The request's writer connection is taken now (held, and kept by the request), so connections are
+      // taken in the order acquireConnection() is called; inside a transaction the transaction holds it.
+      const outer = this._getTransactionContext().getStore();
+      if (rt !== null && this._scpUsable()) {
+        const pool = rt.ctx.connectionPoolFor({ write: true });
+        if (outer === undefined) {
+          const own = await pool.acquire();
+          await pool.release(own, false);
+          taken = own;
+        }
+        const conn = rt.ctx.connectionFor({ write: true });
+        taken ??= currentPinnedAsyncConnection(rt.ctx)?.opened;
+        query = this._scpPinnedQuery({ conn, db: null, opened: conn }, rt);
+        hold = async () => {
+          const held = await pool.acquire();
+          return { conn: held, release: (destroy) => pool.release(held, destroy) };
+        };
+      } else {
+        const handler = this.getHandler();
+        taken = outer?.opened && (scopeAcquired.get(outer.opened) ?? outer.opened);
+        if (outer === undefined) {
+          const own = await handler.getConnection();
+          own.release();
+          taken = own;
+        }
+        query = (sql, params, key, exact) => handler.executeWrite(sql, params ?? [], key, exact);
+        hold = async () => {
+          const held = await handler.getConnection();
+          return { conn: held, release: (destroy) => held.release(destroy || undefined) };
+        };
+      }
+      // As a transaction drops the request's connection a connection error left: hold it, release it destroyed
+      const destroy = hold;
+      free = (error) => {
+        if (!error) return;
+        destroy()
+          .then((held) => held.release(true))
+          .catch((e: unknown) => logger().error('Failed to release the acquired connection', e));
+      };
+    } else if (rt !== null && this._scpUsable()) {
       const pool = rt.ctx.connectionPoolFor({ write: true });
       const conn = await pool.acquire();
       scpConnection = conn;
       query = this._scpPinnedQuery({ conn, db: null, opened: conn }, rt);
       free = (error) => {
-        pool.release(conn, !!error).catch((e: unknown) => (this._configOptions.logger ?? defaultLogger).error('Failed to release the acquired connection', e));
+        pool.release(conn, !!error).catch((e: unknown) => logger().error('Failed to release the acquired connection', e));
       };
     } else {
       const conn = await this.getHandler().getConnection();
-      query = (sql, params) => conn.query(sql, params);
+      query = (sql, params, key, exact) => conn.query(sql, params, key, exact);
       free = (error) => conn.release(error);
+      transactionEnded = conn.transactionEnded?.bind(conn);
+      ({ commitsFirst } = conn);
+      inTransaction = conn.inTransaction?.bind(conn);
     }
     let released = false;
     const connection: DBConnection = {
-      query,
+      // The table of the request sees the statements on the request's connection; those on one of its own are seen here
+      query: hold !== undefined ? query : async (sql, ...rest) => {
+        const on = scpConnection ?? connection;
+        try {
+          const answer = await query(sql, ...rest);
+          ranByHand(on, sql);
+          return answer;
+        } catch (error) {
+          await failedByHand(on, sql, error);
+          throw error;
+        }
+      },
+      transactionEnded,
+      commitsFirst,
+      inTransaction,
       release: (error) => {
         if (released) return;
         released = true;
         free(error);
       },
     };
+    acquiredFrom.set(connection, this._getTransactionContext());
     if (scpConnection) scpAcquired.set(connection, scpConnection);
+    if (hold) scopeAcquired.set(connection, { kept: taken?.kept, hold });
     return connection;
   }
 
   /**
    * Sleep for specified milliseconds
    */
+  // @implements TX-10
   private static sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -3350,17 +3193,8 @@ export abstract class DBModel {
    * Use this to execute raw SQL queries within a transaction
    *
    * @returns Current DBConnection if in a transaction, null otherwise
-   *
-   * @example
-   * ```typescript
-   * await DBModel.transaction(async () => {
-   *   const conn = DBModel.getCurrentConnection();
-   *   if (conn) {
-   *     await conn.query('SELECT * FROM some_table WHERE ...');
-   *   }
-   * });
-   * ```
    */
+  // @implements TX-3
   static getCurrentConnection(): DBConnection | null {
     const context = this._getTransactionContext().getStore();
     return context?.connection ?? null;
@@ -3368,7 +3202,9 @@ export abstract class DBModel {
 
   /**
    * @deprecated Use getCurrentConnection() instead
+   * @internal
    */
+  // @implements TX-3
   static getCurrentClient(): DBConnection | null {
     return this.getCurrentConnection();
   }
@@ -3380,20 +3216,8 @@ export abstract class DBModel {
    *
    * @param func - Function to execute with writer connection
    * @returns Result of the function
-   *
-   * @example
-   * ```typescript
-   * // Read from writer to avoid replication lag
-   * const user = await DBModel.withWriter(async () => {
-   *   return await User.findOne([[User.id, 1]]);
-   * });
-   *
-   * // Write operations throw an error
-   * await DBModel.withWriter(async () => {
-   *   await User.create([[User.name, 'Error']]);  // Throws WriteInReadOnlyContextError
-   * });
-   * ```
    */
+  // @implements RW-3
   static async withWriter<R>(func: () => Promise<R>): Promise<R> {
     // Check if already in a transaction (transaction takes precedence)
     if (this._getTransactionContext().getStore()) {
@@ -3409,9 +3233,10 @@ export abstract class DBModel {
     }
 
     const context: WriterContext = { readonly: true };
-    // The SCP route picks its pool from the SCP writer scope, not this v1 marker, so enter both: without
-    // the SCP scope every read inside withWriter went to the reader on the SCP route (#355).
-    return wCtx.run(context, () => scpWithWriter(func));
+    // The SCP route picks its pool from the SCP writer scope of this class's context, the v1 route from this
+    // marker: both are entered, and neither reaches the reads of another database.
+    const rt = this._getScpRuntime();
+    return wCtx.run(context, () => (rt !== null ? rt.ctx.withWriter(func) : scpWithWriter(func)));
   }
 
   // ============================================
@@ -3421,57 +3246,25 @@ export abstract class DBModel {
   /**
    * Create an independent database base class.
    * Use this to connect to multiple databases with isolated configurations.
+   * The connections, limits and writer settings are the class's own; middlewares are shared by every class.
    *
    * @param config - Database configuration
    * @param options - Configuration options (writerConfig, limits, etc.)
    * @returns A new DBModel subclass with its own connection pool
-   *
-   * @example
-   * ```typescript
-   * // Create separate base classes for different databases
-   * const BaseDB = DBModel.createDBBase({
-   *   host: 'base-db.example.com',
-   *   database: 'base_db',
-   * }, {
-   *   writerConfig: { host: 'base-db-writer.example.com', database: 'base_db' },
-   * });
-   *
-   * const CmsDB = DBModel.createDBBase({
-   *   host: 'cms-db.example.com',
-   *   database: 'cms_db',
-   * });
-   *
-   * // Define models using appropriate base class
-   * @model('users')
-   * class UserModel extends BaseDB {
-   *   @column.number() id?: number;
-   * }
-   *
-   * @model('articles')
-   * class ArticleModel extends CmsDB {
-   *   @column.number() id?: number;
-   * }
-   *
-   * // Each base class has independent transactions
-   * await BaseDB.transaction(async () => {
-   *   await User.create([[User.name, 'John']]);
-   * });
-   * ```
    */
+  // @implements MDB-1, GEN-6
   static createDBBase(
     config: DBConfig,
     options?: DBConfigOptions
   ): typeof DBModel {
-    // Create dedicated AsyncLocalStorage instances for this base class
-    const baseTransactionContext = new AsyncLocalStorage<TransactionContext>();
-    const baseWriterContext = new AsyncLocalStorage<WriterContext>();
+    // Dedicated contexts for this base class
+    const baseTransactionContext = new AsyncSlot<TransactionContext>();
+    const baseWriterContext = new AsyncSlot<WriterContext>();
 
     // Create dedicated handler for this base class
     const handler = new DBHandler(config, {
       writerConfig: options?.writerConfig,
       logger: options?.logger,
-      useWriterAfterTransaction: options?.useWriterAfterTransaction,
-      writerStickyDuration: options?.writerStickyDuration,
     });
 
     // Create the base class with minimal overrides
@@ -3484,27 +3277,19 @@ export abstract class DBModel {
         findHardLimit: options?.findHardLimit,
         hasManyHardLimit: options?.hasManyHardLimit,
       };
-      protected static _configOptions: DBConfigOptions = {
-        useWriterAfterTransaction: options?.useWriterAfterTransaction ?? true,
-        writerStickyDuration: options?.writerStickyDuration ?? 5000,
-        ...options,
-      };
-      protected static _writerSticky: WriterStickyClock = new WriterStickyClock({
-        useWriterAfterTransaction: options?.useWriterAfterTransaction ?? true,
-        writerStickyDuration: options?.writerStickyDuration ?? 5000,
-      });
+      protected static _configOptions: DBConfigOptions = { ...options };
       // Phase F-2 (#105): this base class gets its OWN SCP runtime slot (built lazily from ITS config),
       // isolated from DBModel's default-config runtime and from other base classes — otherwise a
       // sqlite/mysql base would inherit DBModel's shared pg runtime and route its SQL to the wrong DB.
       protected static _scpRuntime: RuntimeContext | null | false = null;
 
       // Override to use this base class's transaction context
-      protected static _getTransactionContext(): AsyncLocalStorage<TransactionContext> {
+      protected static _getTransactionContext(): ContextStore<TransactionContext> {
         return baseTransactionContext;
       }
 
       // Override to use this base class's writer context
-      protected static _getWriterContext(): AsyncLocalStorage<WriterContext> {
+      protected static _getWriterContext(): ContextStore<WriterContext> {
         return baseWriterContext;
       }
 
@@ -3529,12 +3314,8 @@ export abstract class DBModel {
    * Reload this instance from the database
    * @param forUpdate - If true, lock the row for update
    * @returns Reloaded instance or null if not found
-   *
-   * @example
-   * ```typescript
-   * await user.reload();
-   * ```
    */
+  // @implements CRUD-10
   async reload(forUpdate: boolean = false): Promise<this | null> {
     const ModelClass = this._modelClass;
     const pkey = this.getPkey();
