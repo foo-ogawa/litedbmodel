@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
 	sqlited "modernc.org/sqlite"
 )
@@ -257,8 +256,6 @@ func TestBeginStatementsPerDialect(t *testing.T) {
 	}{
 		{"postgres", IsolationNone, []string{"BEGIN"}},
 		{"postgres", IsolationSerializable, []string{"BEGIN ISOLATION LEVEL SERIALIZABLE"}},
-		{"mysql", IsolationRepeatableRead, []string{"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", "BEGIN"}},
-		{"mysql", IsolationNone, []string{"BEGIN"}},
 	}
 	for _, c := range cases {
 		got, err := beginStatements(c.dialect, c.iso)
@@ -291,13 +288,6 @@ func TestRetryableClassification(t *testing.T) {
 	if !isRetryableTxError(&pgconn.PgError{Code: "40P01", Message: "deadlock"}) {
 		t.Errorf("PG 40P01 must be retryable")
 	}
-	// Typed MySQL deadlock / lock-wait errno (via *mysql.MySQLError).
-	if !isRetryableTxError(&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}) {
-		t.Errorf("MySQL 1213 must be retryable")
-	}
-	if !isRetryableTxError(&gomysql.MySQLError{Number: 1205, Message: "Lock wait timeout"}) {
-		t.Errorf("MySQL 1205 must be retryable")
-	}
 	// String fallback (a re-surfaced SqlFailure without a number, read by its phrasing).
 	if !isRetryableTxError(&SqlFailure{Kind: KindDriverError, Policy: "fail", Msg: "could not serialize access due to concurrent update (SQLSTATE 40001)"}) {
 		t.Errorf("SQLSTATE-40001 message must be retryable")
@@ -323,38 +313,17 @@ func TestRetryableClassification(t *testing.T) {
 func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 	// mapSqliteError treats a non-SQLite error as a live-DB error and wraps it (wrapped: err).
 	pgMapped := mapSqliteError(&pgconn.PgError{Code: "40001", Message: "could not serialize"})
-	myMapped := mapSqliteError(&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"})
 
 	// errors.As must traverse the mapped SqlFailure → its wrapped concrete driver error.
 	var pg *pgconn.PgError
 	if !errors.As(error(pgMapped), &pg) || pg.Code != "40001" {
 		t.Fatalf("mapped PG failure must expose the concrete *pgconn.PgError via Unwrap(): got %v", pg)
 	}
-	var my *gomysql.MySQLError
-	if !errors.As(error(myMapped), &my) || my.Number != 1213 {
-		t.Fatalf("mapped MySQL failure must expose the concrete *mysql.MySQLError via Unwrap(): got %v", my)
-	}
-
-	// A mapped failure is decided by its number: 40001 / 1213 are retryable, and a 1062 / 23505 is
-	// NOT, even when its text reads like a deadlock (the text is not read for a numbered failure).
 	if !isRetryableTxError(error(pgMapped)) {
 		t.Errorf("mapped PG 40001 must be retryable by its number")
 	}
-	if !isRetryableTxError(error(myMapped)) {
-		t.Errorf("mapped MySQL 1213 must be retryable by its number")
-	}
 	if isRetryableTxError(error(mapSqliteError(&pgconn.PgError{Code: "23505", Message: "unique (deadlock detected)"}))) {
 		t.Errorf("mapped PG 23505 (unique) must NOT be retryable")
-	}
-	dup := mapSqliteError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry 'Deadlock found 1213' for key 'users.email'"})
-	if isRetryableTxError(error(dup)) {
-		t.Errorf("mapped MySQL 1062 must NOT be retryable, whatever its text")
-	}
-	if !IsConnectionError(mapSqliteError(&gomysql.MySQLError{Number: 4031, Message: "The client was disconnected by the server because of inactivity."})) {
-		t.Errorf("MySQL 4031 must be a connection error")
-	}
-	if IsConnectionError(error(mapSqliteError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry 'connection closed'"}))) {
-		t.Errorf("mapped MySQL 1062 must NOT be a connection error, whatever its text")
 	}
 }
 
@@ -369,9 +338,6 @@ func TestMapSqliteErrorKindsLiveDbFailuresByNumber(t *testing.T) {
 		{&pgconn.PgError{Code: "23503", Message: "insert or update violates foreign key constraint"}, KindForeignKeyViolation},
 		{&pgconn.PgError{Code: "40001", Message: "could not serialize access"}, KindRetryable},
 		{&pgconn.PgError{Code: "42P01", Message: "relation does not exist"}, KindDriverError},
-		{&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry '1' for key 'PRIMARY'"}, KindConstraintViolation},
-		{&gomysql.MySQLError{Number: 1452, Message: "Cannot add or update a child row"}, KindForeignKeyViolation},
-		{&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}, KindRetryable},
 	}
 	for _, c := range cases {
 		f := mapSqliteError(c.err)

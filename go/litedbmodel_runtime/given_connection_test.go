@@ -34,9 +34,6 @@ func givenDatabases() []givenDatabase {
 		{"postgres", pgConfOf, func(c DBConfig) (*sql.DB, error) {
 			return sql.Open("pgx", fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", c.User, c.Password, c.Host, c.Port, c.Database))
 		}, "SELECT pg_backend_pid() AS s"},
-		{"mysql", mysqlConfOf, func(c DBConfig) (*sql.DB, error) {
-			return sql.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?clientFoundRows=true", c.User, c.Password, c.Host, c.Port, c.Database))
-		}, "SELECT CONNECTION_ID() AS s"},
 	}
 }
 

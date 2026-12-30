@@ -6,7 +6,7 @@ use crate::cell::WireValue;
 use crate::connection_routing::ConfigDialect;
 use crate::driver::{forwarding_tx, forwarding_tx_no_begin, Driver, PreparedStatement, RunInfo};
 use crate::errors::SqlFailure;
-use crate::mysql_returning::tx_effect;
+use crate::tx_options::tx_effect;
 use crate::seam::{for_driver, TxConnection};
 use crate::value::{Row, Value};
 use crate::value_codec::sent_params;

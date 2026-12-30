@@ -191,22 +191,17 @@ func statementOf(sql string, params []wire.WireValue, parts []wire.WireValue) (s
 // rendered after the statement is final ([renderPlaceholders]).
 // @implements GEN-15, SQL-1, SQL-2
 func prepared(sql string, params []wire.WireValue, dialect string) (string, []any) {
-	return finalOf(sql, len(params), dialect, func(i int) any { return leafParam(params[i], dialect) }, func(i int) []any { return listArgs(params[i]) })
+	return finalOf(sql, len(params), dialect, func(i int) any { return leafParam(params[i], dialect) })
 }
 
-// finalOf is a statement with n params as the driver takes it: its lists laid out ([laidOut]), the scales of a batch written
-// ([scaled]), and the text rendered. one is the arg of a param, and list are those of a list a part takes.
+// finalOf renders placeholders and binds the arguments in order.
 // @implements GEN-15, SQL-1, SQL-2
-func finalOf(sql string, n int, dialect string, one func(int) any, list func(int) []any) (string, []any) {
-	if text, marked := strings.CutPrefix(sql, listMark); marked {
-		text, args := laidOut(text, one, list)
-		return scaled(text, args), args // of MySQL, which takes a ? as it is
-	}
+func finalOf(sql string, n int, dialect string, one func(int) any) (string, []any) {
 	args := make([]any, n)
 	for i := range args {
 		args[i] = one(i)
 	}
-	return renderPlaceholders(scaled(sql, args), dialect), args
+	return renderPlaceholders(sql, dialect), args
 }
 
 // listArgs are the values of a list as the driver takes each; none of one that was left out.
@@ -311,7 +306,7 @@ func conditioned(call *MethodCall, site methodSite, sql string, params, parts []
 		}
 		return leafParam(param(i), dialect)
 	}
-	text, args := finalOf(sql[:at]+word+strings.Join(call.conds, " AND ")+sql[at:], len(params)+added, dialect, one, func(i int) []any { return listArgs(param(i)) })
+	text, args := finalOf(sql[:at]+word+strings.Join(call.conds, " AND ")+sql[at:], len(params)+added, dialect, one)
 	return text, args, nil
 }
 
@@ -674,13 +669,9 @@ func omitNull(value *wire.WireValue, path string) {
 }
 
 // leafParam converts ONE wire param to a driver-bindable arg: a scalar binds via [driverValue]; a list binds on
-// PostgreSQL as a NATIVE array (`= ANY($1)`), and on MySQL/SQLite as ONE JSON array string (the `json_each(?)` /
-// `JSON_TABLE(?)` contract), MySQL's numbers as [mysqlValue] gives them.
+// PostgreSQL as a native array and on SQLite as a JSON array.
 // @implements SQL-2
 func leafParam(p wire.WireValue, dialect string) any {
-	if dialect == "mysql" && p.IsList() {
-		p, _ = mysqlValue(p, 2)
-	}
 	if dialect == "sqlite" && p.IsList() {
 		return string(appendSQLiteList(nil, p, 2))
 	}
@@ -692,7 +683,7 @@ func leafParam(p wire.WireValue, dialect string) any {
 
 // appendSQLiteList is the JSON of a list param of SQLite, written as [appendJSON] writes it, but for a NaN or an infinity
 // of an element, or of a field or cell of one, which [appendJSON] writes as no JSON: an infinity is a number past every
-// double, which SQLite reads as one, and NaN is null, as TypeScript writes them. depth is as in [mysqlValue].
+// double, which SQLite reads as one, and NaN is null, as TypeScript writes them.
 // @implements SQL-2, COL-3
 func appendSQLiteList(b []byte, w wire.WireValue, depth int) []byte {
 	if f, ok := w.ReadFloat(); ok {
@@ -729,56 +720,6 @@ func appendSQLiteList(b []byte, w wire.WireValue, depth int) []byte {
 		return append(b, '}')
 	}
 	return appendJSON(b, w)
-}
-
-// mysqlValue is a value of a list param as MySQL takes it out of JSON, and whether that is another value: MySQL rounds
-// a fraction it reads as a number, so a float goes as its text. depth is how many lists and rows are still looked into —
-// the list, and the fields or cells of its elements: one deeper is part of a document. NaN and the infinities, which
-// MySQL cannot store, stay numbers, which no JSON text holds, and the statement fails.
-// @implements SQL-2, COL-3
-func mysqlValue(v wire.WireValue, depth int) (wire.WireValue, bool) {
-	// An integer, or a whole float that is written as one ([driverValue]), is read as it is.
-	if _, ok := v.ReadInt(); ok {
-		return v, false
-	}
-	if f, ok := v.ReadFloat(); ok {
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return v, false
-		}
-		return wire.WireStr(strconv.FormatFloat(f, 'g', -1, 64)), true
-	}
-	if depth == 0 {
-		return v, false
-	}
-	switch {
-	case v.IsList():
-		var items []wire.WireValue
-		for i, e := range v.Items {
-			if other, ok := mysqlValue(e, depth-1); ok {
-				if items == nil {
-					items = slices.Clone(v.Items)
-				}
-				items[i] = other
-			}
-		}
-		if items != nil {
-			return wire.WireListOf(items), true
-		}
-	case v.IsRow():
-		var entries []wire.WireField
-		for i, f := range v.Entries {
-			if other, ok := mysqlValue(f.Val, depth-1); ok {
-				if entries == nil {
-					entries = slices.Clone(v.Entries)
-				}
-				entries[i].Val = other
-			}
-		}
-		if entries != nil {
-			return wire.WireRowOf(entries), true
-		}
-	}
-	return v, false
 }
 
 // ── Render-layer placeholder resolution ──────────────────────────────

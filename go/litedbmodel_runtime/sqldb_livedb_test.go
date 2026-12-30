@@ -62,7 +62,6 @@ func TestATimeColumnReadsAsTheDatabasesTextLive(t *testing.T) {
 		second string // a TIME of MySQL is a span, which may be negative and pass a day
 	}{
 		{"postgres", openPgIso, pgConfOf, "23:59:59"},
-		{"mysql", openPhaseCMysql, mysqlConfOf, "-26:00:01"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			db := c.open(t)

@@ -31,13 +31,3 @@ func PostgresDSN() string {
 		envOr("TEST_DB_HOST", "localhost"), envOr("TEST_DB_PORT", "5433"),
 		envOr("TEST_DB_NAME", "testdb"))
 }
-
-// MysqlDSN builds the go-sql-driver DSN for the bench MySQL. `parseTime` is off: the cells decode
-// DATETIME as the driver's raw bytes, matching what the other languages' cells hold.
-// @implements BENCH-1
-func MysqlDSN() string {
-	return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?multiStatements=false",
-		envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"),
-		envOr("TEST_MYSQL_HOST", "127.0.0.1"), envOr("TEST_MYSQL_PORT", "3307"),
-		envOr("TEST_MYSQL_DB", "testdb"))
-}

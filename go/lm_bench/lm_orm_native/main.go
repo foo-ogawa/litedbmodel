@@ -88,8 +88,6 @@ func openSeeded() (*sql.DB, error) {
 		}
 	case "postgres":
 		db, err = rt.OpenPostgres(setup.PostgresDSN())
-	case "mysql":
-		db, err = rt.OpenMysql(setup.MysqlDSN())
 	default:
 		return nil, fmt.Errorf("unknown bench dialect %q", benchDialect)
 	}

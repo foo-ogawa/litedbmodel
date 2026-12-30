@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"testing"
-
-	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/internal/wire"
 )
 
 // passthroughTable makes `tbl` on a live database with one row of (bytes 0x00 0x01 0xff, 'abc', 5, a time, NULL).
@@ -34,35 +32,6 @@ func TestPassthroughColumnsLivePG(t *testing.T) {
 	passthroughTable(t, db, tbl, "(data BYTEA, label TEXT, n BIGINT, at TIMESTAMP, none BYTEA)",
 		"INSERT INTO "+tbl+" VALUES (decode('0001ff', 'hex'), 'abc', 5, '2024-06-15 10:30:00', NULL)")
 	checkPassthrough(t, "postgres", passthroughRead(t, db, "postgres", tbl))
-}
-
-// A passthrough column on live MySQL: a BLOB as base64, VARCHAR as it is, a BIGINT as its digits, a DATETIME as the
-// datetime column reads it, NULL.
-// @verifies GEN-12
-func TestPassthroughColumnsLiveMySQL(t *testing.T) {
-	db, tbl := openMysqlReturning(t)
-	passthroughTable(t, db, tbl, "(data BLOB, label VARCHAR(16), n BIGINT, at DATETIME, none VARBINARY(8))",
-		"INSERT INTO "+tbl+" VALUES (UNHEX('0001FF'), 'abc', 5, '2024-06-15 10:30:00', NULL)")
-	checkPassthrough(t, "mysql", passthroughRead(t, db, "mysql", tbl))
-}
-
-// A write on MySQL that returns the primary keys of its rows, with a passthrough column in what it returns: the spec of
-// the statement holds both, and the BLOB of the rows it returns is read as base64.
-// @verifies GEN-12, CRUD-4-1
-func TestPassthroughInTheRowsAWriteReturnsLiveMySQL(t *testing.T) {
-	db, tbl := openMysqlReturning(t)
-	passthroughTable(t, db, tbl, "(id INT PRIMARY KEY, data BLOB, state VARCHAR(8))",
-		"INSERT INTO "+tbl+" VALUES (1, UNHEX('0001FF'), 'open'), (2, UNHEX('6869'), 'done')")
-	cast := wire.WireRowOf([]wire.WireField{{Key: "passthrough", Val: wire.WireListOf([]wire.WireValue{wire.WireStr("data")})}})
-	opts := wire.WireRowOfFields([]wire.WireField{{Key: "db", Val: wire.WireNull()}, {Key: "parts", Val: wire.WireNull()}, {Key: "guard", Val: wire.WireNull()}, {Key: "cast", Val: cast}})
-	keys := myretPlan{before: myretRead("SELECT id, data FROM "+tbl+" WHERE state = ?", " ORDER BY id FOR UPDATE", myretParams("open")...)}.row()
-	tx, err := db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	got, err := myretIn(tx, "UPDATE "+tbl+" SET state = ? WHERE state = ?", myretParams("claimed", "open"), keys, &opts)
-	myretExpect(t, "the rows it returns", got, err, []map[string]string{{"id": "1", "data": "AAH/"}})
 }
 
 // A PostgreSQL bytea of no declared type is its base64 text, of an array too: of SQL written by hand, on the pool and on a

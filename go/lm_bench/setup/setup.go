@@ -34,37 +34,10 @@ type Doc struct {
 	// value out: two cells binding different values do different work even on identical SQL, which is
 	// precisely what a rows/op check cannot see.
 	Inputs map[string]map[string]any `json:"inputs,omitempty"`
-	// Recover holds, per op, one entry per statement in Ops: the MySQL RETURNING recovery, or nil
-	// where the statement needs none. Absent for PostgreSQL and SQLite. Derived from the captured
-	// write by the library's own buildMysqlReselect (benchmark/crosslang/derive-ops.ts →
-	// src/scp/makesql/mysql-returning.ts), never hand-copied.
-	Recover map[string][]*Recovery `json:"recover,omitempty"`
 	// BatchColumns is, per batch-write op, the columns its statement reads. PostgreSQL's UNNEST binds
 	// one array PER COLUMN, so the order is the statement's; MySQL and SQLite read one JSON payload by
 	// name, so for them it is a set.
 	BatchColumns map[string][]string `json:"batchColumns,omitempty"`
-}
-
-// Recovery is how the key of the row a MySQL write wrote is got: run WriteSQL, then SelectSQL with the params of the write at
-// Binds. With an IDColumn the insert id is the row, and nothing is read. All of it is ONE logical statement — what the
-// runtime's seam counts — the OpRecovery of benchmark/crosslang/derive-ops.ts.
-// @implements BENCH-1
-type Recovery struct {
-	WriteSQL  string `json:"writeSql"`
-	SelectSQL string `json:"selectSql"`
-	Binds     []int  `json:"binds"`
-	IDColumn  string `json:"idColumn"`
-}
-
-// Recovery returns the recovery for statement i of op, or nil when the database executes the declared
-// RETURNING itself (every PostgreSQL and SQLite statement, and most MySQL ones).
-// @implements BENCH-1
-func (d Doc) Recovery(op string, i int) *Recovery {
-	rs := d.Recover[op]
-	if i >= len(rs) {
-		return nil
-	}
-	return rs[i]
 }
 
 // Columns is the batch column list for op — a HARD failure when absent, since binding a batch write

@@ -47,7 +47,7 @@ use crate::connection_routing::{
 };
 use crate::driver::{intern_wire_keys, Driver, PreparedStatement, RunInfo, SqliteDriver};
 use crate::errors::SqlFailure;
-use crate::mysql_returning::tx_effect;
+use crate::tx_options::tx_effect;
 use crate::postgres_tls::PgTls;
 use crate::seam::{ReadSpec, TxConnection};
 

@@ -40,7 +40,6 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql" // plain MySQL driver (registered as "mysql") — NOT the runtime's mysql-scp
 	_ "github.com/jackc/pgx/v5/stdlib" // plain Postgres driver (registered as "pgx")
 	_ "modernc.org/sqlite"             // PURE-GO sqlite driver (registered as "sqlite")
 )
@@ -219,32 +218,9 @@ func (c *cell) exec(sqlText string, args ...any) (int64, error) {
 // writeReturningID runs a write that hands back the id of the row it wrote — the ` RETURNING id` the
 // generated code asks for at every id-chaining write (benchmark/crosslang/behaviors.ts).
 // The baseline issues the SAME statement and reads the SAME row back, so the two surfaces do equal work.
-//
-// `rec` is the artifact's recovery for this statement: nil wherever the database executes the RETURNING
-// itself, and on MySQL — which cannot parse it — the write with the clause stripped plus the keyed
-// SELECT that recovers the written rows. Both come from the library's own `buildMysqlReselect`
-// (benchmark/crosslang/derive-ops.ts), so the baseline issues exactly what the runtime issues instead of
-// a hand-copied guess at it. The recovery is part of the SAME logical statement: the runtime's own seam
-// counts a MySQL RETURNING write as ONE (it issues the recovery below the seam) while counting the row
-// it recovers, so this tallies the rows without bumping the statement count a second time.
 // @implements BENCH-1
-func (c *cell) writeReturningID(sqlText string, rec *setup.Recovery, args ...any) (int64, error) {
-	if rec == nil {
-		return one(query(c, scanID, sqlText, args...))
-	}
-	insertID, err := c.exec(rec.WriteSQL, args...)
-	if err != nil {
-		return 0, err
-	}
-	if rec.IDColumn != "" {
-		c.rows++
-		return insertID, nil
-	}
-	bound := make([]any, len(rec.Binds))
-	for i, at := range rec.Binds {
-		bound[i] = args[at]
-	}
-	return one(recoverRows(c, scanID, rec.SelectSQL, bound...))
+func (c *cell) writeReturningID(sqlText string, args ...any) (int64, error) {
+	return one(query(c, scanID, sqlText, args...))
 }
 
 // one is the id of the row a write gives back; none is a failure.
@@ -282,10 +258,8 @@ func openSeeded(dialect string) *cell {
 		}
 	case "postgres":
 		db, err = sql.Open("pgx", setup.PostgresDSN())
-	case "mysql":
-		db, err = sql.Open("mysql", setup.MysqlDSN())
 	default:
-		panic(fmt.Sprintf("unknown dialect %q (sqlite|postgres|mysql)", dialect))
+		panic(fmt.Sprintf("unknown dialect %q (sqlite|postgres)", dialect))
 	}
 	if err != nil {
 		panic(fmt.Sprintf("open %s: %v", dialect, err))
@@ -763,7 +737,6 @@ func (c *cell) mustOp(doc setup.Doc, name string, in input) {
 // @implements BENCH-1
 func (c *cell) statements(doc setup.Doc, name string, in input) (err error) {
 	sqlList := doc.Ops[name]
-	rec := func(i int) *setup.Recovery { return doc.Recovery(name, i) }
 	switch name {
 	case "findAll":
 		benchSink, err = query(c, scanUser, sqlList[0])
@@ -797,12 +770,12 @@ func (c *cell) statements(doc setup.Doc, name string, in input) (err error) {
 		_, err = c.exec(sqlList[0], in.Str("name"), in.Int("id"))
 	case "upsert":
 		// The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-		benchSink, err = c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		benchSink, err = c.writeReturningID(sqlList[0], in.Str("email"), in.Str("name"))
 	case "createMany", "upsertMany", "updateMany":
 		// The SAME 10 records the native module writes, bound the way the statement asks for them.
 		_, err = c.exec(sqlList[0], c.batchParams(sqlList[0], doc.Columns(name), in.records)...)
 	case "nestedCreate", "nestedUpsert":
-		uid, err := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		uid, err := c.writeReturningID(sqlList[0], in.Str("email"), in.Str("name"))
 		if err != nil {
 			return err
 		}
@@ -814,7 +787,7 @@ func (c *cell) statements(doc setup.Doc, name string, in input) (err error) {
 		}
 		_, err = c.exec(sqlList[1], in.Str("title"), in.Int("id"))
 	case "delete":
-		uid, err := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		uid, err := c.writeReturningID(sqlList[0], in.Str("email"), in.Str("name"))
 		if err != nil {
 			return err
 		}

@@ -16,7 +16,6 @@ mod leaves;
 mod livedb;
 mod method_values;
 pub mod middleware;
-mod mysql_returning;
 #[cfg(feature = "livedb")]
 mod postgres_tls;
 mod query;

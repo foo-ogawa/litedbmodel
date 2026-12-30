@@ -153,9 +153,9 @@ const ROOT_FILES = [
   'vitest.config.ts',
 ];
 
-/** Tracked files that are legitimately empty. A python package marker carries no content by design. */
+/** Tracked files that are legitimately empty. */
 // @implements CI-2
-const EMPTY_FILES = ['python/orm_bench_sdk/__init__.py', 'python/tests/userrepo/__init__.py'];
+const EMPTY_FILES = [];
 
 /** git's hash of the empty blob — every zero-byte file in the index has exactly this one. */
 // @implements CI-2

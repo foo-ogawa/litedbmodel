@@ -145,7 +145,7 @@ func TestPoolFactoryConnectTimeoutBoundsStalledServer(t *testing.T) {
 	for _, tc := range []struct {
 		driver  string
 		factory PoolFactory
-	}{{"postgres", PgPoolFactory()}, {"mysql", MysqlPoolFactory()}} {
+	}{{"postgres", PgPoolFactory()}} {
 		t.Run(tc.driver+"/bounded", func(t *testing.T) {
 			done, stop := connectStalled(t, tc.driver, tc.factory, timeoutMs)
 			defer stop()
@@ -203,7 +203,6 @@ func TestDriverConfigsDialWithKeepAlive(t *testing.T) {
 			}
 			return dialFunc(connConfig.DialFunc)
 		},
-		"mysql": func(c ResolvedConnectionConfig) dialFunc { return mysqlConfig(c).DialFunc },
 	}
 	for driver, dialerFor := range dialers {
 		for _, keepAlive := range []bool{true, false} {
@@ -1223,9 +1222,9 @@ func TestSetConfigAcceptsAFieldTheDriverHasNoUseFor(t *testing.T) {
 }
 
 // postgres.ssl on another database fails SetConfig and CreateDBBase, on the reader and on the writer.
-func TestGoPostgresSSLOnMysqlOrSqliteFails(t *testing.T) {
+func TestGoPostgresSSLOnSqliteFails(t *testing.T) {
 	resetDBModel(t)
-	for _, driver := range []string{"mysql", "sqlite"} {
+	for _, driver := range []string{"sqlite"} {
 		plain := DBConfig{Driver: driver, Host: "127.0.0.1", Port: 1, Database: ":memory:"}
 		tls := plain
 		tls.Postgres = &PostgresOptions{SSL: &PostgresSSL{}}
@@ -1553,7 +1552,7 @@ func TestTimeoutOfDBConfigAndConnectTimeoutMillis(t *testing.T) {
 		t.Errorf("ConnectTimeoutMillis 0: wait = %d ms, want 0 (no limit)", got)
 	}
 	// A max of 0: 10 connections, and no limit (database/sql's 0) for MySQL.
-	for driver, want := range map[string]int{"": 10, "postgres": 10, "mysql": 0} {
+	for driver, want := range map[string]int{"": 10, "postgres": 10} {
 		if got := resolveConnectionConfig(toConnectionConfig(DBConfig{Driver: driver, Max: &zero})).MaxPool; got != want {
 			t.Errorf("Max 0 with driver %q: MaxPool = %d, want %d", driver, got, want)
 		}

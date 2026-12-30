@@ -32,16 +32,13 @@ The public API of the Go runtime (`github.com/foo-ogawa/litedbmodel/go/v2/litedb
 - [LoggerOptions](classes/LoggerOptions.md)
 - [RawResult](classes/RawResult.md)
 - [RawExecuteOptions](classes/RawExecuteOptions.md)
-- [MysqlOptions](classes/MysqlOptions.md)
-- [MysqlSSL](classes/MysqlSSL.md)
 - [PostgresOptions](classes/PostgresOptions.md)
+- [PostgresSSL](classes/PostgresSSL.md)
 - [F\_\_ExecOptions](classes/F__ExecOptions.md)
 - [F\_\_StatementPart](classes/F__StatementPart.md)
 - [F\_\_PartItem](classes/F__PartItem.md)
 - [F\_\_CapGuard](classes/F__CapGuard.md)
 - [F\_\_CastColumns](classes/F__CastColumns.md)
-- [F\_\_WrittenKeys](classes/F__WrittenKeys.md)
-- [F\_\_KeyRead](classes/F__KeyRead.md)
 - [F\_\_TransactionOptions](classes/F__TransactionOptions.md)
 - [Field](classes/Field.md)
 - [Reader](classes/Reader.md)
@@ -255,20 +252,6 @@ type MethodFn = MethodHook
 Defined in: [middleware.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/middleware.go)
 
 MethodFn is the method hook [MiddlewareConfig] carries — identical to [MethodHook].
-
-***
-
-### PostgresSSL
-
-```go
-type PostgresSSL MysqlSSL
-```
-
-Defined in: [postgres_options.go](https://github.com/foo-ogawa/litedbmodel/blob/main/go/litedbmodel_runtime/postgres_options.go)
-
-PostgresSSL is the TLS of a PostgreSQL connection, with the fields of [MysqlSSL]. CA, Cert and Key are PEM;
-a nil CA is the system's roots. The certificate and the host name it names are checked unless the field says
-false.
 
 ***
 
@@ -698,7 +681,6 @@ IsolationSerializable — the strongest level; concurrent txs serialize (PG rais
 - [Numeral](functions/Numeral.md)
 - [LikeText](functions/LikeText.md)
 - [OpenPostgres](functions/OpenPostgres.md)
-- [OpenMysql](functions/OpenMysql.md)
 - [RunMethod](functions/RunMethod.md)
 - [WithMiddlewareScope](functions/WithMiddlewareScope.md)
 - [WithEmptyMiddlewareScope](functions/WithEmptyMiddlewareScope.md)
@@ -709,7 +691,6 @@ IsolationSerializable — the strongest level; concurrent txs serialize (PG rais
 - [RawExecute](functions/RawExecute.md)
 - [RawQuery](functions/RawQuery.md)
 - [PgPoolFactory](functions/PgPoolFactory.md)
-- [MysqlPoolFactory](functions/MysqlPoolFactory.md)
 - [Query](functions/Query.md)
 - [WriteSQL](functions/WriteSQL.md)
 - [WriteReturning](functions/WriteReturning.md)

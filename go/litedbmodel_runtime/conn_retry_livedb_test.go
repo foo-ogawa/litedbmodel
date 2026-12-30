@@ -222,25 +222,6 @@ func TestTxRetryAfterKilledPoolLive_postgres(t *testing.T) {
 		"CREATE TABLE %s (id serial PRIMARY KEY, label text NOT NULL)", "INSERT INTO %s (label) VALUES ($1)")
 }
 
-// @verifies TX-11-01, FR-032-02
-func TestTxRetryAfterKilledPoolLive_mysql(t *testing.T) {
-	if !txIsoEnabled() {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up)")
-	}
-	dsn := func(addr string) string {
-		return fmt.Sprintf("%s:%s@tcp(%s)/%s", envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"), addr, envOr("TEST_MYSQL_DB", "testdb"))
-	}
-	upstream := net.JoinHostPort(envOr("TEST_MYSQL_HOST", "127.0.0.1"), envOr("TEST_MYSQL_PORT", "3307"))
-	admin, err := OpenMysql(dsn(upstream))
-	if err != nil {
-		t.Fatalf("mysql admin: %v", err)
-	}
-	defer admin.Close()
-	txRetryAfterKilledPool(t, "mysql", func(addr string) (*sql.DB, error) { return OpenMysql(dsn(addr)) }, upstream, admin,
-		"SELECT CONNECTION_ID()", "KILL %d",
-		"CREATE TABLE %s (id int AUTO_INCREMENT PRIMARY KEY, label varchar(32) NOT NULL)", "INSERT INTO %s (label) VALUES (?)")
-}
-
 // A REAL pg_terminate_backend on the transaction's own connection, with no proxy: the server answers the
 // statement in flight with `FATAL 57P01 terminating connection due to administrator command` and closes the
 // connection — what a restart or a failover sends. That is a connection error ([IsConnectionError]), so the

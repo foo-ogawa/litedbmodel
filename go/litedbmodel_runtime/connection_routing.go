@@ -115,9 +115,6 @@ type ConnectionConfig struct {
 	// Charset is the MySQL connection character set (sent when the connection is made). On PostgreSQL only
 	// UTF8 is accepted. "" ⇒ unset.
 	Charset string
-	// Mysql holds the TLS and public key settings of a MySQL connection. On another driver it makes
-	// BuildRoutingConfig fail.
-	Mysql *MysqlOptions
 	// Postgres holds the TLS settings of a PostgreSQL connection. On another driver, Postgres.SSL makes
 	// BuildRoutingConfig fail.
 	Postgres *PostgresOptions
@@ -143,7 +140,6 @@ type ResolvedConnectionConfig struct {
 	IdleTimeoutMillis           int
 	SearchPath                  string
 	Charset                     string
-	Mysql                       *MysqlOptions
 	Postgres                    *PostgresOptions
 }
 
@@ -184,7 +180,6 @@ func resolveConnectionConfig(config ConnectionConfig) ResolvedConnectionConfig {
 		IdleTimeoutMillis:           intOr(config.IdleTimeoutMillis, 10000),
 		SearchPath:                  config.SearchPath,
 		Charset:                     config.Charset,
-		Mysql:                       config.Mysql,
 		Postgres:                    config.Postgres,
 	}
 }
@@ -597,9 +592,6 @@ func BuildRoutingConfig(setups []ConnectionSetup) (BuiltRouting, error) {
 	}
 	// A TLS setting must not be dropped without notice: every setup is looked at before a pool is built.
 	for _, s := range setups {
-		if c := resolveConnectionConfig(s.Config); c.Mysql != nil && c.Driver != "mysql" {
-			return BuiltRouting{}, configFailure("Mysql settings (TLS, public key) apply to MySQL only (driver " + c.Driver + ")")
-		}
 		if c := resolveConnectionConfig(s.Config); c.Postgres != nil && c.Postgres.SSL != nil && c.Driver != "postgres" {
 			return BuiltRouting{}, configFailure("Postgres settings (TLS) apply to PostgreSQL only (driver " + c.Driver + ")")
 		}

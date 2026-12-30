@@ -309,6 +309,31 @@ fn tx_failure(message: &str) -> SqlFailure {
 
 // ── Unit tests (no DB) — the contract shapes ───────────────────────────────────
 
+/// Transaction state after a control statement, or None when it stays unchanged.
+// @implements TX-10
+pub(crate) fn tx_effect(sql: &str) -> Option<bool> {
+    let upper = sql.trim().trim_end_matches(';').to_ascii_uppercase();
+    let mut words = upper.split_ascii_whitespace();
+    match words.next()? {
+        "BEGIN" => Some(true),
+        "START" if words.next() == Some("TRANSACTION") => Some(true),
+        "COMMIT" | "ROLLBACK" => {
+            let mut tail = words.peekable();
+            if tail.peek() == Some(&"WORK") {
+                tail.next();
+            }
+            match (tail.next(), tail.next(), tail.next(), tail.next()) {
+                (None, None, None, None) | (Some("AND"), Some("NO"), Some("CHAIN"), None) => {
+                    Some(false)
+                }
+                (Some("AND"), Some("CHAIN"), None, None) => Some(true),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

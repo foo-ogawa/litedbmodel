@@ -78,3 +78,35 @@ func TestPostgresBitColumnsAreReadAsTheValuesTheyHold(t *testing.T) {
 		}
 	})
 }
+
+type bitRow struct{ id, flag, bits, wide any }
+
+var bitFields = []Field{
+	{Name: "id", Kind: "int"}, {Name: "flag", Kind: "bool", Nullable: true},
+	{Name: "bits", Kind: "int", Nullable: true}, {Name: "wide", Kind: "int", Nullable: true},
+}
+var seededBits = []bitRow{
+	{int64(1), true, int64(5), int64(math.MaxInt64)},
+	{int64(2), false, int64(0), int64(0)}, {id: int64(3)},
+}
+
+func readBitRow(r *Reader) (bitRow, error) {
+	field := func(index int) any {
+		var value any
+		var state int
+		if index == 1 {
+			value, state = r.Bool(index)
+		} else {
+			value, state = r.Int(index)
+		}
+		if state == Null {
+			return nil
+		}
+		if state != Value {
+			kind, _ := r.Describe(index)
+			return "wrong " + kind
+		}
+		return value
+	}
+	return bitRow{field(0), field(1), field(2), field(3)}, nil
+}

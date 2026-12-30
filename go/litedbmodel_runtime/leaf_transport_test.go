@@ -105,15 +105,6 @@ func TestLeafParam_ScalarBindsDirect(t *testing.T) {
 	}
 }
 
-// MySQL rounds a fraction it reads out of JSON as a number: one goes as its text, and an integer as it is.
-// @verifies SQL-2
-func TestLeafParam_MysqlListGivesAFractionAsItsText(t *testing.T) {
-	list := wire.WireListOf([]wire.WireValue{wire.WireInt(1), wire.WireFloat(1.5), wire.WireFloat(2), wire.WireStr("a"), wire.WireNull()})
-	if got, want := leafParam(list, "mysql"), `[1,"1.5",2,"a",null]`; got != want {
-		t.Fatalf("leafParam = %v, want %s", got, want)
-	}
-}
-
 // #207 — the leaf hands the central seam ONE statementIntent, derived from the statement's RUN MODE,
 // and [ExecutionContext.connectionFor] resolves the CONNECTION from it ([resolvePool]: write ⇒ the
 // writer pool). The branch that selects the SEAM is a DIFFERENT question: a RETURNING write runs on the

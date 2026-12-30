@@ -111,7 +111,7 @@ Set gives a column other values, before next: one for every record, or as many a
 [MethodCall.Where] binds: a time and a JSON document are text, and bytes are base64. The operation fails, with nothing sent,
 when the statement
 does not write the column or the value cannot be another one: SQL, a key of an updateMany, a column some records leave
-out, or a value MySQL gives the primary keys back by.
+out.
 
 #### Parameters
 

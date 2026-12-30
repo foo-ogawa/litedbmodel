@@ -613,7 +613,7 @@ func queryEach(ctx context.Context, query string, params []any, site methodSite,
 	reader := Reader{fields: fields, pos: make([]int, len(fields)), as: castsOf(declared, fields), bytea: dialect == "postgres"}
 	var args []any
 	if len(opts.parts) == 0 {
-		query, args = finalOf(query, len(params), dialect, func(i int) any { return directArg(params[i], dialect) }, func(i int) []any { return directList(params[i]) })
+		query, args = finalOf(query, len(params), dialect, func(i int) any { return directArg(params[i], dialect) })
 	} else {
 		sql, cells, ok := statementOf(query, cellsOf(params), opts.parts)
 		if !ok {
@@ -734,27 +734,6 @@ func directArg(p any, dialect string) any {
 		return string(append(text, ']'))
 	}
 	return leafParam(paramCell(p), dialect)
-}
-
-// directList is [listArgs] of p, a list of integers or of texts without a cell between.
-// @implements SQL-2
-func directList(p any) []any {
-	switch v := p.(type) {
-	case []int64:
-		return anyOf(v)
-	case []string:
-		return anyOf(v)
-	}
-	return listArgs(paramCell(p))
-}
-
-// @implements SQL-2
-func anyOf[T any](values []T) []any {
-	out := make([]any, len(values))
-	for i, v := range values {
-		out[i] = v
-	}
-	return out
 }
 
 // WriteSQL is the `writeSQL` leaf: it runs the write through the central run seam and returns the number of rows it wrote.

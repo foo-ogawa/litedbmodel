@@ -5,6 +5,7 @@ package litedbmodel_runtime
 
 import (
 	"context"
+	"os"
 	"testing"
 )
 
@@ -120,4 +121,13 @@ func TestGoPostgresSSLWriterConfigTakesItLive_postgres(t *testing.T) {
 	if err := DBModel.SetConfig(config, DBConfigOptions{WriterConfig: other}); err == nil {
 		t.Fatal("a writer whose own setting does not match connected")
 	}
+}
+
+func tlsPEM(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(tlsFile(name))
+	if err != nil {
+		t.Fatalf("read TLS fixture %s: %v", name, err)
+	}
+	return data
 }

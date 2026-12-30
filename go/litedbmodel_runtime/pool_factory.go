@@ -108,7 +108,7 @@ func pgConnConfig(c ResolvedConnectionConfig) (*pgx.ConnConfig, error) {
 	connConfig.ConnectTimeout = time.Duration(c.ConnectTimeoutMillis) * time.Millisecond
 	connConfig.DialFunc = tcpDialer(c).DialContext
 	if ssl := pgSSL(c); ssl != nil {
-		tlsConfig, err := (*MysqlSSL)(ssl).tlsConfig()
+		tlsConfig, err := ssl.tlsConfig()
 		if err != nil {
 			return nil, err
 		}

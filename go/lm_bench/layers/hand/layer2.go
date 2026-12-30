@@ -113,7 +113,7 @@ func inTransaction(ctx context.Context, db *sql.DB, query string, args ...any) e
 // Layer2 are the operations over a driver that answers from memory.
 // @implements BENCH-2
 func Layer2() map[string]func(context.Context) (any, error) {
-	db, mysql := replay.OpenDB(), replay.OpenMysql()
+	db := replay.OpenDB()
 	sql := map[string][]string{}
 	for _, op := range replay.Ops {
 		for _, s := range replay.Statements(op) {
@@ -123,7 +123,6 @@ func Layer2() map[string]func(context.Context) (any, error) {
 	findUnique, findAll, nested, composite := sql["findUnique"][0], sql["findAll"][0], sql["nestedRelations"], sql["compositeRelations"]
 	create, createMany := sql["create"][0], sql["createMany"][0]
 	email, created, newUsers := replay.InputOf("findUnique").Email, replay.InputOf("create"), replay.InputOf("createMany").Rows
-	written, inserts := replay.InputOf("nestedCreate"), replay.Statements("nestedCreate")
 	return map[string]func(context.Context) (any, error){
 		"findUnique": func(ctx context.Context) (any, error) {
 			users, err := queryAll(ctx, db, findUnique, scanUser, email)
@@ -188,25 +187,6 @@ func Layer2() map[string]func(context.Context) (any, error) {
 				emails[i], names[i] = u.Email, u.Name
 			}
 			return nil, inTransaction(ctx, db, createMany, textArray(emails), textArray(names))
-		},
-		"nestedCreate": func(ctx context.Context) (any, error) {
-			tx, err := mysql.BeginTx(ctx, nil)
-			if err != nil {
-				return nil, err
-			}
-			defer tx.Rollback() //nolint:errcheck // after the commit it does nothing
-			user, err := tx.ExecContext(ctx, inserts[0].Text, written.Email, written.Name)
-			if err != nil {
-				return nil, err
-			}
-			id, err := user.LastInsertId()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := tx.ExecContext(ctx, inserts[1].Text, id, written.Title); err != nil {
-				return nil, err
-			}
-			return Written{Key: []string{"id"}, Values: [][]int64{{id}}}, tx.Commit()
 		},
 	}
 }

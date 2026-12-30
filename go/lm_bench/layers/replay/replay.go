@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -39,46 +38,41 @@ type Input struct {
 	Rows               []struct{ Email, Name string }
 }
 
-// Ops are the operations, in the order they are reported; nestedCreate is of MySQL, and of layer 2 alone.
+// Ops are the operations, in the order they are reported.
 // @implements BENCH-2
-var Ops = []string{"findUnique", "findAll", "nestedRelations", "compositeRelations", "create", "createMany", "nestedCreate"}
+var Ops = []string{"findUnique", "findAll", "nestedRelations", "compositeRelations", "create", "createMany"}
 
 // Sent holds the parameters of the last statement that had any.
 // @implements BENCH-2
 var Sent any
 
-// operations are those of `.rows.json`; insertID is the insert id of a write on MySQL.
+// operations are those of `.rows.json`.
 // @implements BENCH-2
-var operations, insertID = load()
+var operations = load()
 
 // leafRows are the cells of the rows of a statement, by its Text; affected, the rows it writes.
 // @implements BENCH-2
 var leafRows, affected = map[string][][]any{}, map[string]int64{}
 
 // @implements BENCH-2
-func load() (map[string]operation, int64) {
+func load() map[string]operation {
 	_, self, _, _ := runtime.Caller(0)
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(self), "../../../../benchmark/layers/.rows.json"))
 	if err != nil {
 		panic(err)
 	}
 	var doc struct {
-		Ops   map[string]operation
-		Mysql struct {
-			InsertID int64
-			Ops      map[string]operation
-		}
+		Ops map[string]operation
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		panic(err)
 	}
-	maps.Copy(doc.Ops, doc.Mysql.Ops)
 	for _, op := range doc.Ops {
 		for i := range op.Statements {
 			op.Statements[i].Dollar = dollar(op.Statements[i].Text)
 		}
 	}
-	return doc.Ops, doc.Mysql.InsertID
+	return doc.Ops
 }
 
 // @implements BENCH-2
