@@ -74,13 +74,6 @@ impl WithRelations for Code {
 }
 
 #[rustfmt::skip]
-impl Clone for Code {
-    fn clone(&self) -> Self {
-        Self { code: self.code.clone(), kind: self.kind.clone(), name: self.name.clone(), note: self.note.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for Code {
     fn default() -> Self {
         Self { code: Default::default(), kind: Default::default(), name: Default::default(), note: Default::default(), _row: Default::default() }

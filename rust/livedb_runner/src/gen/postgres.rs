@@ -275,13 +275,6 @@ impl WithRelations for ConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), created_at: self.created_at.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfPost {
     fn default() -> Self {
         Self { id: Default::default(), author_id: Default::default(), title: Default::default(), status: Default::default(), created_at: Default::default(), _row: Default::default() }
@@ -403,13 +396,6 @@ impl WithRelations for ConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), post_count: self.post_count.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), post_count: Default::default(), _row: Default::default() }
@@ -452,13 +438,6 @@ impl WithRelations for PageConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PageConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -509,13 +488,6 @@ impl WithRelations for PageGivenConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PageGivenConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PageGivenConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -558,13 +530,6 @@ impl WithRelations for SelectUpperConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectUpperConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -615,13 +580,6 @@ impl WithRelations for SelectRenamedConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for SelectRenamedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for SelectRenamedConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -664,13 +622,6 @@ impl WithRelations for SelectCoalescedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectCoalescedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -721,13 +672,6 @@ impl WithRelations for SelectSpacedConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for SelectSpacedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for SelectSpacedConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -770,13 +714,6 @@ impl WithRelations for SelectJoinedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectJoinedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -827,13 +764,6 @@ impl WithRelations for PostsByIdsConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PostsByIdsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PostsByIdsConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -876,13 +806,6 @@ impl WithRelations for PostsByIdsJoinedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByIdsJoinedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -939,13 +862,6 @@ impl WithRelations for PageOfAuthorsConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PageOfAuthorsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PageOfAuthorsConfPost {
     fn default() -> Self {
         Self { id: Default::default(), author_id: Default::default(), title: Default::default(), status: Default::default(), _row: Default::default() }
@@ -994,13 +910,6 @@ impl WithRelations for FeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for FeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1057,13 +966,6 @@ impl WithRelations for PagedFeedConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PagedFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PagedFeedConfPost {
     fn default() -> Self {
         Self { id: Default::default(), author_id: Default::default(), title: Default::default(), status: Default::default(), _row: Default::default() }
@@ -1112,13 +1014,6 @@ impl WithRelations for OptionalOnlyFeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for OptionalOnlyFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1175,13 +1070,6 @@ impl WithRelations for EitherFeedConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for EitherFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), status: self.status.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for EitherFeedConfPost {
     fn default() -> Self {
         Self { id: Default::default(), author_id: Default::default(), status: Default::default(), _row: Default::default() }
@@ -1234,13 +1122,6 @@ impl WithRelations for QuotedOrderFeedConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for QuotedOrderFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), status: self.status.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for QuotedOrderFeedConfPost {
     fn default() -> Self {
         Self { id: Default::default(), author_id: Default::default(), status: Default::default(), title: Default::default(), _row: Default::default() }
@@ -1283,13 +1164,6 @@ impl WithRelations for QuotedWhereOrderFeedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for QuotedWhereOrderFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), status: self.status.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1415,13 +1289,6 @@ impl WithRelations for UsersPostedConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersPostedConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersPostedConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -1539,13 +1406,6 @@ impl WithRelations for UsersNotPostedConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersNotPostedConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1671,13 +1531,6 @@ impl WithRelations for UsersWithPostConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithPostConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithPostConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -1795,13 +1648,6 @@ impl WithRelations for UsersWithoutPostConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithoutPostConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1927,13 +1773,6 @@ impl WithRelations for SomeUsersPostedConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for SomeUsersPostedConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for SomeUsersPostedConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -2051,13 +1890,6 @@ impl WithRelations for UsersOfPartsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersOfPartsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2183,13 +2015,6 @@ impl WithRelations for UsersOfPostsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersOfPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersOfPostsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -2311,13 +2136,6 @@ impl WithRelations for UsersWithPostsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithPostsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -2390,13 +2208,6 @@ impl WithRelations for ConfMember {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfMember {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), group_id: self.group_id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfMember {
     fn default() -> Self {
         Self { id: Default::default(), group_id: Default::default(), _row: Default::default() }
@@ -2444,13 +2255,6 @@ impl WithRelations for ConfItem {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfItem {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), member_id: self.member_id.clone(), group_id: self.group_id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfItem {
     fn default() -> Self {
         Self { id: Default::default(), member_id: Default::default(), group_id: Default::default(), _row: Default::default() }
@@ -2493,13 +2297,6 @@ impl WithRelations for ConfProfile {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.mentor_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfProfile {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), member_id: self.member_id.clone(), bio: self.bio.clone(), mentor_id: self.mentor_id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2587,13 +2384,6 @@ impl WithRelations for ConfSlot {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfSlot {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), at: self.at.clone(), room: self.room.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfSlot {
     fn default() -> Self {
         Self { id: Default::default(), at: Default::default(), room: Default::default(), _row: Default::default() }
@@ -2656,13 +2446,6 @@ impl WithRelations for ConfSwitch {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfSwitch {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), lit: self.lit.clone(), level: self.level.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfSwitch {
     fn default() -> Self {
         Self { id: Default::default(), lit: Default::default(), level: Default::default(), _row: Default::default() }
@@ -2721,13 +2504,6 @@ impl WithRelations for p_Option {
 }
 
 #[rustfmt::skip]
-impl Clone for p_Option {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), r#type: self.r#type.clone(), r#fn: self.r#fn.clone(), self_: self.self_.clone(), class: self.class.clone(), def: self.def.clone(), lambda: self.lambda.clone(), echo: self.echo.clone(), err: self.err.clone(), ctx: self.ctx.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for p_Option {
     fn default() -> Self {
         Self { id: Default::default(), r#type: Default::default(), r#fn: Default::default(), self_: Default::default(), class: Default::default(), def: Default::default(), lambda: Default::default(), echo: Default::default(), err: Default::default(), ctx: Default::default(), _row: Default::default() }
@@ -2770,13 +2546,6 @@ impl WithRelations for p_Result {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.r#fn);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for p_Result {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), r#fn: self.r#fn.clone(), nil: self.nil.clone(), super_: self.super_.clone(), this: self.this.clone(), params: self.params.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2833,13 +2602,6 @@ impl WithRelations for p_Vec {
 }
 
 #[rustfmt::skip]
-impl Clone for p_Vec {
-    fn clone(&self) -> Self {
-        Self { class: self.class.clone(), class_: self.class_.clone(), class__: self.class__.clone(), input: self.input.clone(), handlers: self.handlers.clone(), global: self.global.clone(), property: self.property.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for p_Vec {
     fn default() -> Self {
         Self { class: Default::default(), class_: Default::default(), class__: Default::default(), input: Default::default(), handlers: Default::default(), global: Default::default(), property: Default::default(), _row: Default::default() }
@@ -2882,13 +2644,6 @@ impl WithRelations for List {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.class.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for List {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), class: self.class.clone(), this: self.this.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2941,13 +2696,6 @@ impl WithRelations for DelVec {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(&self.class));
         keys.text(1, self.class_.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for DelVec {
-    fn clone(&self) -> Self {
-        Self { class: self.class.clone(), class_: self.class_.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3023,13 +2771,6 @@ impl WithRelations for ConfWriter {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfWriter {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfWriter {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -3072,13 +2813,6 @@ impl WithRelations for ConfShelf {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfShelf {
-    fn clone(&self) -> Self {
-        Self { zone: self.zone.clone(), Body: self.Body.clone(), id: self.id.clone(), class: self.class.clone(), area: self.area.clone(), code: self.code.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3129,13 +2863,6 @@ impl WithRelations for ConfMate {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfMate {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), team: self.team.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfMate {
     fn default() -> Self {
         Self { id: Default::default(), team: Default::default(), _row: Default::default() }
@@ -3178,13 +2905,6 @@ impl WithRelations for ConfOldMate {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.team);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfOldMate {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), team: self.team.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3251,13 +2971,6 @@ impl WithRelations for ConfToken {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfToken {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), token: self.token.clone(), part: self.part.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfToken {
     fn default() -> Self {
         Self { id: Default::default(), token: Default::default(), part: Default::default(), _row: Default::default() }
@@ -3300,13 +3013,6 @@ impl WithRelations for ConfTokenUse {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.token.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfTokenUse {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), token: self.token.clone(), part: self.part.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3403,13 +3109,6 @@ impl WithRelations for ConfPayer {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfPayer {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), amount: self.amount.clone(), at: self.at.clone(), code: self.code.clone(), uid: self.uid.clone(), word: self.word.clone(), exact: self.exact.clone(), part: self.part.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfPayer {
     fn default() -> Self {
         Self { id: Default::default(), amount: Default::default(), at: Default::default(), code: Default::default(), uid: Default::default(), word: Default::default(), exact: Default::default(), part: Default::default(), _row: Default::default() }
@@ -3452,13 +3151,6 @@ impl WithRelations for ConfPayment {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.word.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfPayment {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), amount: self.amount.clone(), at: self.at.clone(), code: self.code.clone(), uid: self.uid.clone(), word: self.word.clone(), exact: self.exact.clone(), part: self.part.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3584,13 +3276,6 @@ impl WithRelations for UserWithPostsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UserWithPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UserWithPostsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -3708,13 +3393,6 @@ impl WithRelations for UsersWithFilteredRelationsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithFilteredRelationsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3840,13 +3518,6 @@ impl WithRelations for UsersWithCappedPostsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithCappedPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithCappedPostsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -3964,13 +3635,6 @@ impl WithRelations for UsersWithUncappedPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithUncappedPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4096,13 +3760,6 @@ impl WithRelations for UsersWithTopPostsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithTopPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithTopPostsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -4145,13 +3802,6 @@ impl WithRelations for PostsTaggedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsTaggedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4202,13 +3852,6 @@ impl WithRelations for EitherPageConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for EitherPageConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for EitherPageConfPost {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -4251,13 +3894,6 @@ impl WithRelations for NewestPostOfConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for NewestPostOfConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4308,13 +3944,6 @@ impl WithRelations for PostsOfIdsConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PostsOfIdsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PostsOfIdsConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -4357,13 +3986,6 @@ impl WithRelations for PostsOfIdOrSqlConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfIdOrSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4414,13 +4036,6 @@ impl WithRelations for PostsOfTitleOrSqlConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PostsOfTitleOrSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PostsOfTitleOrSqlConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -4463,13 +4078,6 @@ impl WithRelations for PostsOfNeitherTitleConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfNeitherTitleConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4520,13 +4128,6 @@ impl WithRelations for PostsInSqlConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PostsInSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PostsInSqlConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -4569,13 +4170,6 @@ impl WithRelations for PostsNotInSqlConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsNotInSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4701,13 +4295,6 @@ impl WithRelations for UsersBySubqueriesConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersBySubqueriesConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersBySubqueriesConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -4825,13 +4412,6 @@ impl WithRelations for UsersWithoutNoteConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithoutNoteConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4957,13 +4537,6 @@ impl WithRelations for UsersWithPostOfStatusPageConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithPostOfStatusPageConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithPostOfStatusPageConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -5085,13 +4658,6 @@ impl WithRelations for UsersWithAnyNoteConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithAnyNoteConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithAnyNoteConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -5138,13 +4704,6 @@ impl WithRelations for CreateTagsAndRemoveConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for CreateTagsAndRemoveConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for CreateTagsAndRemoveConfPost {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), _row: Default::default() }
@@ -5187,13 +4746,6 @@ impl WithRelations for PostsOfStatusesConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfStatusesConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5319,13 +4871,6 @@ impl WithRelations for UsersWithLimitedPostsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithLimitedPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithLimitedPostsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -5447,13 +4992,6 @@ impl WithRelations for UsersWithRelationLimitsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithRelationLimitsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithRelationLimitsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -5527,13 +5065,6 @@ impl WithRelations for ConfBox {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfBox {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), owner_id: self.owner_id.clone(), room: self.room.clone(), spot: self.spot.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfBox {
     fn default() -> Self {
         Self { id: Default::default(), owner_id: Default::default(), room: Default::default(), spot: Default::default(), _row: Default::default() }
@@ -5576,13 +5107,6 @@ impl WithRelations for ConfWord {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(&self.word));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfWord {
-    fn clone(&self) -> Self {
-        Self { word: self.word.clone(), id: self.id.clone(), note: self.note.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5633,13 +5157,6 @@ impl WithRelations for PostsByCastsConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PostsByCastsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), status: self.status.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PostsByCastsConfPost {
     fn default() -> Self {
         Self { id: Default::default(), status: Default::default(), _row: Default::default() }
@@ -5682,13 +5199,6 @@ impl WithRelations for ConfLink {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.name.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfLink {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5814,13 +5324,6 @@ impl WithRelations for UsersWithPostsByIdsConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersWithPostsByIdsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersWithPostsByIdsConfUser {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -5867,13 +5370,6 @@ impl WithRelations for PostsByTuplesConfPost {
 }
 
 #[rustfmt::skip]
-impl Clone for PostsByTuplesConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for PostsByTuplesConfPost {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -5916,13 +5412,6 @@ impl WithRelations for PostsByMixedBoundsConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByMixedBoundsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -6048,13 +5537,6 @@ impl WithRelations for UsersBySubqueriesPageConfUser {
 }
 
 #[rustfmt::skip]
-impl Clone for UsersBySubqueriesPageConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for UsersBySubqueriesPageConfUser {
     fn default() -> Self {
         Self { id: Default::default(), _row: Default::default() }
@@ -6107,13 +5589,6 @@ impl WithRelations for ConfReader {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfReader {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -6171,13 +5646,6 @@ impl WithRelations for ConfRate {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(fraction_key_of(&self.k)).as_deref());
         keys.int(1, self.g);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfRate {
-    fn clone(&self) -> Self {
-        Self { k: self.k.clone(), g: self.g.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 

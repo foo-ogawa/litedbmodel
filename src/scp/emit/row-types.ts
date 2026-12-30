@@ -265,13 +265,6 @@ ${keysOf(r).map((c, i) => `        ${keep(r, c, i)}\n`).join('')}    }
 }
 
 #[rustfmt::skip]
-impl ${std('clone::Clone')} for ${type} {
-    fn clone(&self) -> Self {
-        Self { ${each((f) => `self.${f}.clone()`, 'self._row.clone()')} }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ${type} {
     fn default() -> Self {
         Self { ${each(() => 'Default::default()', 'Default::default()')} }

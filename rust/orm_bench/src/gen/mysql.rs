@@ -50,13 +50,6 @@ impl WithRelations for User {
 }
 
 #[rustfmt::skip]
-impl Clone for User {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), email: self.email.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for User {
     fn default() -> Self {
         Self { id: Default::default(), email: Default::default(), name: Default::default(), _row: Default::default() }
@@ -109,13 +102,6 @@ impl WithRelations for Post {
 }
 
 #[rustfmt::skip]
-impl Clone for Post {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), content: self.content.clone(), published: self.published.clone(), author_id: self.author_id.clone(), created_at: self.created_at.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for Post {
     fn default() -> Self {
         Self { id: Default::default(), title: Default::default(), content: Default::default(), published: Default::default(), author_id: Default::default(), created_at: Default::default(), _row: Default::default() }
@@ -163,13 +149,6 @@ impl WithRelations for TenantUser {
 }
 
 #[rustfmt::skip]
-impl Clone for TenantUser {
-    fn clone(&self) -> Self {
-        Self { tenant_id: self.tenant_id.clone(), user_id: self.user_id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for TenantUser {
     fn default() -> Self {
         Self { tenant_id: Default::default(), user_id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -213,13 +192,6 @@ impl WithRelations for TenantPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.tenant_id));
         keys.int(1, Some(self.post_id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for TenantPost {
-    fn clone(&self) -> Self {
-        Self { tenant_id: self.tenant_id.clone(), post_id: self.post_id.clone(), user_id: self.user_id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 

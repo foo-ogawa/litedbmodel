@@ -41,13 +41,6 @@ impl WithRelations for User {
 }
 
 #[rustfmt::skip]
-impl Clone for User {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for User {
     fn default() -> Self {
         Self { id: Default::default(), name: Default::default(), _row: Default::default() }
