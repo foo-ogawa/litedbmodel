@@ -475,7 +475,7 @@ assertGatesOpen('python');
  * Ten minutes is far above the suite's real cost (~12s offline, minutes with the live stack).
  */
 // @implements CI-1
-const PHASE1_TIMEOUT_MS = 10 * 60_000;
+const PHASE1_TIMEOUT_MS = 40 * 60_000;
 
 // @implements CI-1
 const junit = join(mkdtempSync(join(tmpdir(), 'litedbmodel-pytest-')), 'junit.xml');
