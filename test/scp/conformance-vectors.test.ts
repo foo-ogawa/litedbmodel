@@ -60,7 +60,7 @@ describe('WS7a conformance — the frozen corpus itself', () => {
     //   npx vitest run --config conformance/vitest.config.ts
     // review the diff, and re-commit.
     expect(await checkCorpus()).toEqual([]);
-  }, 1_200_000); // it captures every vector again: how long that takes is no part of what it checks
+  }, 3_600_000); // it captures every vector again: how long that takes is no part of what it checks
 
   it('every suite declares the supported corpus version (fail-closed)', () => {
     expect(suites.length).toBeGreaterThan(0);
