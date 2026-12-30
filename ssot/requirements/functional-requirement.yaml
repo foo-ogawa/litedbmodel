@@ -12,8 +12,9 @@ acceptanceCriteria:
 - {id: FR-001-03, description: 'The number of statements for a relation is one, or two in the case of FR-001-06, whether there is one parent or many, for hasMany, belongsTo and hasOne and for a key of one column or of two.', verificationMethod: test}
 - {id: FR-001-04, description: 'No statement is sent for a relation when there is no parent or when the keys of all the parents are null.', verificationMethod: test}
 - {id: FR-001-05, description: 'When several parents have the same key, it is sent once, and each of them gets its rows.', verificationMethod: test}
-- {id: FR-001-06, description: 'Parents and children whose keys are texts that the database holds equal though they are written differently, as with a collation of MySQL that ignores case, are related. One more statement asks the database only when a row it gave has the key of no parent as written, or when a belongsTo key that is not null found no row; a parent without children sends none, nor does a key that is no text.', verificationMethod: test}
+- {id: FR-001-06, description: 'Parents and children whose keys are texts that the database holds equal though they are written differently, as with a collation that ignores case, are related. One more statement asks the database only when a row it gave has the key of no parent as written, or when a belongsTo key that is not null found no row; a parent without children sends none, nor does a key that is no text.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-27 12:56', note: 'the four values of batched lazy loading and the seven points to verify, for the four languages that lack it: a correction to what the requirement already says'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-12-25 12:54', note: statement of the owner}
@@ -25,7 +26,7 @@ level: L1
 name: Lists as one parameter on PostgreSQL and SQLite
 description: >-
   On PostgreSQL and SQLite a list is passed as a single parameter whatever its length, in generated code and in DBModel, so that the
-  statements of one operation are grouped as one in a log. On MySQL each value of a list is passed as a parameter of its own.
+  statements of one operation are grouped as one in a log.
 type: functional
 priority: must
 acceptanceCriteria:
@@ -35,9 +36,8 @@ acceptanceCriteria:
 - {id: FR-002-03, description: 'What a list reads or writes is what its elements read or write one at a time, with nulls, repeated elements, large integers and times.', verificationMethod: test}
 - {id: FR-002-04, description: 'An empty list as a condition gives no row.', verificationMethod: test}
 - {id: FR-002-10, description: 'An empty list to write does nothing.', verificationMethod: test}
-- {id: FR-002-11, description: 'In a condition that names a column of another table as text, a value is compared by its own type, not by that of the column, alone and in a list alike: for a column of days, PostgreSQL takes the day, in UTC, of a `Date`, MySQL compares the day with the time, and SQLite compares their texts. When the column is given as the column of its model, the declared type is used.', verificationMethod: test}
+- {id: FR-002-11, description: 'In a condition that names a column of another table as text, a value is compared by its own type, not by that of the column, alone and in a list alike: for a column of days, PostgreSQL takes the day, in UTC, of a `Date`, and SQLite compares their texts. When the column is given as the column of its model, the declared type is used.', verificationMethod: test}
 - {id: FR-002-12, description: 'On SQLite, when a list given to `DBModel` in a condition or in the rows of a `createMany`, an upsert or an `updateMany` holds a number whose absolute value is over 1e115, or is under 1e-80 and not 0, each value of the list is a parameter of its own, and every number is written and compared with all of its digits.', verificationMethod: test}
-- {id: FR-002-13, description: 'On MySQL each value of a list is bound by itself, as a parameter of its own or as more than one, in a condition, in the keys of `findById` and of a relation read, and in the rows of a `createMany`, an upsert and an `updateMany`.', verificationMethod: test}
 - {id: FR-002-14, description: 'On PostgreSQL and SQLite, the values of a list given to `DBModel` in a condition written as text that goes on after its `IN (?)`, or holds it in parentheses, are bound one by one; the rows are those of the same list as one parameter.', verificationMethod: test}
 - {id: FR-002-05, description: 'A list of bytes, and a list that holds SQL and so cannot be one parameter, reads and writes the right rows.', verificationMethod: test}
 - {id: FR-002-06, description: 'On PostgreSQL and SQLite the read of the rows of a list of keys keeps its statement text for one, two and many keys.', verificationMethod: test}
@@ -45,6 +45,7 @@ acceptanceCriteria:
 - {id: FR-002-08, description: 'On PostgreSQL and SQLite a create of many rows keeps its statement text for one, two and many rows, but in the case of FR-002-12.', verificationMethod: test}
 - {id: FR-002-09, description: 'On PostgreSQL and SQLite an update of many rows keeps its statement text for one, two and many rows, but in the case of FR-002-12.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: '2026-12-29 09:46 JST', note: 'the exception of FR-002-12, the form the published version has; not a decision of the owner, whose confirmation is of the rest of the requirement'}
 - {kind: decision, ref: 'owner, 2026-12-29, before 16:20', note: 'on MySQL the parameters are passed as many as the values, in general, and not one variable in some places only; PostgreSQL and SQLite can be made better that far, MySQL cannot; the gist, in words of ours'}
 - {kind: decision, ref: '2026-12-29 14:47 JST', note: 'a list in the middle of a condition written as text stays bound value by value, as in the published version (FR-002-14)'}
@@ -114,11 +115,11 @@ description: >-
 type: functional
 priority: must
 acceptanceCriteria:
-- {id: FR-006-01, description: 'Each HTTP request of a web server is a request scope of its own. Nothing is written for it on a Node HTTP server, with the context of a `net/http` request in Go, in Starlette, FastAPI, Django and Flask in Python, and in PHP. In Rust each request is wrapped by the layer registered in axum or by `Middleware::run` in the handler. In another web framework the request is wrapped by `Middleware.run`, or in Python by the middleware for ASGI.', verificationMethod: test}
+- {id: FR-006-01, description: 'Each HTTP request of a web server is a request scope of its own. Nothing is written for it on a Node HTTP server, with the context of a `net/http` request in Go. In Rust each request is wrapped by the layer registered in axum or by `Middleware::run` in the handler. In another web framework the request is wrapped by `Middleware.run`.', verificationMethod: test}
 - {id: FR-006-02, description: 'SQL outside a request scope or a transaction is an error, also in a script, a batch or startup code.', verificationMethod: test}
 - {id: FR-006-03, description: 'Of two requests at the same time, neither sees the uncommitted writes of the other.', verificationMethod: test}
-- {id: FR-006-04, description: 'In PHP a script that runs once for each request, as under FPM or the Apache module, is the scope of the request with nothing written, and one that runs once for a command opens a scope with `Middleware::run`. A script that keeps running and serves one request or job after another is not supported.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-28 11:21', note: 'a PHP script that keeps running and serves one request or job after another is not supported'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-12-28 11:19', note: 'in Rust a request is wrapped in one of two ways: the layer registered in axum, which wraps each request it is given, or Middleware::run in the handler'}
@@ -256,15 +257,16 @@ level: L1
 name: Runs on generated code
 description: >-
   litedbmodel has no execution engine of its own, such as SqlBundle and ReadGraph, and the methods generated from a declaration
-  run on the code BC generates in all five languages; functions that call `DBModel` directly in a transaction stay usable in
+  run on the code BC generates in all three languages; functions that call `DBModel` directly in a transaction stay usable in
   TypeScript.
 type: functional
 priority: must
 acceptanceCriteria:
 - {id: FR-014-01, description: 'Each language runs its generated methods through the generated code, and the sources hold no SqlBundle and no ReadGraph.', verificationMethod: test}
-- {id: FR-014-02, description: 'Every functional requirement is met in each of the five languages; an exception names the language and the reason, and is decided by the owner.', verificationMethod: inspection}
+- {id: FR-014-02, description: 'Every functional requirement is met in each of the three languages; an exception names the language and the reason, and is decided by the owner.', verificationMethod: inspection}
 - {id: FR-014-03, description: 'At any call, a generated method reads, updates and deletes the same rows as the method as it is written, also after a value that its body reads from outside has changed; where that cannot be, it is not generated.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-07-30 12:21', note: statement of the owner}
@@ -291,12 +293,13 @@ id: FR-016
 level: L1
 name: No custom column family
 description: >-
-  `@column.custom()` is removed from the specification, as it cannot be supported in the four languages other than TypeScript.
+  `@column.custom()` is removed from the specification, as it cannot be supported in the languages other than TypeScript.
 type: functional
 priority: must
 acceptanceCriteria:
 - {id: FR-016-01, description: The public API has no custom column family., verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-12-25 23:00', note: statement of the owner}
 confirmation: confirmed
@@ -338,7 +341,7 @@ id: FR-019
 level: L1
 name: Non-null columns
 description: >-
-  A column declared without `?` has a type that does not hold null, and a NULL read from it fails, in all five languages.
+  A column declared without `?` has a type that does not hold null, and a NULL read from it fails, in all three languages.
 type: functional
 priority: must
 acceptanceCriteria:
@@ -346,21 +349,7 @@ acceptanceCriteria:
 - {id: FR-019-02, description: 'The failure of a NULL read names the column.', verificationMethod: test}
 - {id: FR-019-03, description: 'A column declared with `?` gives the null of the language.', verificationMethod: test}
 basis:
-- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
-- {kind: decision, ref: 'owner, 2026-12-26 00:49', note: statement of the owner}
-confirmation: confirmed
----
-id: FR-020
-level: L1
-name: MySQL over TLS
-description: The TLS connection to MySQL is available in all five languages.
-type: functional
-priority: must
-acceptanceCriteria:
-- {id: FR-020-01, description: Each language connects to a MySQL server that requires TLS., verificationMethod: test}
-- {id: FR-020-02, description: 'A certificate or a host name that is not the expected one fails the connection.', verificationMethod: test}
-- {id: FR-020-03, description: 'No setting of TLS is ignored without a word: one the driver cannot take fails when it is set or when the connection is opened.', verificationMethod: test}
-basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-12-26 00:49', note: statement of the owner}
 confirmation: confirmed
@@ -532,13 +521,14 @@ acceptanceCriteria:
 - {id: FR-030-02, description: 'Transparent access: a relation is read from a returned row by the name the model declares, and from the result of one method two callers read different relations, in every language on every database.', verificationMethod: test}
 - {id: FR-030-03, description: 'Lazy: until a relation is used, no statement is sent for it, in every language on every database.', verificationMethod: test}
 - {id: FR-030-04, description: 'Several levels: the relations of the children and of the grandchildren are read in the same way, each level by one statement, or two in the case of FR-001-06, in every language on every database.', verificationMethod: test}
-- {id: FR-030-05, description: 'The same in five languages: for the same model, data and uses, the values and the statements, in number and text, are the same in TypeScript, Go, Python, PHP and Rust.', verificationMethod: test}
+- {id: FR-030-05, description: 'The same in three languages: for the same model, data and uses, the values and the statements, in number and text, are the same in TypeScript, Go and Rust.', verificationMethod: test}
 - {id: FR-030-06, description: 'The limit applies to each parent in the SQL, so that no more rows are read than the parents times the limit.', verificationMethod: test}
 - {id: FR-030-07, description: 'A hasMany gives a list, empty when there is no row.', verificationMethod: test}
 - {id: FR-030-10, description: 'A belongsTo and a hasOne give one row or none.', verificationMethod: test}
 - {id: FR-030-08, description: 'A relation to a table of another schema or of another database, or to a model with a default filter, gives the rows it declares.', verificationMethod: test}
 - {id: FR-030-09, description: 'A value that the condition or the order of a relation reads is the one at the time of the call, not of the generation; where that cannot be, the code is not generated.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-27 12:56', note: 'the four values of batched lazy loading and the seven points to verify, for the four languages that lack it: a correction to what the requirement already says'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: record, ref: README.md@a93f47ca, note: 'lines 820, 874, 918'}
@@ -713,13 +703,14 @@ type: functional
 priority: must
 acceptanceCriteria:
 - {id: FR-040-01, description: 'A broken connection is not used again.', verificationMethod: test}
-- {id: FR-040-03, description: 'On PostgreSQL and MySQL, a query over the time that is set fails, in every language.', verificationMethod: test}
-- {id: FR-040-02, description: 'On PostgreSQL and MySQL, the connection of a query over its time can be used after it.', verificationMethod: test}
-- {id: FR-040-04, description: 'The next request succeeds after a connection broke while nobody used it, but for one that begins with a statement that is not sent twice, which is a write outside a transaction, or a read that takes a row lock, has a comment or a `;` in it, or calls a function other than COUNT, ROW_NUMBER and those the library reads a list with: in PHP where a script opens one scope after another, and in Rust on MySQL where the connection broke within a second of its last use, it fails, nothing is written, and the request after it succeeds.', verificationMethod: test}
-- {id: FR-040-05, description: 'On SQLite, in Python and Rust, a query over the time that is set fails, and its connection can be used after it.', verificationMethod: test}
+- {id: FR-040-03, description: 'On PostgreSQL, a query over the time that is set fails, in every language.', verificationMethod: test}
+- {id: FR-040-02, description: 'On PostgreSQL, the connection of a query over its time can be used after it.', verificationMethod: test}
+- {id: FR-040-04, description: 'The next request succeeds after a connection broke while nobody used it.', verificationMethod: test}
+- {id: FR-040-05, description: 'On SQLite, in Rust, a query over the time that is set fails, and its connection can be used after it.', verificationMethod: test}
 - {id: FR-040-06, description: 'On SQLite, in Go, a query fails that is over the time that is set before it gives its first row or between two rows, and its connection can be used after it; the search for one row after the first is not stopped while it runs.', verificationMethod: test}
-- {id: FR-040-07, description: 'On SQLite, in TypeScript and PHP, a query is not stopped and gives its rows whatever time it takes; a time that is set gives one warning, when it is set.', verificationMethod: test}
+- {id: FR-040-07, description: 'On SQLite, in TypeScript, a query is not stopped and gives its rows whatever time it takes; a time that is set gives one warning, when it is set.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-28 12:01', note: 'on SQLite the time that is set may work in another way in each language; it is written as a constraint, and made and tested as written'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: record, ref: docs/architecture.md@a93f47ca, note: 'lines 307-316'}
@@ -739,8 +730,9 @@ acceptanceCriteria:
 - {id: FR-041-04, description: 'The logger gets the statement of each operation, with those that end a transaction, and each failure.', verificationMethod: test}
 - {id: FR-041-05, description: 'No more connections are open than the number that is set.', verificationMethod: test}
 - {id: FR-041-06, description: 'A request that waits for a connection longer than the time that is set fails.', verificationMethod: test}
-- {id: FR-041-07, description: 'A connection not used for the time that is set is closed. In PHP it ends with the request, unless `keepAlive` keeps it.', verificationMethod: test}
+- {id: FR-041-07, description: 'A connection not used for the time that is set is closed.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 259'}
 - {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 482-484'}

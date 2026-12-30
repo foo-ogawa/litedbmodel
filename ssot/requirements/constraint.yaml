@@ -96,13 +96,14 @@ confirmation: confirmed
 ---
 id: CR-007
 level: L1
-name: Changes verified on three databases
-description: A database-related change is verified on PostgreSQL, MySQL and SQLite.
+name: Changes verified on both databases
+description: A database-related change is verified on PostgreSQL and SQLite.
 type: constraint
 priority: must
 acceptanceCriteria:
-- {id: CR-007-01, description: The tests of a change run on the three databases., verificationMethod: test}
+- {id: CR-007-01, description: The tests of a change run on both databases., verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-07-23 10:17', note: statement of the owner}
 - {kind: decision, ref: 'owner, 2026-07-23 21:18', note: statement of the owner}
@@ -310,12 +311,13 @@ id: CR-022
 level: L1
 name: Only checked releases, with one version
 description: >-
-  Only what passed the checks of format, types and dependencies is released, with one version for all five languages.
+  Only what passed the checks of format, types and dependencies is released, with one version for all three languages.
 type: constraint
 priority: must
 acceptanceCriteria:
 - {id: CR-022-01, description: 'The checks run before a release, and every runtime has the version of the npm package.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: record, ref: RELEASING.md@a93f47ca, note: 'lines 44-53'}
 - {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 868'}
@@ -332,4 +334,17 @@ acceptanceCriteria:
 - {id: CR-023-01, description: 'The package declares Node.js 22 as its lowest version.', verificationMethod: inspection}
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 11:4x', note: the lowest version is raised from 18 to 22}
+confirmation: confirmed
+---
+id: CR-024
+level: L1
+name: Supported languages and databases
+description: >-
+  litedbmodel supports TypeScript, Rust and Go, and PostgreSQL and SQLite. No other language and no other database is supported.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-024-01, description: 'What is published holds the runtimes and the code generation of TypeScript, Rust and Go only, for PostgreSQL and SQLite only.', verificationMethod: inspection}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 confirmation: confirmed
