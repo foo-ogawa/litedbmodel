@@ -563,13 +563,20 @@ class MethodReader {
     if (this.places.length > 0) throw new Failures(this.places);
     const given = params.map(({ name, type }, i) => `${name}: ${givenText(`a${i}`, type, this.emit)}`);
     const names = params.map((_, i) => `a${i}`);
-    const needed = names.filter((_, i) => !this.mayBeLeftOut(method.parameters[i]));
+    const needed: string[] = [];
+    let lastRequired = 0;
+    const checked = names.map((name, i) => {
+      if (this.mayBeLeftOut(method.parameters[i])) return `_${name}`;
+      needed.push(name);
+      lastRequired = i + 1;
+      return name;
+    });
     const signature = this.checker.getSignatureFromDeclaration(method)!;
     const returned = this.checker.getAwaitedType(signature.getReturnType()) ?? signature.getReturnType();
     return {
       name: this.name,
       run: `(${names.join(', ')}) => run.${this.name}(${given.length === 0 ? '' : `{ ${given.join(', ')} }`})`,
-      ...(needed.length === 0 ? {} : { asWritten: `(${names.join(', ')}) => ${needed.map((a) => `${a} === undefined`).join(' || ')}` }),
+      ...(needed.length === 0 ? {} : { asWritten: `(${checked.slice(0, lastRequired).join(', ')}) => ${needed.map((a) => `${a} === undefined`).join(' || ')}` }),
       result: !this.emit.passesRows ? '' : (returned.flags & (ts.TypeFlags.Void | ts.TypeFlags.Undefined)) !== 0 ? '() => undefined' : `(v) => (${this.made(result.type, returned, 'v')})`,
     };
   }

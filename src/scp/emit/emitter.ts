@@ -306,11 +306,12 @@ export class EmitContext {
     const metas = getColumnMeta(model) ?? new Map<string, ColumnMeta>();
     // A column that is not read has the value its conversion makes of nothing, as after a `find`.
     const unread = [...metas].filter(([property, c]) => c.typeCast !== undefined && !columns.includes(property)).map(([property]) => property);
+    const required = columns.map((c) => nonNull(row.obj[c]) === row.obj[c]);
     const lines = [
-      ...columns.map((c, i) => `${field('m', c)} = c${i}(r[${i}]${nonNull(row.obj[c]) === row.obj[c] ? ` ?? none(${quote(c)})` : ''});`),
+      ...columns.map((c, i) => `${field('m', c)} = c${i}(r[${i}]${required[i] ? ` ?? none(${quote(c)})` : ''});`),
       ...unread.map((c) => `${field('m', c)} = undefined;`),
     ];
-    const make = `(M, [${columns.map((_, i) => `c${i}`).join(', ')}], none) => (r) => { const m = new M(); ${lines.join(' ')} return m; }`;
+    const make = `(M, [${columns.map((_, i) => `c${i}`).join(', ')}]${required.includes(true) ? ', none' : ''}) => (r) => { const m = new M(); ${lines.join(' ')} return m; }`;
     const own = this.held(relations.length === 0 ? row.name : shortName(model), `g.record(${quote(row.model!)}, ${jsonArray(columns)}, ${make})`);
     const constant = relations.length === 0 ? own : this.held(row.name, `g.loaded(${own}, { ${relations.map(({ name, of }) => `${name}: ${this.modelRecord(of)}`).join(', ')} })`);
     this.records.set(row.name, { constant, relations: relations.map((r) => r.of.name) });

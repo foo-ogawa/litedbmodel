@@ -59,49 +59,45 @@ fn bc_leaf_failure(mut error: BehaviorError) -> BehaviorError {
 }
 
 #[rustfmt::skip]
-const _BC_READ_0_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "email", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_ACCOUNT_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "email", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_0(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Account, BehaviorError> {
-    Ok(Account { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Account", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Account", "id", "int", r.describe(0), false)) })?, email: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Account", "email", "string", r.describe(1), false))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Account", "name", "string", r.describe(2), false))) } })
+fn _bc_read_Account(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Account, BehaviorError> {
+    Ok(Account { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Account", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Account", "id", "int", r.describe(0))) })?, email: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Account", "email", "string", r.describe(1)))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Account", "name", "string", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_1_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "active", kind: "bool", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "price", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_FLAG_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "active", kind: "bool", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "price", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_1(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Flag, BehaviorError> {
-    Ok(Flag { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Flag", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Flag", "id", "int", r.describe(0), false)) })?, active: match r.boolean(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Flag", "active", "bool", r.describe(1), false))) }, price: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Flag", "price", "string", r.describe(2), false))) } })
+fn _bc_read_Flag(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Flag, BehaviorError> {
+    Ok(Flag { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Flag", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Flag", "id", "int", r.describe(0))) })?, active: match r.boolean(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Flag", "active", "bool", r.describe(1)))) }, price: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Flag", "price", "string", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
 pub fn reversed(
 ) -> Result<Vec<Account>, BehaviorError> {
-    let ex_1 = litedbmodel_runtime::generated::query::<Account>("SELECT * FROM accounts_reversed ORDER BY id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    Ok(ex_1)
+    let rows = litedbmodel_runtime::generated::query::<Account>("SELECT * FROM accounts_reversed ORDER BY id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ACCOUNT_FIELDS, _bc_read_Account).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn extra(
 ) -> Result<Vec<Account>, BehaviorError> {
-    let ex_3 = litedbmodel_runtime::generated::query::<Account>("SELECT * FROM accounts_extra ORDER BY id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    Ok(ex_3)
+    let rows = litedbmodel_runtime::generated::query::<Account>("SELECT * FROM accounts_extra ORDER BY id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ACCOUNT_FIELDS, _bc_read_Account).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn declared(
 ) -> Result<Vec<Flag>, BehaviorError> {
-    let ex_5 = litedbmodel_runtime::generated::query::<Flag>("SELECT id, active, price FROM flags ORDER BY id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["active".to_string()]; __v }), text: Some({ let __v: Vec<String> = vec!["price".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_5)
+    let rows = litedbmodel_runtime::generated::query::<Flag>("SELECT id, active, price FROM flags ORDER BY id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "", "", 0i64, 0i64, Some(_ExecOptions { db: Option::<String>::None, parts: Option::<Vec<_StatementPart>>::None, guard: Option::<_CapGuard>::None, cast: Some(_CastColumns { bool: Some({ let __v: Vec<String> = vec!["active".to_string()]; __v }), text: Some({ let __v: Vec<String> = vec!["price".to_string()]; __v }), passthrough: Option::<Vec<String>>::None }) }), _BC_READ_FLAG_FIELDS, _bc_read_Flag).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
-fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String), external: bool) -> BehaviorError {
-    let message = if external && expected == "int" && actual == "number" {
-        format!("{field}: expected int, got a number outside ±(2^53-1) or with a fraction")
-    } else {
-        format!("{field}: expected {expected}, got {actual}")
-    };
+fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String)) -> BehaviorError {
+    let message = format!("{field}: expected {expected}, got {actual}");
     let mut err = BehaviorError::new("TYPE_MISMATCH", format!("{model}: {message}"));
     err.detail = Some(Box::new(ErrorDetail {
         kind: Some(ErrorKind::TypeMismatch), model: Some(model.into()), field: Some(field.into()), expected_type: Some(expected.into()),

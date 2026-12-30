@@ -17,45 +17,15 @@ class BehaviorError(Exception):
         self.detail = detail
 
 
+# The builtins the entries call, bound once — an entry parameter keeps its authored name without shadowing them.
+_bc_len = len
+
+
 @_bc_dataclass(slots=True)
 class Account:
     id: int
     email: str | None = None
     name: str | None = None
-
-@_bc_dataclass(slots=True)
-class _CastColumns:
-    bool: list[str] | None = None
-    passthrough: list[str] | None = None
-    text: list[str] | None = None
-
-@_bc_dataclass(slots=True)
-class _CapGuard:
-    limit: int
-    relation: str
-    model: str | None = None
-
-@_bc_dataclass(slots=True)
-class _PartItem:
-    params: list[object | None]
-    skipped: bool
-    sql: str
-
-@_bc_dataclass(slots=True)
-class _StatementPart:
-    items: list[_PartItem]
-    join: str
-    lead: str
-    needed: bool
-    tail: str
-    tailParams: list[object | None]
-
-@_bc_dataclass(slots=True)
-class _ExecOptions:
-    cast: _CastColumns | None = None
-    db: str | None = None
-    guard: _CapGuard | None = None
-    parts: list[_StatementPart] | None = None
 
 @_bc_dataclass(slots=True)
 class Flag:
@@ -121,10 +91,16 @@ def _bc_read_error(e):
     return _bc_builtins.all(_bc_builtins.isinstance(d.get(k), _bc_builtins.str) for k in keys)
 
 
-_bc_read0_fields = {"model": "Account", "columns": (("id", "int",), ("email", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},),)}
-def _bc_read0(rows, pos):
+_bc_readAccount_fields = {"model": "Account", "columns": (("id", "int",), ("email", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},),)}
+def _bc_readAccount(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("Account", "id", "int", v0)
+            out.append(Account(v0, v1, v2))
+        return out
     if p0 is None: raise _bc_missing("Account", "id", "int")
     out = []
     for row in rows:
@@ -143,10 +119,16 @@ def _bc_read0(rows, pos):
     return out
 
 
-_bc_read1_fields = {"model": "Flag", "columns": (("id", "int",), ("active", {"nullable": "bool", "optional": False},), ("price", {"nullable": "string", "optional": False},),)}
-def _bc_read1(rows, pos):
+_bc_readFlag_fields = {"model": "Flag", "columns": (("id", "int",), ("active", {"nullable": "bool", "optional": False},), ("price", {"nullable": "string", "optional": False},),)}
+def _bc_readFlag(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("Flag", "id", "int", v0)
+            out.append(Flag(v0, v1, v2))
+        return out
     if p0 is None: raise _bc_missing("Flag", "id", "int")
     out = []
     for row in rows:
@@ -167,38 +149,38 @@ def _bc_read1(rows, pos):
 
 def reversed() -> list[Account]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT * FROM accounts_reversed ORDER BY id", [], "", "", 0, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query("SELECT * FROM accounts_reversed ORDER BY id", [], "", "", 0, 0, None, _bc_readAccount_fields, _bc_readAccount)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 def extra() -> list[Account]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT * FROM accounts_extra ORDER BY id", [], "", "", 0, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query("SELECT * FROM accounts_extra ORDER BY id", [], "", "", 0, 0, None, _bc_readAccount_fields, _bc_readAccount)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 def declared() -> list[Flag]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT id, active, price FROM flags ORDER BY id", [], "", "", 0, 0, {"db": None, "parts": None, "guard": None, "cast": {"bool": ["active"], "text": ["price"], "passthrough": None}}, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query("SELECT id, active, price FROM flags ORDER BY id", [], "", "", 0, 0, {"db": None, "parts": None, "guard": None, "cast": {"bool": ["active"], "text": ["price"], "passthrough": None}}, _bc_readFlag_fields, _bc_readFlag)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 # The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>).

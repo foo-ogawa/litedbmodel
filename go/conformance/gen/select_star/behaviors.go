@@ -8,23 +8,52 @@ import (
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
-var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "plan": 1}
+var ExpectedSpecVersions = map[string]int64{
+	"behavior":   6,
+	"expression": 2,
+	"plan":       1,
+}
 
 // 生成したメソッド本体。
 
 type BehaviorError = wire.BehaviorError
 type ErrorDetail = wire.ErrorDetail
 
-func bcJSONMismatch(model, field, expected, actual, raw string, external bool) *BehaviorError {
-	message := field + ": expected " + expected + ", got " + actual
-	if external && expected == "int" && actual == "number" {
-		message = field + ": expected int, got a number outside ±(2^53-1) or with a fraction"
+func bcJSONMissing(model, field, expected string) *BehaviorError {
+	return &BehaviorError{
+		Code:    "MISSING_PROP",
+		Message: model + ": " + field + ": required field is absent",
+		Detail: &ErrorDetail{
+			Kind:         "missingField",
+			Model:        model,
+			Field:        field,
+			ExpectedType: expected,
+		},
 	}
-	return &BehaviorError{Code: "TYPE_MISMATCH", Message: model + ": " + message, Detail: &ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
+}
+
+func bcJSONMismatch(model, field, expected, actual, raw string) *BehaviorError {
+	message := field + ": expected " + expected + ", got " + actual
+	return &BehaviorError{
+		Code:    "TYPE_MISMATCH",
+		Message: model + ": " + message,
+		Detail: &ErrorDetail{
+			Kind:           "typeMismatch",
+			Model:          model,
+			Field:          field,
+			ExpectedType:   expected,
+			ActualWireType: actual,
+			RawValue:       raw,
+		},
+	}
 }
 
 func bcOpFailed(cause error) *BehaviorError {
-	failure := &BehaviorError{Code: "OP_FAILED", Message: cause.Error(), Cause: cause}
+	failure := &BehaviorError{
+		Code:    "OP_FAILED",
+		Message: cause.Error(),
+		Cause:   cause,
+	}
 	var original *BehaviorError
 	if errors.As(cause, &original) {
 		failure.Detail = original.Detail
@@ -42,12 +71,6 @@ type F__ExecOptions = litedbmodel_runtime.F__ExecOptions
 
 type F__CastColumns = litedbmodel_runtime.F__CastColumns
 
-type F__CapGuard = litedbmodel_runtime.F__CapGuard
-
-type F__StatementPart = litedbmodel_runtime.F__StatementPart
-
-type F__PartItem = litedbmodel_runtime.F__PartItem
-
 type Flag struct {
 	Active *bool   // "active"
 	Id     int64   // "id"
@@ -56,23 +79,38 @@ type Flag struct {
 
 type bcReadFailure struct{ *BehaviorError }
 
-var bcRead0Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "email", Kind: "string", Nullable: true}, {Name: "name", Kind: "string", Nullable: true}}
+var bcReadAccountFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "email",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead0(r *litedbmodel_runtime.Reader) (Account, error) {
+func bcReadAccount(r *litedbmodel_runtime.Reader) (Account, error) {
 	var out Account
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Account: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Account", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Account", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Account", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Account", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Account", "email", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Account", "email", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -81,7 +119,7 @@ func bcRead0(r *litedbmodel_runtime.Reader) (Account, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Account", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Account", "name", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -90,23 +128,38 @@ func bcRead0(r *litedbmodel_runtime.Reader) (Account, error) {
 	return out, nil
 }
 
-var bcRead1Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "active", Kind: "bool", Nullable: true}, {Name: "price", Kind: "string", Nullable: true}}
+var bcReadFlagFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "active",
+		Kind:     "bool",
+		Nullable: true,
+	},
+	{
+		Name:     "price",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead1(r *litedbmodel_runtime.Reader) (Flag, error) {
+func bcReadFlag(r *litedbmodel_runtime.Reader) (Flag, error) {
 	var out Flag
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Flag: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Flag", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Flag", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Flag", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Flag", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Bool(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Flag", "active", "bool", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Flag", "active", "bool", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -115,7 +168,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (Flag, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Flag", "price", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Flag", "price", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -125,40 +178,53 @@ func bcRead1(r *litedbmodel_runtime.Reader) (Flag, error) {
 }
 
 func Reversed(ctx context.Context) ([]Account, error) {
-	ex_1, ex_2 := litedbmodel_runtime.Query[Account](ctx, "SELECT * FROM accounts_reversed ORDER BY id", []any{}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_2 != nil {
-		if original, ok := ex_2.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[Account](ctx, "SELECT * FROM accounts_reversed ORDER BY id", []any{}, "", "", int64(0), int64(0), nil, bcReadAccountFields, bcReadAccount)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_2)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_1, nil
+	return rows, nil
 }
 
 func Extra(ctx context.Context) ([]Account, error) {
-	ex_4, ex_5 := litedbmodel_runtime.Query[Account](ctx, "SELECT * FROM accounts_extra ORDER BY id", []any{}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_5 != nil {
-		if original, ok := ex_5.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[Account](ctx, "SELECT * FROM accounts_extra ORDER BY id", []any{}, "", "", int64(0), int64(0), nil, bcReadAccountFields, bcReadAccount)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_5)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_4, nil
+	return rows, nil
 }
 
 func Declared(ctx context.Context) ([]Flag, error) {
-	ex_7 := []string{"active"}
-	ex_8 := []string{"price"}
-	ex_9 := F__CastColumns{Bool: &ex_7, Text: &ex_8, Passthrough: nil}
-	ex_10 := F__ExecOptions{Db: nil, Parts: nil, Guard: nil, Cast: &ex_9}
-	ex_11, ex_12 := litedbmodel_runtime.Query[Flag](ctx, "SELECT id, active, price FROM flags ORDER BY id", []any{}, "", "", int64(0), int64(0), &ex_10, bcRead1Fields, bcRead1)
-	if ex_12 != nil {
-		if original, ok := ex_12.(*bcReadFailure); ok {
+	ex_0 := []string{"active"}
+	ex_1 := []string{"price"}
+	ex_2 := F__CastColumns{
+		Bool:        &ex_0,
+		Text:        &ex_1,
+		Passthrough: nil,
+	}
+	ex_3 := F__ExecOptions{
+		Db:    nil,
+		Parts: nil,
+		Guard: nil,
+		Cast:  &ex_2,
+	}
+	rows, ex_4 := litedbmodel_runtime.Query[Flag](ctx, "SELECT id, active, price FROM flags ORDER BY id", []any{}, "", "", int64(0), int64(0), &ex_3, bcReadFlagFields, bcReadFlag)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_12)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_11, nil
+	return rows, nil
 }
 
-var ComponentNamesNativeRaw = []string{"reversed", "extra", "declared"}
+var ComponentNamesNativeRaw = []string{
+	"reversed",
+	"extra",
+	"declared",
+}

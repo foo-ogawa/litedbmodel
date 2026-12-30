@@ -22,46 +22,6 @@ namespace BehaviorContractsNative {
 }
 
 namespace BehaviorContractsNative\Bench {
-    if (!\class_exists(_ExecOptions::class, false)) {
-        final class _ExecOptions {
-            public const BC_DEFINITION = "fnv1a64:e4c7e90fe0903e52";
-            public function __construct(public ?\BehaviorContractsNative\Bench\_CastColumns $cast = null, public ?string $db = null, public ?\BehaviorContractsNative\Bench\_CapGuard $guard = null, /** @var list<\BehaviorContractsNative\Bench\_StatementPart>|null */ public ?array $parts = null) {}
-        }
-    } elseif (_ExecOptions::BC_DEFINITION !== "fnv1a64:e4c7e90fe0903e52") {
-        throw new \LogicException('Conflicting definition: ' . _ExecOptions::class);
-    }
-    if (!\class_exists(_CastColumns::class, false)) {
-        final class _CastColumns {
-            public const BC_DEFINITION = "fnv1a64:77a6f8e40d66fe7f";
-            public function __construct(/** @var list<string>|null */ public ?array $bool = null, /** @var list<string>|null */ public ?array $passthrough = null, /** @var list<string>|null */ public ?array $text = null) {}
-        }
-    } elseif (_CastColumns::BC_DEFINITION !== "fnv1a64:77a6f8e40d66fe7f") {
-        throw new \LogicException('Conflicting definition: ' . _CastColumns::class);
-    }
-    if (!\class_exists(_CapGuard::class, false)) {
-        final class _CapGuard {
-            public const BC_DEFINITION = "fnv1a64:ce2250584c82c636";
-            public function __construct(public int $limit, public string $relation, public ?string $model = null) {}
-        }
-    } elseif (_CapGuard::BC_DEFINITION !== "fnv1a64:ce2250584c82c636") {
-        throw new \LogicException('Conflicting definition: ' . _CapGuard::class);
-    }
-    if (!\class_exists(_StatementPart::class, false)) {
-        final class _StatementPart {
-            public const BC_DEFINITION = "fnv1a64:d0b3da08f4585460";
-            public function __construct(/** @var list<\BehaviorContractsNative\Bench\_PartItem> */ public array $items, public string $join, public string $lead, public bool $needed, public string $tail, /** @var list<mixed|null> */ public array $tailParams) {}
-        }
-    } elseif (_StatementPart::BC_DEFINITION !== "fnv1a64:d0b3da08f4585460") {
-        throw new \LogicException('Conflicting definition: ' . _StatementPart::class);
-    }
-    if (!\class_exists(_PartItem::class, false)) {
-        final class _PartItem {
-            public const BC_DEFINITION = "fnv1a64:7b9e1a221c82b8cf";
-            public function __construct(/** @var list<mixed|null> */ public array $params, public bool $skipped, public string $sql) {}
-        }
-    } elseif (_PartItem::BC_DEFINITION !== "fnv1a64:7b9e1a221c82b8cf") {
-        throw new \LogicException('Conflicting definition: ' . _PartItem::class);
-    }
     if (!\class_exists(_Pair::class, false)) {
         /**
          * @template A
@@ -81,22 +41,6 @@ namespace BehaviorContractsNative\Bench {
         }
     } elseif (_UserKey::BC_DEFINITION !== "fnv1a64:94bd1d76949ecbe4") {
         throw new \LogicException('Conflicting definition: ' . _UserKey::class);
-    }
-    if (!\class_exists(_WrittenKeys::class, false)) {
-        final class _WrittenKeys {
-            public const BC_DEFINITION = "fnv1a64:9f02e8088bbb9ae9";
-            public function __construct(public string $anchorSql, public bool $counted, public string $idColumn, public bool $skipsDuplicate, public ?\BehaviorContractsNative\Bench\_KeyRead $after = null, public ?\BehaviorContractsNative\Bench\_KeyRead $before = null, public ?\BehaviorContractsNative\Bench\_KeyRead $duplicates = null) {}
-        }
-    } elseif (_WrittenKeys::BC_DEFINITION !== "fnv1a64:9f02e8088bbb9ae9") {
-        throw new \LogicException('Conflicting definition: ' . _WrittenKeys::class);
-    }
-    if (!\class_exists(_KeyRead::class, false)) {
-        final class _KeyRead {
-            public const BC_DEFINITION = "fnv1a64:edd124d1a6dffcd2";
-            public function __construct(/** @var list<mixed|null> */ public array $params, public string $sql, public string $tail) {}
-        }
-    } elseif (_KeyRead::BC_DEFINITION !== "fnv1a64:edd124d1a6dffcd2") {
-        throw new \LogicException('Conflicting definition: ' . _KeyRead::class);
     }
     if (!\class_exists(UserPkeyResult::class, false)) {
         final class UserPkeyResult {
@@ -132,14 +76,26 @@ namespace {
         /** The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>). */
         public const COMPONENT_NAMES_NATIVE = ["findAll", "filterPaginateSort", "findFirst", "findUnique", "nestedFindAll", "nestedFindFirst", "nestedFindUnique", "nestedRelations", "compositeRelations", "create", "update", "upsert", "createMany", "upsertMany", "updateMany", "nestedCreate", "nestedUpsert", "nestedUpdate", "delete", "_userPosts", "_postAuthor", "_postComments", "_tenantUserPosts", "_tenantPostComments"];
 
-        private const _bc_read0_fields = ["model" => "User", "columns" => [["id", "int"], ["email", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read0_fn = null;
-        private static function _bc_read0(array $rows, array $pos): array
+        private const _bc_read_Bench_User_fields = ["model" => "User", "columns" => [["id", "int"], ["email", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_Bench_User_fn = null;
+        private static function _bc_read_Bench_User(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
             if ($p0 === null) throw self::missing("User", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\User($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("User", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("User", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("User", "email", "string", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("User", "name", "string", $v2); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("User", "id", "int");
@@ -151,14 +107,29 @@ namespace {
             return $out;
         }
 
-        private const _bc_read1_fields = ["model" => "Post", "columns" => [["id", "int"], ["title", ["nullable" => "string", "optional" => false]], ["content", ["nullable" => "string", "optional" => false]], ["published", ["nullable" => "int", "optional" => false]], ["author_id", ["nullable" => "int", "optional" => false]], ["created_at", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read1_fn = null;
-        private static function _bc_read1(array $rows, array $pos): array
+        private const _bc_read_Bench_Post_fields = ["model" => "Post", "columns" => [["id", "int"], ["title", ["nullable" => "string", "optional" => false]], ["content", ["nullable" => "string", "optional" => false]], ["published", ["nullable" => "int", "optional" => false]], ["author_id", ["nullable" => "int", "optional" => false]], ["created_at", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_Bench_Post_fn = null;
+        private static function _bc_read_Bench_Post(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2, $p3, $p4, $p5] = $pos;
             if ($p0 === null) throw self::missing("Post", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2) && is_int($p3) && is_int($p4) && is_int($p5)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\Post($row[$p0] ?? null, $row[$p4] ?? null, $row[$p2] ?? null, $row[$p5] ?? null, $row[$p3] ?? null, $row[$p1] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Post", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    $v3 = $p3 === null ? null : ($row[$p3] ?? null);
+                    $v4 = $p4 === null ? null : ($row[$p4] ?? null);
+                    $v5 = $p5 === null ? null : ($row[$p5] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("Post", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Post", "title", "string", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("Post", "content", "string", $v2); if (!(is_int($v3) || $v3 === null)) throw self::mismatch("Post", "published", "int", $v3); if (!(is_int($v4) || $v4 === null)) throw self::mismatch("Post", "author_id", "int", $v4); if (!(is_string($v5) || $v5 === null)) throw self::mismatch("Post", "created_at", "string", $v5); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Post", "id", "int");
@@ -173,14 +144,26 @@ namespace {
             return $out;
         }
 
-        private const _bc_read2_fields = ["model" => "Comment", "columns" => [["id", "int"], ["body", ["nullable" => "string", "optional" => false]], ["post_id", ["nullable" => "int", "optional" => false]]]];
-        private static ?\Closure $_bc_read2_fn = null;
-        private static function _bc_read2(array $rows, array $pos): array
+        private const _bc_read_Bench_Comment_fields = ["model" => "Comment", "columns" => [["id", "int"], ["body", ["nullable" => "string", "optional" => false]], ["post_id", ["nullable" => "int", "optional" => false]]]];
+        private static ?\Closure $_bc_read_Bench_Comment_fn = null;
+        private static function _bc_read_Bench_Comment(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
             if ($p0 === null) throw self::missing("Comment", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\Comment($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Comment", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("Comment", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Comment", "body", "string", $v1); if (!(is_int($v2) || $v2 === null)) throw self::mismatch("Comment", "post_id", "int", $v2); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Comment", "id", "int");
@@ -192,15 +175,28 @@ namespace {
             return $out;
         }
 
-        private const _bc_read3_fields = ["model" => "TenantUser", "columns" => [["tenant_id", "int"], ["user_id", "int"], ["name", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read3_fn = null;
-        private static function _bc_read3(array $rows, array $pos): array
+        private const _bc_read_Bench_TenantUser_fields = ["model" => "TenantUser", "columns" => [["tenant_id", "int"], ["user_id", "int"], ["name", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_Bench_TenantUser_fn = null;
+        private static function _bc_read_Bench_TenantUser(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
             if ($p0 === null) throw self::missing("TenantUser", "tenant_id", "int");
             if ($p1 === null) throw self::missing("TenantUser", "user_id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p2)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\TenantUser($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("TenantUser", "tenant_id", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("TenantUser", "user_id", "int");
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("TenantUser", "tenant_id", "int", $v0); if (!(is_int($v1))) throw self::mismatch("TenantUser", "user_id", "int", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("TenantUser", "name", "string", $v2); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("TenantUser", "tenant_id", "int");
@@ -213,15 +209,29 @@ namespace {
             return $out;
         }
 
-        private const _bc_read4_fields = ["model" => "TenantPost", "columns" => [["tenant_id", "int"], ["post_id", "int"], ["user_id", ["nullable" => "int", "optional" => false]], ["title", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read4_fn = null;
-        private static function _bc_read4(array $rows, array $pos): array
+        private const _bc_read_Bench_TenantPost_fields = ["model" => "TenantPost", "columns" => [["tenant_id", "int"], ["post_id", "int"], ["user_id", ["nullable" => "int", "optional" => false]], ["title", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_Bench_TenantPost_fn = null;
+        private static function _bc_read_Bench_TenantPost(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2, $p3] = $pos;
             if ($p0 === null) throw self::missing("TenantPost", "tenant_id", "int");
             if ($p1 === null) throw self::missing("TenantPost", "post_id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p2) && is_int($p3)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\TenantPost($row[$p1] ?? null, $row[$p0] ?? null, $row[$p3] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("TenantPost", "tenant_id", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("TenantPost", "post_id", "int");
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    $v3 = $p3 === null ? null : ($row[$p3] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("TenantPost", "tenant_id", "int", $v0); if (!(is_int($v1))) throw self::mismatch("TenantPost", "post_id", "int", $v1); if (!(is_int($v2) || $v2 === null)) throw self::mismatch("TenantPost", "user_id", "int", $v2); if (!(is_string($v3) || $v3 === null)) throw self::mismatch("TenantPost", "title", "string", $v3); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("TenantPost", "tenant_id", "int");
@@ -235,15 +245,29 @@ namespace {
             return $out;
         }
 
-        private const _bc_read5_fields = ["model" => "TenantComment", "columns" => [["tenant_id", "int"], ["comment_id", "int"], ["post_id", ["nullable" => "int", "optional" => false]], ["body", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read5_fn = null;
-        private static function _bc_read5(array $rows, array $pos): array
+        private const _bc_read_Bench_TenantComment_fields = ["model" => "TenantComment", "columns" => [["tenant_id", "int"], ["comment_id", "int"], ["post_id", ["nullable" => "int", "optional" => false]], ["body", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_Bench_TenantComment_fn = null;
+        private static function _bc_read_Bench_TenantComment(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2, $p3] = $pos;
             if ($p0 === null) throw self::missing("TenantComment", "tenant_id", "int");
             if ($p1 === null) throw self::missing("TenantComment", "comment_id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p2) && is_int($p3)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\TenantComment($row[$p1] ?? null, $row[$p0] ?? null, $row[$p3] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("TenantComment", "tenant_id", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("TenantComment", "comment_id", "int");
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    $v3 = $p3 === null ? null : ($row[$p3] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("TenantComment", "tenant_id", "int", $v0); if (!(is_int($v1))) throw self::mismatch("TenantComment", "comment_id", "int", $v1); if (!(is_int($v2) || $v2 === null)) throw self::mismatch("TenantComment", "post_id", "int", $v2); if (!(is_string($v3) || $v3 === null)) throw self::mismatch("TenantComment", "body", "string", $v3); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("TenantComment", "tenant_id", "int");
@@ -257,9 +281,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read6_fields = ["model" => "_UserKey", "columns" => [["id", "int"]]];
-        private static ?\Closure $_bc_read6_fn = null;
-        private static function _bc_read6(array $rows, array $pos): array
+        private const _bc_read_UserKey_fields = ["model" => "_UserKey", "columns" => [["id", "int"]]];
+        private static ?\Closure $_bc_read_UserKey_fn = null;
+        private static function _bc_read_UserKey(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0] = $pos;
@@ -267,8 +291,12 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\_UserKey($row[$p0]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("_UserKey", "id", "int", $row[$p0]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\Bench\_UserKey($row[$p0] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("_UserKey", "id", "int");
+                    if (!(is_int($v0))) throw self::mismatch("_UserKey", "id", "int", $v0); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -287,14 +315,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "User.find:id,email,name", " WHERE ", 29, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "User.find:id,email,name", " WHERE ", 29, 0, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            return $_bc_v1;
+            return $rows;
         }
 
         /**
@@ -304,54 +332,52 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [$published], "Post.find:id,title,content,published,author_id,created_at", " AND ", 49, 1, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [$published], "Post.find:id,title,content,published,author_id,created_at", " AND ", 49, 1, null, self::_bc_read_Bench_Post_fields, self::$_bc_read_Bench_Post_fn ??= self::_bc_read_Bench_Post(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            return $_bc_v1;
+            return $rows;
         }
 
         public static function findFirst(string $name): ?\BehaviorContractsNative\Bench\User
         {
             \assert(self::sameShapes());
-            // const rowList → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [$name], "User.findOne:id,email,name", " AND ", 47, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $rowList = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [$name], "User.findOne:id,email,name", " AND ", 47, 1, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::first($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $row = \LiteDbModel\Runtime\Leaves::first($rowList);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v4;
+            return $row;
         }
 
         public static function findUnique(string $email): ?\BehaviorContractsNative\Bench\User
         {
             \assert(self::sameShapes());
-            // const rowList → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [$email], "User.findOne:id,email,name", " AND ", 45, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $rowList = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [$email], "User.findOne:id,email,name", " AND ", 45, 1, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::first($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $row = \LiteDbModel\Runtime\Leaves::first($rowList);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v4;
+            return $row;
         }
 
         /**
@@ -360,149 +386,136 @@ namespace {
         public static function nestedFindAll(int $parents): array
         {
             \assert(self::sameShapes());
-            // const users → $_bc_v3
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::pageCount("LIMIT", $parents);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::pageCount("LIMIT", $parents);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
+            }
+            try {
+                $users = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [$_bc_v0], "User.find:id,email,name", " WHERE ", 29, 0, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
             } catch (\Exception $_bc_v2) {
+                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v2;
+                }
                 throw self::opFailed($_bc_v2);
             }
+            $postsParentKeys = [];
+            foreach ($users as $r) {
+                $postsParentKeys[] = $r->id;
+            }
             try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [$_bc_v1], "User.find:id,email,name", " WHERE ", 29, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
-                }
-                throw self::opFailed($_bc_v4);
+                $postsKeys = \LiteDbModel\Runtime\Leaves::distinct($postsParentKeys);
+            } catch (\Exception $_bc_v3) {
+                throw self::opFailed($_bc_v3);
             }
-            // const postsParentKeys → $_bc_v7
-            $_bc_v7 = [];
-            foreach ($_bc_v3 as $_bc_v6) {
-                $_bc_v7[] = $_bc_v6->id;
-            }
-            // const postsKeys → $_bc_v9
-            try {
-                $_bc_v9 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v7);
-            } catch (\Exception $_bc_v10) {
-                throw self::opFailed($_bc_v10);
-            }
-            // const posts → $_bc_v11
-            $_bc_v12 = \count($_bc_v9);
-            if (($_bc_v12 === 0)) {
-                $_bc_v13 = [];
+            $_bc_v4 = \count($postsKeys);
+            if (($_bc_v4 === 0)) {
+                $posts = [];
             } else {
                 try {
-                    $_bc_v15 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$_bc_v9], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v16) {
-                    if ($_bc_v16 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v16->failureCode, $_bc_v16->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v16->failureCode, $_bc_v16->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v16;
+                    $_bc_v6 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$postsKeys], "", "", 0, 0, null, self::_bc_read_Bench_Post_fields, self::$_bc_read_Bench_Post_fn ??= self::_bc_read_Bench_Post(...));
+                } catch (\Exception $_bc_v7) {
+                    if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v7;
                     }
-                    throw self::opFailed($_bc_v16);
+                    throw self::opFailed($_bc_v7);
                 }
-                $_bc_v13 = $_bc_v15;
+                $posts = $_bc_v6;
             }
-            $_bc_v11 = $_bc_v13;
-            $_bc_v19 = [];
-            foreach ($_bc_v11 as $_bc_v18) {
-                $_bc_v19[] = $_bc_v18->author_id;
+            $_bc_v8 = [];
+            foreach ($posts as $p_r) {
+                $_bc_v8[] = $p_r->author_id;
             }
             try {
-                $_bc_v20 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v3, "posts", $_bc_v11, $_bc_v19, $_bc_v9);
-            } catch (\Exception $_bc_v21) {
-                throw self::opFailed($_bc_v21);
+                $usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $posts, $_bc_v8, $postsKeys);
+            } catch (\Exception $_bc_v9) {
+                throw self::opFailed($_bc_v9);
             }
-            return $_bc_v20;
+            return $usersWithPosts;
         }
 
         public static function nestedFindFirst(string $name): ?\BehaviorContractsNative\Bench\User
         {
             \assert(self::sameShapes());
-            // const userList → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [$name], "User.findOne:id,email,name", " AND ", 47, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $userList = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [$name], "User.findOne:id,email,name", " AND ", 47, 1, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            // const userRow → $_bc_v4
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::first($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $userRow = \LiteDbModel\Runtime\Leaves::first($userList);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            // const posts → $_bc_v6
-            if (($_bc_v4 === null)) {
-                $_bc_v7 = [];
+            if (($userRow === null)) {
+                $posts = [];
             } else {
                 try {
-                    $_bc_v8 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [$_bc_v4->id], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v9) {
-                    if ($_bc_v9 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v9->failureCode, $_bc_v9->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v9->failureCode, $_bc_v9->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v9;
+                    $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [$userRow->id], "", "", 0, 0, null, self::_bc_read_Bench_Post_fields, self::$_bc_read_Bench_Post_fn ??= self::_bc_read_Bench_Post(...));
+                } catch (\Exception $_bc_v3) {
+                    if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v3;
                     }
-                    throw self::opFailed($_bc_v9);
+                    throw self::opFailed($_bc_v3);
                 }
-                $_bc_v7 = $_bc_v8;
+                $posts = $_bc_v2;
             }
-            $_bc_v6 = $_bc_v7;
-            if (($_bc_v4 === null)) {
-                $_bc_v11 = null;
+            if (($userRow === null)) {
+                $userRowLoaded = null;
             } else {
                 try {
-                    $_bc_v12 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($_bc_v4, "posts", $_bc_v6, $_bc_v4->id);
-                } catch (\Exception $_bc_v13) {
-                    throw self::opFailed($_bc_v13);
+                    $_bc_v4 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($userRow, "posts", $posts, $userRow->id);
+                } catch (\Exception $_bc_v5) {
+                    throw self::opFailed($_bc_v5);
                 }
-                $_bc_v11 = $_bc_v12;
+                $userRowLoaded = $_bc_v4;
             }
-            return $_bc_v11;
+            return $userRowLoaded;
         }
 
         public static function nestedFindUnique(string $email): ?\BehaviorContractsNative\Bench\User
         {
             \assert(self::sameShapes());
-            // const userList → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [$email], "User.findOne:id,email,name", " AND ", 45, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $userList = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [$email], "User.findOne:id,email,name", " AND ", 45, 1, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            // const userRow → $_bc_v4
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::first($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $userRow = \LiteDbModel\Runtime\Leaves::first($userList);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            // const posts → $_bc_v6
-            if (($_bc_v4 === null)) {
-                $_bc_v7 = [];
+            if (($userRow === null)) {
+                $posts = [];
             } else {
                 try {
-                    $_bc_v8 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [$_bc_v4->id], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v9) {
-                    if ($_bc_v9 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v9->failureCode, $_bc_v9->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v9->failureCode, $_bc_v9->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v9;
+                    $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [$userRow->id], "", "", 0, 0, null, self::_bc_read_Bench_Post_fields, self::$_bc_read_Bench_Post_fn ??= self::_bc_read_Bench_Post(...));
+                } catch (\Exception $_bc_v3) {
+                    if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v3;
                     }
-                    throw self::opFailed($_bc_v9);
+                    throw self::opFailed($_bc_v3);
                 }
-                $_bc_v7 = $_bc_v8;
+                $posts = $_bc_v2;
             }
-            $_bc_v6 = $_bc_v7;
-            if (($_bc_v4 === null)) {
-                $_bc_v11 = null;
+            if (($userRow === null)) {
+                $userRowLoaded = null;
             } else {
                 try {
-                    $_bc_v12 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($_bc_v4, "posts", $_bc_v6, $_bc_v4->id);
-                } catch (\Exception $_bc_v13) {
-                    throw self::opFailed($_bc_v13);
+                    $_bc_v4 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($userRow, "posts", $posts, $userRow->id);
+                } catch (\Exception $_bc_v5) {
+                    throw self::opFailed($_bc_v5);
                 }
-                $_bc_v11 = $_bc_v12;
+                $userRowLoaded = $_bc_v4;
             }
-            return $_bc_v11;
+            return $userRowLoaded;
         }
 
         /**
@@ -511,94 +524,84 @@ namespace {
         public static function nestedRelations(int $parents): array
         {
             \assert(self::sameShapes());
-            // const users → $_bc_v3
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::pageCount("LIMIT", $parents);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::pageCount("LIMIT", $parents);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
+            }
+            try {
+                $users = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [$_bc_v0], "User.find:id,email,name", " WHERE ", 29, 0, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
             } catch (\Exception $_bc_v2) {
+                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v2;
+                }
                 throw self::opFailed($_bc_v2);
             }
+            $postsParentKeys = [];
+            foreach ($users as $r) {
+                $postsParentKeys[] = $r->id;
+            }
             try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [$_bc_v1], "User.find:id,email,name", " WHERE ", 29, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
-                }
-                throw self::opFailed($_bc_v4);
+                $postsKeys = \LiteDbModel\Runtime\Leaves::distinct($postsParentKeys);
+            } catch (\Exception $_bc_v3) {
+                throw self::opFailed($_bc_v3);
             }
-            // const postsParentKeys → $_bc_v7
-            $_bc_v7 = [];
-            foreach ($_bc_v3 as $_bc_v6) {
-                $_bc_v7[] = $_bc_v6->id;
-            }
-            // const postsKeys → $_bc_v9
-            try {
-                $_bc_v9 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v7);
-            } catch (\Exception $_bc_v10) {
-                throw self::opFailed($_bc_v10);
-            }
-            // const posts → $_bc_v11
-            $_bc_v12 = \count($_bc_v9);
-            if (($_bc_v12 === 0)) {
-                $_bc_v13 = [];
+            $_bc_v4 = \count($postsKeys);
+            if (($_bc_v4 === 0)) {
+                $posts = [];
             } else {
                 try {
-                    $_bc_v15 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$_bc_v9], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v16) {
-                    if ($_bc_v16 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v16->failureCode, $_bc_v16->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v16->failureCode, $_bc_v16->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v16;
+                    $_bc_v6 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$postsKeys], "", "", 0, 0, null, self::_bc_read_Bench_Post_fields, self::$_bc_read_Bench_Post_fn ??= self::_bc_read_Bench_Post(...));
+                } catch (\Exception $_bc_v7) {
+                    if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v7;
                     }
-                    throw self::opFailed($_bc_v16);
+                    throw self::opFailed($_bc_v7);
                 }
-                $_bc_v13 = $_bc_v15;
+                $posts = $_bc_v6;
             }
-            $_bc_v11 = $_bc_v13;
-            // const commentsParentKeys → $_bc_v19
-            $_bc_v19 = [];
-            foreach ($_bc_v11 as $_bc_v18) {
-                $_bc_v19[] = $_bc_v18->id;
+            $commentsParentKeys = [];
+            foreach ($posts as $p_r) {
+                $commentsParentKeys[] = $p_r->id;
             }
-            // const commentsKeys → $_bc_v21
             try {
-                $_bc_v21 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v19);
-            } catch (\Exception $_bc_v22) {
-                throw self::opFailed($_bc_v22);
+                $commentsKeys = \LiteDbModel\Runtime\Leaves::distinct($commentsParentKeys);
+            } catch (\Exception $_bc_v8) {
+                throw self::opFailed($_bc_v8);
             }
-            // const comments → $_bc_v23
-            $_bc_v24 = \count($_bc_v21);
-            if (($_bc_v24 === 0)) {
-                $_bc_v25 = [];
+            $_bc_v9 = \count($commentsKeys);
+            if (($_bc_v9 === 0)) {
+                $comments = [];
             } else {
                 try {
-                    $_bc_v27 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_comments WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$_bc_v21], "", "", 0, 0, null, self::_bc_read2_fields, self::$_bc_read2_fn ??= self::_bc_read2(...));
-                } catch (\Exception $_bc_v28) {
-                    if ($_bc_v28 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v28->failureCode, $_bc_v28->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v28->failureCode, $_bc_v28->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v28;
+                    $_bc_v11 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_comments WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$commentsKeys], "", "", 0, 0, null, self::_bc_read_Bench_Comment_fields, self::$_bc_read_Bench_Comment_fn ??= self::_bc_read_Bench_Comment(...));
+                } catch (\Exception $_bc_v12) {
+                    if ($_bc_v12 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v12->failureCode, $_bc_v12->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v12->failureCode, $_bc_v12->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v12;
                     }
-                    throw self::opFailed($_bc_v28);
+                    throw self::opFailed($_bc_v12);
                 }
-                $_bc_v25 = $_bc_v27;
+                $comments = $_bc_v11;
             }
-            $_bc_v23 = $_bc_v25;
-            // const postsWithComments → $_bc_v32
-            $_bc_v31 = [];
-            foreach ($_bc_v23 as $_bc_v30) {
-                $_bc_v31[] = $_bc_v30->post_id;
+            $_bc_v13 = [];
+            foreach ($comments as $p_p_r) {
+                $_bc_v13[] = $p_p_r->post_id;
             }
             try {
-                $_bc_v32 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v11, "comments", $_bc_v23, $_bc_v31, $_bc_v21);
-            } catch (\Exception $_bc_v33) {
-                throw self::opFailed($_bc_v33);
+                $postsWithComments = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($posts, "comments", $comments, $_bc_v13, $commentsKeys);
+            } catch (\Exception $_bc_v14) {
+                throw self::opFailed($_bc_v14);
             }
-            $_bc_v36 = [];
-            foreach ($_bc_v32 as $_bc_v35) {
-                $_bc_v36[] = $_bc_v35->author_id;
+            $_bc_v15 = [];
+            foreach ($postsWithComments as $p_p_p_r) {
+                $_bc_v15[] = $p_p_p_r->author_id;
             }
             try {
-                $_bc_v37 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v3, "posts", $_bc_v32, $_bc_v36, $_bc_v9);
-            } catch (\Exception $_bc_v38) {
-                throw self::opFailed($_bc_v38);
+                $usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $postsWithComments, $_bc_v15, $postsKeys);
+            } catch (\Exception $_bc_v16) {
+                throw self::opFailed($_bc_v16);
             }
-            return $_bc_v37;
+            return $usersWithPosts;
         }
 
         /**
@@ -607,104 +610,94 @@ namespace {
         public static function compositeRelations(int $parents): array
         {
             \assert(self::sameShapes());
-            // const users → $_bc_v3
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::pageCount("LIMIT", $parents);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::pageCount("LIMIT", $parents);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
+            }
+            try {
+                $users = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", [$_bc_v0], "TenantUser.find:tenant_id,user_id,name", " WHERE ", 36, 0, null, self::_bc_read_Bench_TenantUser_fields, self::$_bc_read_Bench_TenantUser_fn ??= self::_bc_read_Bench_TenantUser(...));
             } catch (\Exception $_bc_v2) {
+                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v2;
+                }
                 throw self::opFailed($_bc_v2);
             }
+            $postsParentKeys = [];
+            foreach ($users as $r) {
+                $postsParentKeys[] = new \BehaviorContractsNative\Bench\_Pair($r->tenant_id, $r->user_id);
+            }
             try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", [$_bc_v1], "TenantUser.find:tenant_id,user_id,name", " WHERE ", 36, 0, null, self::_bc_read3_fields, self::$_bc_read3_fn ??= self::_bc_read3(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
-                }
-                throw self::opFailed($_bc_v4);
+                $postsKeys = \LiteDbModel\Runtime\Leaves::distinct($postsParentKeys);
+            } catch (\Exception $_bc_v3) {
+                throw self::opFailed($_bc_v3);
             }
-            // const postsParentKeys → $_bc_v7
-            $_bc_v7 = [];
-            foreach ($_bc_v3 as $_bc_v6) {
-                $_bc_v7[] = new \BehaviorContractsNative\Bench\_Pair($_bc_v6->tenant_id, $_bc_v6->user_id);
-            }
-            // const postsKeys → $_bc_v9
-            try {
-                $_bc_v9 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v7);
-            } catch (\Exception $_bc_v10) {
-                throw self::opFailed($_bc_v10);
-            }
-            // const posts → $_bc_v11
-            $_bc_v12 = \count($_bc_v9);
-            if (($_bc_v12 === 0)) {
-                $_bc_v13 = [];
+            $_bc_v4 = \count($postsKeys);
+            if (($_bc_v4 === 0)) {
+                $posts = [];
             } else {
                 try {
-                    $_bc_v14 = \LiteDbModel\Runtime\Leaves::tuples($_bc_v9);
-                } catch (\Exception $_bc_v15) {
-                    throw self::opFailed($_bc_v15);
+                    $_bc_v5 = \LiteDbModel\Runtime\Leaves::tuples($postsKeys);
+                } catch (\Exception $_bc_v6) {
+                    throw self::opFailed($_bc_v6);
                 }
                 try {
-                    $_bc_v16 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY post_id ASC", [$_bc_v14], "", "", 0, 0, null, self::_bc_read4_fields, self::$_bc_read4_fn ??= self::_bc_read4(...));
-                } catch (\Exception $_bc_v17) {
-                    if ($_bc_v17 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v17->failureCode, $_bc_v17->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v17->failureCode, $_bc_v17->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v17;
+                    $_bc_v7 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY post_id ASC", [$_bc_v5], "", "", 0, 0, null, self::_bc_read_Bench_TenantPost_fields, self::$_bc_read_Bench_TenantPost_fn ??= self::_bc_read_Bench_TenantPost(...));
+                } catch (\Exception $_bc_v8) {
+                    if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v8;
                     }
-                    throw self::opFailed($_bc_v17);
+                    throw self::opFailed($_bc_v8);
                 }
-                $_bc_v13 = $_bc_v16;
+                $posts = $_bc_v7;
             }
-            $_bc_v11 = $_bc_v13;
-            // const commentsParentKeys → $_bc_v20
-            $_bc_v20 = [];
-            foreach ($_bc_v11 as $_bc_v19) {
-                $_bc_v20[] = new \BehaviorContractsNative\Bench\_Pair($_bc_v19->tenant_id, $_bc_v19->post_id);
+            $commentsParentKeys = [];
+            foreach ($posts as $p_r) {
+                $commentsParentKeys[] = new \BehaviorContractsNative\Bench\_Pair($p_r->tenant_id, $p_r->post_id);
             }
-            // const commentsKeys → $_bc_v22
             try {
-                $_bc_v22 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v20);
-            } catch (\Exception $_bc_v23) {
-                throw self::opFailed($_bc_v23);
+                $commentsKeys = \LiteDbModel\Runtime\Leaves::distinct($commentsParentKeys);
+            } catch (\Exception $_bc_v9) {
+                throw self::opFailed($_bc_v9);
             }
-            // const comments → $_bc_v24
-            $_bc_v25 = \count($_bc_v22);
-            if (($_bc_v25 === 0)) {
-                $_bc_v26 = [];
+            $_bc_v10 = \count($commentsKeys);
+            if (($_bc_v10 === 0)) {
+                $comments = [];
             } else {
                 try {
-                    $_bc_v27 = \LiteDbModel\Runtime\Leaves::tuples($_bc_v22);
-                } catch (\Exception $_bc_v28) {
-                    throw self::opFailed($_bc_v28);
+                    $_bc_v11 = \LiteDbModel\Runtime\Leaves::tuples($commentsKeys);
+                } catch (\Exception $_bc_v12) {
+                    throw self::opFailed($_bc_v12);
                 }
                 try {
-                    $_bc_v29 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY comment_id ASC", [$_bc_v27], "", "", 0, 0, null, self::_bc_read5_fields, self::$_bc_read5_fn ??= self::_bc_read5(...));
-                } catch (\Exception $_bc_v30) {
-                    if ($_bc_v30 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v30->failureCode, $_bc_v30->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v30->failureCode, $_bc_v30->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v30;
+                    $_bc_v13 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY comment_id ASC", [$_bc_v11], "", "", 0, 0, null, self::_bc_read_Bench_TenantComment_fields, self::$_bc_read_Bench_TenantComment_fn ??= self::_bc_read_Bench_TenantComment(...));
+                } catch (\Exception $_bc_v14) {
+                    if ($_bc_v14 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v14->failureCode, $_bc_v14->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v14->failureCode, $_bc_v14->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v14;
                     }
-                    throw self::opFailed($_bc_v30);
+                    throw self::opFailed($_bc_v14);
                 }
-                $_bc_v26 = $_bc_v29;
+                $comments = $_bc_v13;
             }
-            $_bc_v24 = $_bc_v26;
-            // const postsWithComments → $_bc_v35
-            $_bc_v33 = [];
-            foreach ($_bc_v24 as $_bc_v32) {
-                $_bc_v33[] = (($_bc_v32->post_id === null) ? null : new \BehaviorContractsNative\Bench\_Pair($_bc_v32->tenant_id, $_bc_v32->post_id));
+            $_bc_v15 = [];
+            foreach ($comments as $p_p_r) {
+                $_bc_v15[] = (($p_p_r->post_id === null) ? null : new \BehaviorContractsNative\Bench\_Pair($p_p_r->tenant_id, $p_p_r->post_id));
             }
             try {
-                $_bc_v35 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v11, "comments", $_bc_v24, $_bc_v33, $_bc_v22);
-            } catch (\Exception $_bc_v36) {
-                throw self::opFailed($_bc_v36);
+                $postsWithComments = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($posts, "comments", $comments, $_bc_v15, $commentsKeys);
+            } catch (\Exception $_bc_v17) {
+                throw self::opFailed($_bc_v17);
             }
-            $_bc_v39 = [];
-            foreach ($_bc_v35 as $_bc_v38) {
-                $_bc_v39[] = (($_bc_v38->user_id === null) ? null : new \BehaviorContractsNative\Bench\_Pair($_bc_v38->tenant_id, $_bc_v38->user_id));
+            $_bc_v18 = [];
+            foreach ($postsWithComments as $p_p_p_r) {
+                $_bc_v18[] = (($p_p_p_r->user_id === null) ? null : new \BehaviorContractsNative\Bench\_Pair($p_p_p_r->tenant_id, $p_p_p_r->user_id));
             }
             try {
-                $_bc_v41 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v3, "posts", $_bc_v35, $_bc_v39, $_bc_v9);
-            } catch (\Exception $_bc_v42) {
-                throw self::opFailed($_bc_v42);
+                $usersWithPosts = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($users, "posts", $postsWithComments, $_bc_v18, $postsKeys);
+            } catch (\Exception $_bc_v20) {
+                throw self::opFailed($_bc_v20);
             }
-            return $_bc_v41;
+            return $usersWithPosts;
         }
 
         public static function create(string $email, string $name)
@@ -729,20 +722,19 @@ namespace {
 
         public static function upsert(string $email, string $name): \BehaviorContractsNative\Bench\UserPkeyResult
         {
-            // const written → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read6_fields, self::$_bc_read6_fn ??= self::_bc_read6(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $written = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read_UserKey_fields, self::$_bc_read_UserKey_fn ??= self::_bc_read_UserKey(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            $_bc_v4 = [];
-            foreach ($_bc_v1 as $_bc_v3) {
-                $_bc_v4[] = [$_bc_v3->id];
+            $_bc_v1 = [];
+            foreach ($written as $r) {
+                $_bc_v1[] = [$r->id];
             }
-            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v4);
+            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v1);
         }
 
         /**
@@ -810,60 +802,56 @@ namespace {
 
         public static function nestedCreate(string $email, string $name, string $title): \BehaviorContractsNative\Bench\UserPkeyResult
         {
-            // const created → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read6_fields, self::$_bc_read6_fn ??= self::_bc_read6(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $created = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read_UserKey_fields, self::$_bc_read_UserKey_fn ??= self::_bc_read_UserKey(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
+                throw self::opFailed($_bc_v0);
+            }
+            try {
+                $createdRow = \LiteDbModel\Runtime\Leaves::one($created);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
+            }
+            try {
+                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [$createdRow->id, $title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, null);
+            } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            // const createdRow → $_bc_v4
-            try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::one($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+            $_bc_v3 = [];
+            foreach ($created as $r) {
+                $_bc_v3[] = [$r->id];
             }
-            try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [$_bc_v4->id, $title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, null);
-            } catch (\Exception $_bc_v6) {
-                throw self::opFailed($_bc_v6);
-            }
-            $_bc_v8 = [];
-            foreach ($_bc_v1 as $_bc_v7) {
-                $_bc_v8[] = [$_bc_v7->id];
-            }
-            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v8);
+            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v3);
         }
 
         public static function nestedUpsert(string $email, string $name, string $title): \BehaviorContractsNative\Bench\UserPkeyResult
         {
-            // const upserted → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read6_fields, self::$_bc_read6_fn ??= self::_bc_read6(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $upserted = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read_UserKey_fields, self::$_bc_read_UserKey_fn ??= self::_bc_read_UserKey(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
+                throw self::opFailed($_bc_v0);
+            }
+            try {
+                $upsertedRow = \LiteDbModel\Runtime\Leaves::one($upserted);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
+            }
+            try {
+                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [$upsertedRow->id, $title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, null);
+            } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            // const upsertedRow → $_bc_v4
-            try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::one($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+            $_bc_v3 = [];
+            foreach ($upserted as $r) {
+                $_bc_v3[] = [$r->id];
             }
-            try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [$_bc_v4->id, $title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, null);
-            } catch (\Exception $_bc_v6) {
-                throw self::opFailed($_bc_v6);
-            }
-            $_bc_v8 = [];
-            foreach ($_bc_v1 as $_bc_v7) {
-                $_bc_v8[] = [$_bc_v7->id];
-            }
-            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v8);
+            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v3);
         }
 
         public static function nestedUpdate(int $id, string $name, string $title)
@@ -883,31 +871,29 @@ namespace {
 
         public static function delete(string $email, string $name): \BehaviorContractsNative\Bench\UserPkeyResult
         {
-            // const created → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read6_fields, self::$_bc_read6_fn ??= self::_bc_read6(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $created = \LiteDbModel\Runtime\Leaves::writeReturning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [$email, $name], null, "User.create:id,email,name;email=0,name=1", "", 0, 0, null, self::_bc_read_UserKey_fields, self::$_bc_read_UserKey_fn ??= self::_bc_read_UserKey(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
+                throw self::opFailed($_bc_v0);
+            }
+            try {
+                $createdRow = \LiteDbModel\Runtime\Leaves::one($created);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
+            }
+            try {
+                \LiteDbModel\Runtime\Leaves::writeSQL("DELETE FROM benchmark_users WHERE id = ?", [$createdRow->id], "User.delete:id,email,name", " AND ", 40, 1, null);
+            } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            // const createdRow → $_bc_v4
-            try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::one($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+            $_bc_v3 = [];
+            foreach ($created as $r) {
+                $_bc_v3[] = [$r->id];
             }
-            try {
-                \LiteDbModel\Runtime\Leaves::writeSQL("DELETE FROM benchmark_users WHERE id = ?", [$_bc_v4->id], "User.delete:id,email,name", " AND ", 40, 1, null);
-            } catch (\Exception $_bc_v6) {
-                throw self::opFailed($_bc_v6);
-            }
-            $_bc_v8 = [];
-            foreach ($_bc_v1 as $_bc_v7) {
-                $_bc_v8[] = [$_bc_v7->id];
-            }
-            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v8);
+            return new \BehaviorContractsNative\Bench\UserPkeyResult(["id"], $_bc_v3);
         }
 
         /**
@@ -918,14 +904,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_posts WHERE author_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read_Bench_Post_fields, self::$_bc_read_Bench_Post_fn ??= self::_bc_read_Bench_Post(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -936,14 +922,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE id IN (SELECT +value FROM json_each(?))", [$keys], "", "", 0, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_users WHERE id IN (SELECT +value FROM json_each(?))", [$keys], "", "", 0, 0, null, self::_bc_read_Bench_User_fields, self::$_bc_read_Bench_User_fn ??= self::_bc_read_Bench_User(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -954,14 +940,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_comments WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read2_fields, self::$_bc_read2_fn ??= self::_bc_read2(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_comments WHERE post_id IN (SELECT +value FROM json_each(?)) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read_Bench_Comment_fields, self::$_bc_read_Bench_Comment_fn ??= self::_bc_read_Bench_Comment(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -972,19 +958,19 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::tuples($keys);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::tuples($keys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
             try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY post_id ASC", [$_bc_v1], "", "", 0, 0, null, self::_bc_read4_fields, self::$_bc_read4_fn ??= self::_bc_read4(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY post_id ASC", [$_bc_v0], "", "", 0, 0, null, self::_bc_read_Bench_TenantPost_fields, self::$_bc_read_Bench_TenantPost_fn ??= self::_bc_read_Bench_TenantPost(...));
+            } catch (\Exception $_bc_v2) {
+                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v2;
                 }
-                throw self::opFailed($_bc_v4);
+                throw self::opFailed($_bc_v2);
             }
-            return $_bc_v3;
+            return $rows;
         }
 
         /**
@@ -995,19 +981,19 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::tuples($keys);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::tuples($keys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
             try {
-                $_bc_v3 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY comment_id ASC", [$_bc_v1], "", "", 0, 0, null, self::_bc_read5_fields, self::$_bc_read5_fn ??= self::_bc_read5(...));
-            } catch (\Exception $_bc_v4) {
-                if ($_bc_v4 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v4->failureCode, $_bc_v4->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v4;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (SELECT json_extract(value, '\$[0]'), json_extract(value, '\$[1]') FROM json_each(?)) ORDER BY comment_id ASC", [$_bc_v0], "", "", 0, 0, null, self::_bc_read_Bench_TenantComment_fields, self::$_bc_read_Bench_TenantComment_fn ??= self::_bc_read_Bench_TenantComment(...));
+            } catch (\Exception $_bc_v2) {
+                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v2;
                 }
-                throw self::opFailed($_bc_v4);
+                throw self::opFailed($_bc_v2);
             }
-            return $_bc_v3;
+            return $rows;
         }
 
         private static function sameShapes(): bool
@@ -1025,8 +1011,8 @@ namespace {
 
         private static function opFailed(\Throwable $e): \BehaviorContractsNative\BehaviorError
         {
-            $detail = \property_exists($e, 'detail') && \is_array($e->detail) ? $e->detail : null;
-            return new \BehaviorContractsNative\BehaviorError('OP_FAILED', $e->getMessage(), $detail, $e);
+            $detail = \get_object_vars($e)['detail'] ?? null;
+            return new \BehaviorContractsNative\BehaviorError('OP_FAILED', $e->getMessage(), \is_array($detail) ? $detail : null, $e);
         }
 
         private static function wireType(mixed $v): string

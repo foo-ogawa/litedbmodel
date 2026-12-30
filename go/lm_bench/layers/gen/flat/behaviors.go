@@ -8,23 +8,52 @@ import (
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
-var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "plan": 1}
+var ExpectedSpecVersions = map[string]int64{
+	"behavior":   6,
+	"expression": 2,
+	"plan":       1,
+}
 
 // 生成したメソッド本体。
 
 type BehaviorError = wire.BehaviorError
 type ErrorDetail = wire.ErrorDetail
 
-func bcJSONMismatch(model, field, expected, actual, raw string, external bool) *BehaviorError {
-	message := field + ": expected " + expected + ", got " + actual
-	if external && expected == "int" && actual == "number" {
-		message = field + ": expected int, got a number outside ±(2^53-1) or with a fraction"
+func bcJSONMissing(model, field, expected string) *BehaviorError {
+	return &BehaviorError{
+		Code:    "MISSING_PROP",
+		Message: model + ": " + field + ": required field is absent",
+		Detail: &ErrorDetail{
+			Kind:         "missingField",
+			Model:        model,
+			Field:        field,
+			ExpectedType: expected,
+		},
 	}
-	return &BehaviorError{Code: "TYPE_MISMATCH", Message: model + ": " + message, Detail: &ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
+}
+
+func bcJSONMismatch(model, field, expected, actual, raw string) *BehaviorError {
+	message := field + ": expected " + expected + ", got " + actual
+	return &BehaviorError{
+		Code:    "TYPE_MISMATCH",
+		Message: model + ": " + message,
+		Detail: &ErrorDetail{
+			Kind:           "typeMismatch",
+			Model:          model,
+			Field:          field,
+			ExpectedType:   expected,
+			ActualWireType: actual,
+			RawValue:       raw,
+		},
+	}
 }
 
 func bcOpFailed(cause error) *BehaviorError {
-	failure := &BehaviorError{Code: "OP_FAILED", Message: cause.Error(), Cause: cause}
+	failure := &BehaviorError{
+		Code:    "OP_FAILED",
+		Message: cause.Error(),
+		Cause:   cause,
+	}
 	var original *BehaviorError
 	if errors.As(cause, &original) {
 		failure.Detail = original.Detail
@@ -38,16 +67,6 @@ type User struct {
 	Name  *string // "name"
 }
 
-type F__ExecOptions = litedbmodel_runtime.F__ExecOptions
-
-type F__CastColumns = litedbmodel_runtime.F__CastColumns
-
-type F__CapGuard = litedbmodel_runtime.F__CapGuard
-
-type F__StatementPart = litedbmodel_runtime.F__StatementPart
-
-type F__PartItem = litedbmodel_runtime.F__PartItem
-
 type NewUser struct {
 	Email string // "email"
 	Name  string // "name"
@@ -55,23 +74,38 @@ type NewUser struct {
 
 type bcReadFailure struct{ *BehaviorError }
 
-var bcRead0Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "email", Kind: "string", Nullable: true}, {Name: "name", Kind: "string", Nullable: true}}
+var bcReadUserFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "email",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead0(r *litedbmodel_runtime.Reader) (User, error) {
+func bcReadUser(r *litedbmodel_runtime.Reader) (User, error) {
 	var out User
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "User: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "User", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("User", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("User", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("User", "email", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "email", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -80,7 +114,7 @@ func bcRead0(r *litedbmodel_runtime.Reader) (User, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("User", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "name", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -90,62 +124,70 @@ func bcRead0(r *litedbmodel_runtime.Reader) (User, error) {
 }
 
 func FindUnique(ctx context.Context, email string) (*User, error) {
-	// const rowList → ex_1
-	ex_1, ex_2 := litedbmodel_runtime.Query[User](ctx, "SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", []any{email}, "User.findOne:id,email,name", " AND ", int64(45), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_2 != nil {
-		if original, ok := ex_2.(*bcReadFailure); ok {
+	rowList, ex_0 := litedbmodel_runtime.Query[User](ctx, "SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", []any{email}, "User.findOne:id,email,name", " AND ", int64(45), int64(1), nil, bcReadUserFields, bcReadUser)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_2)
+		return nil, bcOpFailed(ex_0)
 	}
-	ex_4, ex_5 := litedbmodel_runtime.First[User](ctx, ex_1)
-	if ex_5 != nil {
-		return nil, bcOpFailed(ex_5)
+	row, ex_1 := litedbmodel_runtime.First[User](ctx, rowList)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	return ex_4, nil
+	return row, nil
 }
 
 func FindAll(ctx context.Context) ([]User, error) {
-	ex_7, ex_8 := litedbmodel_runtime.Query[User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", []any{}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_8 != nil {
-		if original, ok := ex_8.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", []any{}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcReadUserFields, bcReadUser)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_8)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_7, nil
+	return rows, nil
 }
 
 func Create(ctx context.Context, email string, name string) (*struct{}, error) {
-	_, ex_9 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{email, name}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil)
-	if ex_9 != nil {
-		return nil, bcOpFailed(ex_9)
+	_, ex_0 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{
+		email,
+		name,
+	}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	return (*struct{})(nil), nil
 }
 
 func CreateMany(ctx context.Context, rows []NewUser) (*struct{}, error) {
-	// const rows_email → ex_12
-	ex_12 := make([]string, len(rows))
-	for ex_13, ex_11 := range rows {
-		ex_12[ex_13] = ex_11.Email
+	rows_email := make([]string, len(rows))
+	for ex_0, r := range rows {
+		rows_email[ex_0] = r.Email
 	}
-	// const rows_name → ex_16
-	ex_16 := make([]string, len(rows))
-	for ex_17, ex_15 := range rows {
-		ex_16[ex_17] = ex_15.Name
+	rows_name := make([]string, len(rows))
+	for ex_1, p_r := range rows {
+		rows_name[ex_1] = p_r.Name
 	}
-	_, ex_18 := litedbmodel_runtime.Writable(ctx, "User.createMany:id,email,name;email=0,name=1", nil)
-	if ex_18 != nil {
-		return nil, bcOpFailed(ex_18)
+	_, ex_2 := litedbmodel_runtime.Writable(ctx, "User.createMany:id,email,name;email=0,name=1", nil)
+	if ex_2 != nil {
+		return nil, bcOpFailed(ex_2)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_19 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", []any{ex_12, ex_16}, "User.createMany:id,email,name;email=0,name=1", "", int64(0), int64(0), nil)
-		if ex_19 != nil {
-			return nil, bcOpFailed(ex_19)
+		_, ex_3 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", []any{
+			rows_email,
+			rows_name,
+		}, "User.createMany:id,email,name;email=0,name=1", "", int64(0), int64(0), nil)
+		if ex_3 != nil {
+			return nil, bcOpFailed(ex_3)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
-var ComponentNamesNativeRaw = []string{"findUnique", "findAll", "create", "createMany"}
+var ComponentNamesNativeRaw = []string{
+	"findUnique",
+	"findAll",
+	"create",
+	"createMany",
+}

@@ -9,23 +9,52 @@ import (
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
-var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "plan": 1}
+var ExpectedSpecVersions = map[string]int64{
+	"behavior":   6,
+	"expression": 2,
+	"plan":       1,
+}
 
 // 生成したメソッド本体。
 
 type BehaviorError = wire.BehaviorError
 type ErrorDetail = wire.ErrorDetail
 
-func bcJSONMismatch(model, field, expected, actual, raw string, external bool) *BehaviorError {
-	message := field + ": expected " + expected + ", got " + actual
-	if external && expected == "int" && actual == "number" {
-		message = field + ": expected int, got a number outside ±(2^53-1) or with a fraction"
+func bcJSONMissing(model, field, expected string) *BehaviorError {
+	return &BehaviorError{
+		Code:    "MISSING_PROP",
+		Message: model + ": " + field + ": required field is absent",
+		Detail: &ErrorDetail{
+			Kind:         "missingField",
+			Model:        model,
+			Field:        field,
+			ExpectedType: expected,
+		},
 	}
-	return &BehaviorError{Code: "TYPE_MISMATCH", Message: model + ": " + message, Detail: &ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
+}
+
+func bcJSONMismatch(model, field, expected, actual, raw string) *BehaviorError {
+	message := field + ": expected " + expected + ", got " + actual
+	return &BehaviorError{
+		Code:    "TYPE_MISMATCH",
+		Message: model + ": " + message,
+		Detail: &ErrorDetail{
+			Kind:           "typeMismatch",
+			Model:          model,
+			Field:          field,
+			ExpectedType:   expected,
+			ActualWireType: actual,
+			RawValue:       raw,
+		},
+	}
 }
 
 func bcOpFailed(cause error) *BehaviorError {
-	failure := &BehaviorError{Code: "OP_FAILED", Message: cause.Error(), Cause: cause}
+	failure := &BehaviorError{
+		Code:    "OP_FAILED",
+		Message: cause.Error(),
+		Cause:   cause,
+	}
 	var original *BehaviorError
 	if errors.As(cause, &original) {
 		failure.Detail = original.Detail
@@ -46,16 +75,6 @@ var _ = func(v models.Code) struct {
 		Note *string
 	}{v.Code, v.Kind, v.Name, v.Note}
 }
-
-type F__ExecOptions = litedbmodel_runtime.F__ExecOptions
-
-type F__CastColumns = litedbmodel_runtime.F__CastColumns
-
-type F__CapGuard = litedbmodel_runtime.F__CapGuard
-
-type F__StatementPart = litedbmodel_runtime.F__StatementPart
-
-type F__PartItem = litedbmodel_runtime.F__PartItem
 
 var _ = func(v models.Item) struct {
 	Code *string
@@ -166,23 +185,43 @@ var _ = func(v models.Tagged) struct {
 
 type bcReadFailure struct{ *BehaviorError }
 
-var bcRead0Fields = []litedbmodel_runtime.Field{{Name: "code", Kind: "string"}, {Name: "kind", Kind: "string", Nullable: true}, {Name: "name", Kind: "string", Nullable: true}, {Name: "note", Kind: "string", Nullable: true}}
+var bcRead_models_CodeFields = []litedbmodel_runtime.Field{
+	{
+		Name: "code",
+		Kind: "string",
+	},
+	{
+		Name:     "kind",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "note",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead0(r *litedbmodel_runtime.Reader) (models.Code, error) {
+func bcRead_models_Code(r *litedbmodel_runtime.Reader) (models.Code, error) {
 	var out models.Code
 	v0, s0 := r.Text(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Code: code: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Code", Field: "code", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("Code", "code", "string")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Code", "code", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Code", "code", "string", actual, raw)}
 	}
 	out.Code = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Code", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Code", "kind", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -191,7 +230,7 @@ func bcRead0(r *litedbmodel_runtime.Reader) (models.Code, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Code", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Code", "name", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -200,7 +239,7 @@ func bcRead0(r *litedbmodel_runtime.Reader) (models.Code, error) {
 	v3, s3 := r.Text(3)
 	if s3 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(3)
-		return out, &bcReadFailure{bcJSONMismatch("Code", "note", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Code", "note", "string", actual, raw)}
 	}
 	if s3 == litedbmodel_runtime.Value {
 		x3 := v3
@@ -209,23 +248,48 @@ func bcRead0(r *litedbmodel_runtime.Reader) (models.Code, error) {
 	return out, nil
 }
 
-var bcRead1Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "code", Kind: "string", Nullable: true}, {Name: "kind", Kind: "string", Nullable: true}, {Name: "name", Kind: "string", Nullable: true}, {Name: "note", Kind: "string", Nullable: true}}
+var bcRead_models_ItemFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "code",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "kind",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "note",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead1(r *litedbmodel_runtime.Reader) (models.Item, error) {
+func bcRead_models_Item(r *litedbmodel_runtime.Reader) (models.Item, error) {
 	var out models.Item
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Item: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Item", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Item", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Item", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Item", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Item", "code", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Item", "code", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -234,7 +298,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Item, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Item", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Item", "kind", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -243,7 +307,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Item, error) {
 	v3, s3 := r.Text(3)
 	if s3 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(3)
-		return out, &bcReadFailure{bcJSONMismatch("Item", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Item", "name", "string", actual, raw)}
 	}
 	if s3 == litedbmodel_runtime.Value {
 		x3 := v3
@@ -252,7 +316,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Item, error) {
 	v4, s4 := r.Text(4)
 	if s4 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(4)
-		return out, &bcReadFailure{bcJSONMismatch("Item", "note", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Item", "note", "string", actual, raw)}
 	}
 	if s4 == litedbmodel_runtime.Value {
 		x4 := v4
@@ -261,166 +325,239 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Item, error) {
 	return out, nil
 }
 
-var bcRead2Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "code", Kind: "string"}}
+var bcReadItemKeyCodeFields = []litedbmodel_runtime.Field{
+	{
+		Name: "_lm_n",
+		Kind: "int",
+	},
+	{
+		Name: "code",
+		Kind: "string",
+	},
+}
 
-func bcRead2(r *litedbmodel_runtime.Reader) (ItemKeyCode, error) {
+func bcReadItemKeyCode(r *litedbmodel_runtime.Reader) (ItemKeyCode, error) {
 	var out ItemKeyCode
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyCode: _lm_n: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyCode", Field: "_lm_n", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyCode", "_lm_n", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCode", "_lm_n", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCode", "_lm_n", "int", actual, raw)}
 	}
 	out.F__lm_n = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyCode: code: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyCode", Field: "code", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyCode", "code", "string")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCode", "code", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCode", "code", "string", actual, raw)}
 	}
 	out.Code = v1
 	return out, nil
 }
 
-var bcRead3Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "kind", Kind: "string"}}
+var bcReadItemKeyKindFields = []litedbmodel_runtime.Field{
+	{
+		Name: "_lm_n",
+		Kind: "int",
+	},
+	{
+		Name: "kind",
+		Kind: "string",
+	},
+}
 
-func bcRead3(r *litedbmodel_runtime.Reader) (ItemKeyKind, error) {
+func bcReadItemKeyKind(r *litedbmodel_runtime.Reader) (ItemKeyKind, error) {
 	var out ItemKeyKind
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyKind: _lm_n: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyKind", Field: "_lm_n", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyKind", "_lm_n", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKind", "_lm_n", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKind", "_lm_n", "int", actual, raw)}
 	}
 	out.F__lm_n = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyKind: kind: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyKind", Field: "kind", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyKind", "kind", "string")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKind", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKind", "kind", "string", actual, raw)}
 	}
 	out.Kind = v1
 	return out, nil
 }
 
-var bcRead4Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "code", Kind: "string"}, {Name: "kind", Kind: "string"}}
+var bcReadItemKeyCodeKindFields = []litedbmodel_runtime.Field{
+	{
+		Name: "_lm_n",
+		Kind: "int",
+	},
+	{
+		Name: "code",
+		Kind: "string",
+	},
+	{
+		Name: "kind",
+		Kind: "string",
+	},
+}
 
-func bcRead4(r *litedbmodel_runtime.Reader) (ItemKeyCodeKind, error) {
+func bcReadItemKeyCodeKind(r *litedbmodel_runtime.Reader) (ItemKeyCodeKind, error) {
 	var out ItemKeyCodeKind
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyCodeKind: _lm_n: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyCodeKind", Field: "_lm_n", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyCodeKind", "_lm_n", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCodeKind", "_lm_n", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCodeKind", "_lm_n", "int", actual, raw)}
 	}
 	out.F__lm_n = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyCodeKind: code: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyCodeKind", Field: "code", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyCodeKind", "code", "string")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCodeKind", "code", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCodeKind", "code", "string", actual, raw)}
 	}
 	out.Code = v1
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyCodeKind: kind: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyCodeKind", Field: "kind", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyCodeKind", "kind", "string")}
 	}
 	if s2 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCodeKind", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyCodeKind", "kind", "string", actual, raw)}
 	}
 	out.Kind = v2
 	return out, nil
 }
 
-var bcRead5Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "name", Kind: "string"}, {Name: "note", Kind: "string"}}
+var bcReadItemKeyNameNoteFields = []litedbmodel_runtime.Field{
+	{
+		Name: "_lm_n",
+		Kind: "int",
+	},
+	{
+		Name: "name",
+		Kind: "string",
+	},
+	{
+		Name: "note",
+		Kind: "string",
+	},
+}
 
-func bcRead5(r *litedbmodel_runtime.Reader) (ItemKeyNameNote, error) {
+func bcReadItemKeyNameNote(r *litedbmodel_runtime.Reader) (ItemKeyNameNote, error) {
 	var out ItemKeyNameNote
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyNameNote: _lm_n: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyNameNote", Field: "_lm_n", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyNameNote", "_lm_n", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyNameNote", "_lm_n", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyNameNote", "_lm_n", "int", actual, raw)}
 	}
 	out.F__lm_n = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyNameNote: name: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyNameNote", Field: "name", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyNameNote", "name", "string")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyNameNote", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyNameNote", "name", "string", actual, raw)}
 	}
 	out.Name = v1
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyNameNote: note: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyNameNote", Field: "note", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyNameNote", "note", "string")}
 	}
 	if s2 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyNameNote", "note", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyNameNote", "note", "string", actual, raw)}
 	}
 	out.Note = v2
 	return out, nil
 }
 
-var bcRead6Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "kind", Kind: "string"}, {Name: "name", Kind: "string"}}
+var bcReadItemKeyKindNameFields = []litedbmodel_runtime.Field{
+	{
+		Name: "_lm_n",
+		Kind: "int",
+	},
+	{
+		Name: "kind",
+		Kind: "string",
+	},
+	{
+		Name: "name",
+		Kind: "string",
+	},
+}
 
-func bcRead6(r *litedbmodel_runtime.Reader) (ItemKeyKindName, error) {
+func bcReadItemKeyKindName(r *litedbmodel_runtime.Reader) (ItemKeyKindName, error) {
 	var out ItemKeyKindName
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyKindName: _lm_n: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyKindName", Field: "_lm_n", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyKindName", "_lm_n", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKindName", "_lm_n", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKindName", "_lm_n", "int", actual, raw)}
 	}
 	out.F__lm_n = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyKindName: kind: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyKindName", Field: "kind", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyKindName", "kind", "string")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKindName", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKindName", "kind", "string", actual, raw)}
 	}
 	out.Kind = v1
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "ItemKeyKindName: name: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "ItemKeyKindName", Field: "name", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("ItemKeyKindName", "name", "string")}
 	}
 	if s2 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKindName", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("ItemKeyKindName", "name", "string", actual, raw)}
 	}
 	out.Name = v2
 	return out, nil
 }
 
-var bcRead7Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int", Nullable: true}, {Name: "code", Kind: "string", Nullable: true}, {Name: "kind", Kind: "string", Nullable: true}}
+var bcRead_models_NewItemFields = []litedbmodel_runtime.Field{
+	{
+		Name:     "id",
+		Kind:     "int",
+		Nullable: true,
+	},
+	{
+		Name:     "code",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "kind",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead7(r *litedbmodel_runtime.Reader) (models.NewItem, error) {
+func bcRead_models_NewItem(r *litedbmodel_runtime.Reader) (models.NewItem, error) {
 	var out models.NewItem
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("NewItem", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("NewItem", "id", "int", actual, raw)}
 	}
 	if s0 == litedbmodel_runtime.Value {
 		x0 := v0
@@ -429,7 +566,7 @@ func bcRead7(r *litedbmodel_runtime.Reader) (models.NewItem, error) {
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("NewItem", "code", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("NewItem", "code", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -438,7 +575,7 @@ func bcRead7(r *litedbmodel_runtime.Reader) (models.NewItem, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("NewItem", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("NewItem", "kind", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -447,57 +584,80 @@ func bcRead7(r *litedbmodel_runtime.Reader) (models.NewItem, error) {
 	return out, nil
 }
 
-var bcRead8Fields = []litedbmodel_runtime.Field{{Name: "_lm_n", Kind: "int"}, {Name: "code", Kind: "string"}, {Name: "kind", Kind: "string"}}
+var bcReadNewItemKeyCodeKindFields = []litedbmodel_runtime.Field{
+	{
+		Name: "_lm_n",
+		Kind: "int",
+	},
+	{
+		Name: "code",
+		Kind: "string",
+	},
+	{
+		Name: "kind",
+		Kind: "string",
+	},
+}
 
-func bcRead8(r *litedbmodel_runtime.Reader) (NewItemKeyCodeKind, error) {
+func bcReadNewItemKeyCodeKind(r *litedbmodel_runtime.Reader) (NewItemKeyCodeKind, error) {
 	var out NewItemKeyCodeKind
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "NewItemKeyCodeKind: _lm_n: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "NewItemKeyCodeKind", Field: "_lm_n", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("NewItemKeyCodeKind", "_lm_n", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("NewItemKeyCodeKind", "_lm_n", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("NewItemKeyCodeKind", "_lm_n", "int", actual, raw)}
 	}
 	out.F__lm_n = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "NewItemKeyCodeKind: code: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "NewItemKeyCodeKind", Field: "code", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("NewItemKeyCodeKind", "code", "string")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("NewItemKeyCodeKind", "code", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("NewItemKeyCodeKind", "code", "string", actual, raw)}
 	}
 	out.Code = v1
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "NewItemKeyCodeKind: kind: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "NewItemKeyCodeKind", Field: "kind", ExpectedType: "string"}}}
+		return out, &bcReadFailure{bcJSONMissing("NewItemKeyCodeKind", "kind", "string")}
 	}
 	if s2 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("NewItemKeyCodeKind", "kind", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("NewItemKeyCodeKind", "kind", "string", actual, raw)}
 	}
 	out.Kind = v2
 	return out, nil
 }
 
-var bcRead9Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "tags", Kind: "string", Nullable: true}}
+var bcRead_models_TaggedFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "tags",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead9(r *litedbmodel_runtime.Reader) (models.Tagged, error) {
+func bcRead_models_Tagged(r *litedbmodel_runtime.Reader) (models.Tagged, error) {
 	var out models.Tagged
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Tagged: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Tagged", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Tagged", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Tagged", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Tagged", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Tagged", "tags", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Tagged", "tags", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -507,1259 +667,1321 @@ func bcRead9(r *litedbmodel_runtime.Reader) (models.Tagged, error) {
 }
 
 func Load(ctx context.Context) ([]models.Code, error) {
-	// const codes → ex_1
-	ex_1, ex_2 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes ORDER BY code ASC", []any{}, "Code.find:code,kind,name,note", " WHERE ", int64(22), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_2 != nil {
-		if original, ok := ex_2.(*bcReadFailure); ok {
+	codes, ex_0 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes ORDER BY code ASC", []any{}, "Code.find:code,kind,name,note", " WHERE ", int64(22), int64(0), nil, bcRead_models_CodeFields, bcRead_models_Code)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_2)
+		return nil, bcOpFailed(ex_0)
 	}
-	// const byCodeParentKeys → ex_5
-	ex_8 := make([]string, len(ex_1))
-	ex_5 := make([]*string, len(ex_1))
-	for ex_7, ex_4 := range ex_1 {
-		ex_8[ex_7] = ex_4.Code
-		ex_5[ex_7] = &ex_8[ex_7]
+	byCodeParentKeys := make([]*string, len(codes))
+	for ex_2 := range codes {
+		byCodeParentKeys[ex_2] = &codes[ex_2].Code
 	}
-	// const byCodeKeys → ex_10
-	ex_10, ex_11 := litedbmodel_runtime.Distinct[string](ctx, ex_5)
-	if ex_11 != nil {
-		return nil, bcOpFailed(ex_11)
+	byCodeKeys, ex_3 := litedbmodel_runtime.Distinct[string](ctx, byCodeParentKeys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	// const byCode → ex_12
-	var ex_13 []models.Item
-	if int64(len(ex_10)) == int64(0) {
-		ex_13 = []models.Item{}
+	var byCode []models.Item
+	if int64(len(byCodeKeys)) == int64(0) {
+		byCode = []models.Item{}
 	} else {
-		ex_14, ex_15 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", []any{ex_10}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_15 != nil {
-			if original, ok := ex_15.(*bcReadFailure); ok {
+		ex_4, ex_5 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", []any{byCodeKeys}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+		if ex_5 != nil {
+			if original, ok := ex_5.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_15)
+			return nil, bcOpFailed(ex_5)
 		}
-		ex_13 = ex_14
+		byCode = ex_4
 	}
-	var ex_12 []models.Item = ex_13
-	// const byCodeChildKeys → ex_18
-	ex_18 := make([]*string, len(ex_12))
-	for ex_19, ex_17 := range ex_12 {
-		ex_18[ex_19] = ex_17.Code
+	byCodeChildKeys := make([]*string, len(byCode))
+	for ex_6, p_r := range byCode {
+		byCodeChildKeys[ex_6] = p_r.Code
 	}
-	// const byCodeAsked → ex_21
-	ex_21, ex_22 := litedbmodel_runtime.KeysToMatch[string](ctx, ex_10, ex_18, false)
-	if ex_22 != nil {
-		return nil, bcOpFailed(ex_22)
+	byCodeAsked, ex_7 := litedbmodel_runtime.KeysToMatch[string](ctx, byCodeKeys, byCodeChildKeys, false)
+	if ex_7 != nil {
+		return nil, bcOpFailed(ex_7)
 	}
-	// const byCodeEqual → ex_23
-	var ex_24 []_bc_Pair_int_string
-	if int64(len(ex_21)) == int64(0) {
-		ex_24 = []_bc_Pair_int_string{}
+	var byCodeEqual []_bc_Pair_int_string
+	if int64(len(byCodeAsked)) == int64(0) {
+		byCodeEqual = []_bc_Pair_int_string{}
 	} else {
-		ex_25, ex_26 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{ex_21}, "", "", int64(0), int64(0), nil, bcRead2Fields, bcRead2)
+		ex_8, ex_9 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{byCodeAsked}, "", "", int64(0), int64(0), nil, bcReadItemKeyCodeFields, bcReadItemKeyCode)
+		if ex_9 != nil {
+			if original, ok := ex_9.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_9)
+		}
+		ex_10 := make([]_bc_Pair_int_string, len(ex_8))
+		for ex_11, p_p_r := range ex_8 {
+			ex_10[ex_11] = _bc_Pair_int_string{
+				A: p_p_r.F__lm_n,
+				B: p_p_r.Code,
+			}
+		}
+		byCodeEqual = ex_10
+	}
+	var byCodeKeyed []_bc_Pair_string_I6_models_4_Item
+	if int64(len(byCodeEqual)) == int64(0) {
+		byCodeKeyed = []_bc_Pair_string_I6_models_4_Item{}
+	} else {
+		ex_12, ex_13 := litedbmodel_runtime.WithEqualKeys[string, models.Item](ctx, byCode, byCodeChildKeys, byCodeAsked, byCodeEqual)
+		if ex_13 != nil {
+			return nil, bcOpFailed(ex_13)
+		}
+		byCodeKeyed = ex_12
+	}
+	var byCodeRows []models.Item
+	if int64(len(byCodeEqual)) == int64(0) {
+		byCodeRows = byCode
+	} else {
+		ex_14 := make([]models.Item, len(byCodeKeyed))
+		for ex_15, p_p_p_r := range byCodeKeyed {
+			ex_14[ex_15] = p_p_p_r.B
+		}
+		byCodeRows = ex_14
+	}
+	var byCodeRowKeys []*string
+	if int64(len(byCodeEqual)) == int64(0) {
+		byCodeRowKeys = byCodeChildKeys
+	} else {
+		ex_16 := make([]*string, len(byCodeKeyed))
+		for ex_18 := range byCodeKeyed {
+			ex_16[ex_18] = &byCodeKeyed[ex_18].A
+		}
+		byCodeRowKeys = ex_16
+	}
+	byKindParentKeys := make([]*string, len(codes))
+	for ex_19, p_p_p_p_p_r := range codes {
+		byKindParentKeys[ex_19] = p_p_p_p_p_r.Kind
+	}
+	byKindKeys, ex_20 := litedbmodel_runtime.Distinct[string](ctx, byKindParentKeys)
+	if ex_20 != nil {
+		return nil, bcOpFailed(ex_20)
+	}
+	var byKind []models.Item
+	if int64(len(byKindKeys)) == int64(0) {
+		byKind = []models.Item{}
+	} else {
+		ex_21, ex_22 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", []any{byKindKeys}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+		if ex_22 != nil {
+			if original, ok := ex_22.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_22)
+		}
+		byKind = ex_21
+	}
+	byKindChildKeys := make([]*string, len(byKind))
+	for ex_23, p_p_p_p_p_p_r := range byKind {
+		byKindChildKeys[ex_23] = p_p_p_p_p_p_r.Kind
+	}
+	byKindAsked, ex_24 := litedbmodel_runtime.KeysToMatch[string](ctx, byKindKeys, byKindChildKeys, false)
+	if ex_24 != nil {
+		return nil, bcOpFailed(ex_24)
+	}
+	var byKindEqual []_bc_Pair_int_string
+	if int64(len(byKindAsked)) == int64(0) {
+		byKindEqual = []_bc_Pair_int_string{}
+	} else {
+		ex_25, ex_26 := litedbmodel_runtime.Query[ItemKeyKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", []any{byKindAsked}, "", "", int64(0), int64(0), nil, bcReadItemKeyKindFields, bcReadItemKeyKind)
 		if ex_26 != nil {
 			if original, ok := ex_26.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
 			return nil, bcOpFailed(ex_26)
 		}
-		ex_28 := make([]_bc_Pair_int_string, len(ex_25))
-		for ex_29, ex_27 := range ex_25 {
-			ex_28[ex_29] = _bc_Pair_int_string{A: ex_27.F__lm_n, B: ex_27.Code}
+		ex_27 := make([]_bc_Pair_int_string, len(ex_25))
+		for ex_28, p_p_p_p_p_p_p_r := range ex_25 {
+			ex_27[ex_28] = _bc_Pair_int_string{
+				A: p_p_p_p_p_p_p_r.F__lm_n,
+				B: p_p_p_p_p_p_p_r.Kind,
+			}
 		}
-		ex_24 = ex_28
+		byKindEqual = ex_27
 	}
-	var ex_23 []_bc_Pair_int_string = ex_24
-	// const byCodeKeyed → ex_30
-	var ex_31 []_bc_Pair_string_I6_models_4_Item
-	if int64(len(ex_23)) == int64(0) {
-		ex_31 = []_bc_Pair_string_I6_models_4_Item{}
+	var byKindKeyed []_bc_Pair_string_I6_models_4_Item
+	if int64(len(byKindEqual)) == int64(0) {
+		byKindKeyed = []_bc_Pair_string_I6_models_4_Item{}
 	} else {
-		ex_32, ex_33 := litedbmodel_runtime.WithEqualKeys[string, models.Item](ctx, ex_12, ex_18, ex_21, ex_23)
-		if ex_33 != nil {
-			return nil, bcOpFailed(ex_33)
+		ex_29, ex_30 := litedbmodel_runtime.WithEqualKeys[string, models.Item](ctx, byKind, byKindChildKeys, byKindAsked, byKindEqual)
+		if ex_30 != nil {
+			return nil, bcOpFailed(ex_30)
 		}
-		ex_31 = ex_32
+		byKindKeyed = ex_29
 	}
-	var ex_30 []_bc_Pair_string_I6_models_4_Item = ex_31
-	// const byCodeRows → ex_34
-	var ex_35 []models.Item
-	if int64(len(ex_23)) == int64(0) {
-		ex_35 = ex_12
+	var byKindRows []models.Item
+	if int64(len(byKindEqual)) == int64(0) {
+		byKindRows = byKind
 	} else {
-		ex_37 := make([]models.Item, len(ex_30))
-		for ex_38, ex_36 := range ex_30 {
-			ex_37[ex_38] = ex_36.B
+		ex_31 := make([]models.Item, len(byKindKeyed))
+		for ex_32, p_p_p_p_p_p_p_p_r := range byKindKeyed {
+			ex_31[ex_32] = p_p_p_p_p_p_p_p_r.B
 		}
-		ex_35 = ex_37
+		byKindRows = ex_31
 	}
-	var ex_34 []models.Item = ex_35
-	// const byCodeRowKeys → ex_39
-	var ex_40 []*string
-	if int64(len(ex_23)) == int64(0) {
-		ex_40 = ex_18
+	var byKindRowKeys []*string
+	if int64(len(byKindEqual)) == int64(0) {
+		byKindRowKeys = byKindChildKeys
 	} else {
-		ex_45 := make([]string, len(ex_30))
-		ex_42 := make([]*string, len(ex_30))
-		for ex_44, ex_41 := range ex_30 {
-			ex_45[ex_44] = ex_41.A
-			ex_42[ex_44] = &ex_45[ex_44]
+		ex_33 := make([]*string, len(byKindKeyed))
+		for ex_35 := range byKindKeyed {
+			ex_33[ex_35] = &byKindKeyed[ex_35].A
 		}
-		ex_40 = ex_42
+		byKindRowKeys = ex_33
 	}
-	var ex_39 []*string = ex_40
-	// const byKindParentKeys → ex_48
-	ex_48 := make([]*string, len(ex_1))
-	for ex_49, ex_47 := range ex_1 {
-		ex_48[ex_49] = ex_47.Kind
+	ex_39 := make([]_bc_Pair_string_string, len(codes))
+	byBothParentKeys := make([]*_bc_Pair_string_string, len(codes))
+	for ex_38, p_p_p_p_p_p_p_p_p_p_r := range codes {
+		if (!(p_p_p_p_p_p_p_p_p_p_r.Kind == nil)) {
+			ex_39[ex_38] = _bc_Pair_string_string{
+				A: p_p_p_p_p_p_p_p_p_p_r.Code,
+				B: (*(p_p_p_p_p_p_p_p_p_p_r.Kind)),
+			}
+			byBothParentKeys[ex_38] = &ex_39[ex_38]
+		}
 	}
-	// const byKindKeys → ex_51
-	ex_51, ex_52 := litedbmodel_runtime.Distinct[string](ctx, ex_48)
-	if ex_52 != nil {
-		return nil, bcOpFailed(ex_52)
+	byBothKeys, ex_40 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, byBothParentKeys)
+	if ex_40 != nil {
+		return nil, bcOpFailed(ex_40)
 	}
-	// const byKind → ex_53
-	var ex_54 []models.Item
-	if int64(len(ex_51)) == int64(0) {
-		ex_54 = []models.Item{}
+	var byBoth []models.Item
+	if int64(len(byBothKeys)) == int64(0) {
+		byBoth = []models.Item{}
 	} else {
-		ex_55, ex_56 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", []any{ex_51}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
+		ex_41, ex_42 := litedbmodel_runtime.Firsts[string, string](ctx, byBothKeys)
+		if ex_42 != nil {
+			return nil, bcOpFailed(ex_42)
+		}
+		ex_43, ex_44 := litedbmodel_runtime.Seconds[string, string](ctx, byBothKeys)
+		if ex_44 != nil {
+			return nil, bcOpFailed(ex_44)
+		}
+		ex_45, ex_46 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", []any{
+			ex_41,
+			ex_43,
+		}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+		if ex_46 != nil {
+			if original, ok := ex_46.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_46)
+		}
+		byBoth = ex_45
+	}
+	byBothChildKeys := make([]*_bc_Pair_string_string, len(byBoth))
+	for ex_49, p_p_p_p_p_p_p_p_p_p_p_r := range byBoth {
+		var ex_47 *_bc_Pair_string_string
+		if p_p_p_p_p_p_p_p_p_p_p_r.Kind == nil {
+			ex_47 = nil
+		} else {
+			if p_p_p_p_p_p_p_p_p_p_p_r.Code == nil {
+				ex_47 = nil
+			} else {
+				ex_48 := _bc_Pair_string_string{
+					A: (*(p_p_p_p_p_p_p_p_p_p_p_r.Code)),
+					B: (*(p_p_p_p_p_p_p_p_p_p_p_r.Kind)),
+				}
+				ex_47 = &ex_48
+			}
+		}
+		byBothChildKeys[ex_49] = ex_47
+	}
+	byBothAsked, ex_50 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, byBothKeys, byBothChildKeys, false)
+	if ex_50 != nil {
+		return nil, bcOpFailed(ex_50)
+	}
+	var byBothEqual []_bc_Pair_int_N22__bc_Pair_string_string
+	if int64(len(byBothAsked)) == int64(0) {
+		byBothEqual = []_bc_Pair_int_N22__bc_Pair_string_string{}
+	} else {
+		ex_51, ex_52 := litedbmodel_runtime.Firsts[string, string](ctx, byBothAsked)
+		if ex_52 != nil {
+			return nil, bcOpFailed(ex_52)
+		}
+		ex_53, ex_54 := litedbmodel_runtime.Seconds[string, string](ctx, byBothAsked)
+		if ex_54 != nil {
+			return nil, bcOpFailed(ex_54)
+		}
+		ex_55, ex_56 := litedbmodel_runtime.Query[ItemKeyCodeKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", []any{
+			ex_51,
+			ex_53,
+		}, "", "", int64(0), int64(0), nil, bcReadItemKeyCodeKindFields, bcReadItemKeyCodeKind)
 		if ex_56 != nil {
 			if original, ok := ex_56.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
 			return nil, bcOpFailed(ex_56)
 		}
-		ex_54 = ex_55
-	}
-	var ex_53 []models.Item = ex_54
-	// const byKindChildKeys → ex_59
-	ex_59 := make([]*string, len(ex_53))
-	for ex_60, ex_58 := range ex_53 {
-		ex_59[ex_60] = ex_58.Kind
-	}
-	// const byKindAsked → ex_62
-	ex_62, ex_63 := litedbmodel_runtime.KeysToMatch[string](ctx, ex_51, ex_59, false)
-	if ex_63 != nil {
-		return nil, bcOpFailed(ex_63)
-	}
-	// const byKindEqual → ex_64
-	var ex_65 []_bc_Pair_int_string
-	if int64(len(ex_62)) == int64(0) {
-		ex_65 = []_bc_Pair_int_string{}
-	} else {
-		ex_66, ex_67 := litedbmodel_runtime.Query[ItemKeyKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", []any{ex_62}, "", "", int64(0), int64(0), nil, bcRead3Fields, bcRead3)
-		if ex_67 != nil {
-			if original, ok := ex_67.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
+		ex_57 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_55))
+		for ex_58, p_p_p_p_p_p_p_p_p_p_p_p_r := range ex_55 {
+			ex_57[ex_58] = _bc_Pair_int_N22__bc_Pair_string_string{
+				A: p_p_p_p_p_p_p_p_p_p_p_p_r.F__lm_n,
+				B: _bc_Pair_string_string{
+					A: p_p_p_p_p_p_p_p_p_p_p_p_r.Code,
+					B: p_p_p_p_p_p_p_p_p_p_p_p_r.Kind,
+				},
 			}
-			return nil, bcOpFailed(ex_67)
 		}
-		ex_69 := make([]_bc_Pair_int_string, len(ex_66))
-		for ex_70, ex_68 := range ex_66 {
-			ex_69[ex_70] = _bc_Pair_int_string{A: ex_68.F__lm_n, B: ex_68.Kind}
-		}
-		ex_65 = ex_69
+		byBothEqual = ex_57
 	}
-	var ex_64 []_bc_Pair_int_string = ex_65
-	// const byKindKeyed → ex_71
-	var ex_72 []_bc_Pair_string_I6_models_4_Item
-	if int64(len(ex_64)) == int64(0) {
-		ex_72 = []_bc_Pair_string_I6_models_4_Item{}
+	var byBothKeyed []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item
+	if int64(len(byBothEqual)) == int64(0) {
+		byBothKeyed = []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item{}
 	} else {
-		ex_73, ex_74 := litedbmodel_runtime.WithEqualKeys[string, models.Item](ctx, ex_53, ex_59, ex_62, ex_64)
-		if ex_74 != nil {
-			return nil, bcOpFailed(ex_74)
+		ex_59, ex_60 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.Item](ctx, byBoth, byBothChildKeys, byBothAsked, byBothEqual)
+		if ex_60 != nil {
+			return nil, bcOpFailed(ex_60)
 		}
-		ex_72 = ex_73
+		byBothKeyed = ex_59
 	}
-	var ex_71 []_bc_Pair_string_I6_models_4_Item = ex_72
-	// const byKindRows → ex_75
-	var ex_76 []models.Item
-	if int64(len(ex_64)) == int64(0) {
-		ex_76 = ex_53
+	var byBothRows []models.Item
+	if int64(len(byBothEqual)) == int64(0) {
+		byBothRows = byBoth
 	} else {
-		ex_78 := make([]models.Item, len(ex_71))
-		for ex_79, ex_77 := range ex_71 {
-			ex_78[ex_79] = ex_77.B
+		ex_61 := make([]models.Item, len(byBothKeyed))
+		for ex_62, p_p_p_p_p_p_p_p_p_p_p_p_p_r := range byBothKeyed {
+			ex_61[ex_62] = p_p_p_p_p_p_p_p_p_p_p_p_p_r.B
 		}
-		ex_76 = ex_78
+		byBothRows = ex_61
 	}
-	var ex_75 []models.Item = ex_76
-	// const byKindRowKeys → ex_80
-	var ex_81 []*string
-	if int64(len(ex_64)) == int64(0) {
-		ex_81 = ex_59
+	var byBothRowKeys []*_bc_Pair_string_string
+	if int64(len(byBothEqual)) == int64(0) {
+		byBothRowKeys = byBothChildKeys
 	} else {
-		ex_86 := make([]string, len(ex_71))
-		ex_83 := make([]*string, len(ex_71))
-		for ex_85, ex_82 := range ex_71 {
-			ex_86[ex_85] = ex_82.A
-			ex_83[ex_85] = &ex_86[ex_85]
+		ex_63 := make([]*_bc_Pair_string_string, len(byBothKeyed))
+		for ex_65 := range byBothKeyed {
+			ex_63[ex_65] = &byBothKeyed[ex_65].A
 		}
-		ex_81 = ex_83
+		byBothRowKeys = ex_63
 	}
-	var ex_80 []*string = ex_81
-	// const byBothParentKeys → ex_89
-	ex_93 := make([]_bc_Pair_string_string, len(ex_1))
-	ex_89 := make([]*_bc_Pair_string_string, len(ex_1))
-	for ex_92, ex_88 := range ex_1 {
-		if (!(ex_88.Kind == nil)) {
-			ex_93[ex_92] = _bc_Pair_string_string{A: ex_88.Code, B: (*(ex_88.Kind))}
-			ex_89[ex_92] = &ex_93[ex_92]
-		}
-	}
-	// const byBothKeys → ex_95
-	ex_95, ex_96 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, ex_89)
-	if ex_96 != nil {
-		return nil, bcOpFailed(ex_96)
-	}
-	// const byBoth → ex_97
-	var ex_98 []models.Item
-	if int64(len(ex_95)) == int64(0) {
-		ex_98 = []models.Item{}
-	} else {
-		ex_99, ex_100 := litedbmodel_runtime.Firsts[string, string](ctx, ex_95)
-		if ex_100 != nil {
-			return nil, bcOpFailed(ex_100)
-		}
-		ex_101, ex_102 := litedbmodel_runtime.Seconds[string, string](ctx, ex_95)
-		if ex_102 != nil {
-			return nil, bcOpFailed(ex_102)
-		}
-		ex_103, ex_104 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", []any{ex_99, ex_101}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_104 != nil {
-			if original, ok := ex_104.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_104)
-		}
-		ex_98 = ex_103
-	}
-	var ex_97 []models.Item = ex_98
-	// const byBothChildKeys → ex_107
-	ex_107 := make([]*_bc_Pair_string_string, len(ex_97))
-	for ex_110, ex_106 := range ex_97 {
-		var ex_108 *_bc_Pair_string_string
-		if ex_106.Kind == nil {
-			ex_108 = nil
+	byTextParentKeys := make([]*_bc_Pair_string_string, len(codes))
+	for ex_68, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range codes {
+		var ex_66 *_bc_Pair_string_string
+		if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Note == nil {
+			ex_66 = nil
 		} else {
-			if ex_106.Code == nil {
-				ex_108 = nil
+			if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name == nil {
+				ex_66 = nil
 			} else {
-				ex_109 := _bc_Pair_string_string{A: (*(ex_106.Code)), B: (*(ex_106.Kind))}
-				ex_108 = &ex_109
+				ex_67 := _bc_Pair_string_string{
+					A: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name)),
+					B: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Note)),
+				}
+				ex_66 = &ex_67
 			}
 		}
-		ex_107[ex_110] = ex_108
+		byTextParentKeys[ex_68] = ex_66
 	}
-	// const byBothAsked → ex_112
-	ex_112, ex_113 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, ex_95, ex_107, false)
-	if ex_113 != nil {
-		return nil, bcOpFailed(ex_113)
+	byTextKeys, ex_69 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, byTextParentKeys)
+	if ex_69 != nil {
+		return nil, bcOpFailed(ex_69)
 	}
-	// const byBothEqual → ex_114
-	var ex_115 []_bc_Pair_int_N22__bc_Pair_string_string
-	if int64(len(ex_112)) == int64(0) {
-		ex_115 = []_bc_Pair_int_N22__bc_Pair_string_string{}
+	var byText []models.Item
+	if int64(len(byTextKeys)) == int64(0) {
+		byText = []models.Item{}
 	} else {
-		ex_116, ex_117 := litedbmodel_runtime.Firsts[string, string](ctx, ex_112)
-		if ex_117 != nil {
-			return nil, bcOpFailed(ex_117)
+		ex_70, ex_71 := litedbmodel_runtime.Firsts[string, string](ctx, byTextKeys)
+		if ex_71 != nil {
+			return nil, bcOpFailed(ex_71)
 		}
-		ex_118, ex_119 := litedbmodel_runtime.Seconds[string, string](ctx, ex_112)
-		if ex_119 != nil {
-			return nil, bcOpFailed(ex_119)
+		ex_72, ex_73 := litedbmodel_runtime.Seconds[string, string](ctx, byTextKeys)
+		if ex_73 != nil {
+			return nil, bcOpFailed(ex_73)
 		}
-		ex_120, ex_121 := litedbmodel_runtime.Query[ItemKeyCodeKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", []any{ex_116, ex_118}, "", "", int64(0), int64(0), nil, bcRead4Fields, bcRead4)
-		if ex_121 != nil {
-			if original, ok := ex_121.(*bcReadFailure); ok {
+		ex_74, ex_75 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", []any{
+			ex_70,
+			ex_72,
+		}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+		if ex_75 != nil {
+			if original, ok := ex_75.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_121)
+			return nil, bcOpFailed(ex_75)
 		}
-		ex_123 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_120))
-		for ex_124, ex_122 := range ex_120 {
-			ex_123[ex_124] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_122.F__lm_n, B: _bc_Pair_string_string{A: ex_122.Code, B: ex_122.Kind}}
-		}
-		ex_115 = ex_123
+		byText = ex_74
 	}
-	var ex_114 []_bc_Pair_int_N22__bc_Pair_string_string = ex_115
-	// const byBothKeyed → ex_125
-	var ex_126 []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item
-	if int64(len(ex_114)) == int64(0) {
-		ex_126 = []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item{}
+	byTextChildKeys := make([]*_bc_Pair_string_string, len(byText))
+	for ex_78, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range byText {
+		var ex_76 *_bc_Pair_string_string
+		if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Note == nil {
+			ex_76 = nil
+		} else {
+			if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name == nil {
+				ex_76 = nil
+			} else {
+				ex_77 := _bc_Pair_string_string{
+					A: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name)),
+					B: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Note)),
+				}
+				ex_76 = &ex_77
+			}
+		}
+		byTextChildKeys[ex_78] = ex_76
+	}
+	byTextAsked, ex_79 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, byTextKeys, byTextChildKeys, false)
+	if ex_79 != nil {
+		return nil, bcOpFailed(ex_79)
+	}
+	var byTextEqual []_bc_Pair_int_N22__bc_Pair_string_string
+	if int64(len(byTextAsked)) == int64(0) {
+		byTextEqual = []_bc_Pair_int_N22__bc_Pair_string_string{}
 	} else {
-		ex_127, ex_128 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.Item](ctx, ex_97, ex_107, ex_112, ex_114)
+		ex_80, ex_81 := litedbmodel_runtime.Firsts[string, string](ctx, byTextAsked)
+		if ex_81 != nil {
+			return nil, bcOpFailed(ex_81)
+		}
+		ex_82, ex_83 := litedbmodel_runtime.Seconds[string, string](ctx, byTextAsked)
+		if ex_83 != nil {
+			return nil, bcOpFailed(ex_83)
+		}
+		ex_84, ex_85 := litedbmodel_runtime.Query[ItemKeyNameNote](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", []any{
+			ex_80,
+			ex_82,
+		}, "", "", int64(0), int64(0), nil, bcReadItemKeyNameNoteFields, bcReadItemKeyNameNote)
+		if ex_85 != nil {
+			if original, ok := ex_85.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_85)
+		}
+		ex_86 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_84))
+		for ex_87, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range ex_84 {
+			ex_86[ex_87] = _bc_Pair_int_N22__bc_Pair_string_string{
+				A: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.F__lm_n,
+				B: _bc_Pair_string_string{
+					A: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name,
+					B: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Note,
+				},
+			}
+		}
+		byTextEqual = ex_86
+	}
+	var byTextKeyed []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item
+	if int64(len(byTextEqual)) == int64(0) {
+		byTextKeyed = []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item{}
+	} else {
+		ex_88, ex_89 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.Item](ctx, byText, byTextChildKeys, byTextAsked, byTextEqual)
+		if ex_89 != nil {
+			return nil, bcOpFailed(ex_89)
+		}
+		byTextKeyed = ex_88
+	}
+	var byTextRows []models.Item
+	if int64(len(byTextEqual)) == int64(0) {
+		byTextRows = byText
+	} else {
+		ex_90 := make([]models.Item, len(byTextKeyed))
+		for ex_91, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range byTextKeyed {
+			ex_90[ex_91] = p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.B
+		}
+		byTextRows = ex_90
+	}
+	var byTextRowKeys []*_bc_Pair_string_string
+	if int64(len(byTextEqual)) == int64(0) {
+		byTextRowKeys = byTextChildKeys
+	} else {
+		ex_92 := make([]*_bc_Pair_string_string, len(byTextKeyed))
+		for ex_94 := range byTextKeyed {
+			ex_92[ex_94] = &byTextKeyed[ex_94].A
+		}
+		byTextRowKeys = ex_92
+	}
+	firstParentKeys := make([]*string, len(codes))
+	for ex_96 := range codes {
+		firstParentKeys[ex_96] = &codes[ex_96].Code
+	}
+	firstKeys, ex_97 := litedbmodel_runtime.Distinct[string](ctx, firstParentKeys)
+	if ex_97 != nil {
+		return nil, bcOpFailed(ex_97)
+	}
+	var first []models.Item
+	if int64(len(firstKeys)) == int64(0) {
+		first = []models.Item{}
+	} else {
+		ex_98, ex_99 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", []any{firstKeys}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+		if ex_99 != nil {
+			if original, ok := ex_99.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_99)
+		}
+		first = ex_98
+	}
+	firstChildKeys := make([]*string, len(first))
+	for ex_100, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range first {
+		firstChildKeys[ex_100] = p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Code
+	}
+	firstAsked, ex_101 := litedbmodel_runtime.KeysToMatch[string](ctx, firstKeys, firstChildKeys, false)
+	if ex_101 != nil {
+		return nil, bcOpFailed(ex_101)
+	}
+	var firstEqual []_bc_Pair_int_string
+	if int64(len(firstAsked)) == int64(0) {
+		firstEqual = []_bc_Pair_int_string{}
+	} else {
+		ex_102, ex_103 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{firstAsked}, "", "", int64(0), int64(0), nil, bcReadItemKeyCodeFields, bcReadItemKeyCode)
+		if ex_103 != nil {
+			if original, ok := ex_103.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_103)
+		}
+		ex_104 := make([]_bc_Pair_int_string, len(ex_102))
+		for ex_105, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range ex_102 {
+			ex_104[ex_105] = _bc_Pair_int_string{
+				A: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.F__lm_n,
+				B: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Code,
+			}
+		}
+		firstEqual = ex_104
+	}
+	var firstKeyed []_bc_Pair_string_I6_models_4_Item
+	if int64(len(firstEqual)) == int64(0) {
+		firstKeyed = []_bc_Pair_string_I6_models_4_Item{}
+	} else {
+		ex_106, ex_107 := litedbmodel_runtime.WithEqualKeys[string, models.Item](ctx, first, firstChildKeys, firstAsked, firstEqual)
+		if ex_107 != nil {
+			return nil, bcOpFailed(ex_107)
+		}
+		firstKeyed = ex_106
+	}
+	var firstRows []models.Item
+	if int64(len(firstEqual)) == int64(0) {
+		firstRows = first
+	} else {
+		ex_108 := make([]models.Item, len(firstKeyed))
+		for ex_109, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range firstKeyed {
+			ex_108[ex_109] = p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.B
+		}
+		firstRows = ex_108
+	}
+	var firstRowKeys []*string
+	if int64(len(firstEqual)) == int64(0) {
+		firstRowKeys = firstChildKeys
+	} else {
+		ex_110 := make([]*string, len(firstKeyed))
+		for ex_112 := range firstKeyed {
+			ex_110[ex_112] = &firstKeyed[ex_112].A
+		}
+		firstRowKeys = ex_110
+	}
+	firstOfBothParentKeys := make([]*_bc_Pair_string_string, len(codes))
+	for ex_115, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range codes {
+		var ex_113 *_bc_Pair_string_string
+		if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name == nil {
+			ex_113 = nil
+		} else {
+			if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Kind == nil {
+				ex_113 = nil
+			} else {
+				ex_114 := _bc_Pair_string_string{
+					A: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Kind)),
+					B: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name)),
+				}
+				ex_113 = &ex_114
+			}
+		}
+		firstOfBothParentKeys[ex_115] = ex_113
+	}
+	firstOfBothKeys, ex_116 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, firstOfBothParentKeys)
+	if ex_116 != nil {
+		return nil, bcOpFailed(ex_116)
+	}
+	var firstOfBoth []models.Item
+	if int64(len(firstOfBothKeys)) == int64(0) {
+		firstOfBoth = []models.Item{}
+	} else {
+		ex_117, ex_118 := litedbmodel_runtime.Firsts[string, string](ctx, firstOfBothKeys)
+		if ex_118 != nil {
+			return nil, bcOpFailed(ex_118)
+		}
+		ex_119, ex_120 := litedbmodel_runtime.Seconds[string, string](ctx, firstOfBothKeys)
+		if ex_120 != nil {
+			return nil, bcOpFailed(ex_120)
+		}
+		ex_121, ex_122 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", []any{
+			ex_117,
+			ex_119,
+		}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+		if ex_122 != nil {
+			if original, ok := ex_122.(*bcReadFailure); ok {
+				return nil, original.BehaviorError
+			}
+			return nil, bcOpFailed(ex_122)
+		}
+		firstOfBoth = ex_121
+	}
+	firstOfBothChildKeys := make([]*_bc_Pair_string_string, len(firstOfBoth))
+	for ex_125, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range firstOfBoth {
+		var ex_123 *_bc_Pair_string_string
+		if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name == nil {
+			ex_123 = nil
+		} else {
+			if p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Kind == nil {
+				ex_123 = nil
+			} else {
+				ex_124 := _bc_Pair_string_string{
+					A: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Kind)),
+					B: (*(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name)),
+				}
+				ex_123 = &ex_124
+			}
+		}
+		firstOfBothChildKeys[ex_125] = ex_123
+	}
+	firstOfBothAsked, ex_126 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, firstOfBothKeys, firstOfBothChildKeys, false)
+	if ex_126 != nil {
+		return nil, bcOpFailed(ex_126)
+	}
+	var firstOfBothEqual []_bc_Pair_int_N22__bc_Pair_string_string
+	if int64(len(firstOfBothAsked)) == int64(0) {
+		firstOfBothEqual = []_bc_Pair_int_N22__bc_Pair_string_string{}
+	} else {
+		ex_127, ex_128 := litedbmodel_runtime.Firsts[string, string](ctx, firstOfBothAsked)
 		if ex_128 != nil {
 			return nil, bcOpFailed(ex_128)
 		}
-		ex_126 = ex_127
-	}
-	var ex_125 []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item = ex_126
-	// const byBothRows → ex_129
-	var ex_130 []models.Item
-	if int64(len(ex_114)) == int64(0) {
-		ex_130 = ex_97
-	} else {
-		ex_132 := make([]models.Item, len(ex_125))
-		for ex_133, ex_131 := range ex_125 {
-			ex_132[ex_133] = ex_131.B
+		ex_129, ex_130 := litedbmodel_runtime.Seconds[string, string](ctx, firstOfBothAsked)
+		if ex_130 != nil {
+			return nil, bcOpFailed(ex_130)
 		}
-		ex_130 = ex_132
-	}
-	var ex_129 []models.Item = ex_130
-	// const byBothRowKeys → ex_134
-	var ex_135 []*_bc_Pair_string_string
-	if int64(len(ex_114)) == int64(0) {
-		ex_135 = ex_107
-	} else {
-		ex_140 := make([]_bc_Pair_string_string, len(ex_125))
-		ex_137 := make([]*_bc_Pair_string_string, len(ex_125))
-		for ex_139, ex_136 := range ex_125 {
-			ex_140[ex_139] = ex_136.A
-			ex_137[ex_139] = &ex_140[ex_139]
-		}
-		ex_135 = ex_137
-	}
-	var ex_134 []*_bc_Pair_string_string = ex_135
-	// const byTextParentKeys → ex_143
-	ex_143 := make([]*_bc_Pair_string_string, len(ex_1))
-	for ex_146, ex_142 := range ex_1 {
-		var ex_144 *_bc_Pair_string_string
-		if ex_142.Note == nil {
-			ex_144 = nil
-		} else {
-			if ex_142.Name == nil {
-				ex_144 = nil
-			} else {
-				ex_145 := _bc_Pair_string_string{A: (*(ex_142.Name)), B: (*(ex_142.Note))}
-				ex_144 = &ex_145
-			}
-		}
-		ex_143[ex_146] = ex_144
-	}
-	// const byTextKeys → ex_148
-	ex_148, ex_149 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, ex_143)
-	if ex_149 != nil {
-		return nil, bcOpFailed(ex_149)
-	}
-	// const byText → ex_150
-	var ex_151 []models.Item
-	if int64(len(ex_148)) == int64(0) {
-		ex_151 = []models.Item{}
-	} else {
-		ex_152, ex_153 := litedbmodel_runtime.Firsts[string, string](ctx, ex_148)
-		if ex_153 != nil {
-			return nil, bcOpFailed(ex_153)
-		}
-		ex_154, ex_155 := litedbmodel_runtime.Seconds[string, string](ctx, ex_148)
-		if ex_155 != nil {
-			return nil, bcOpFailed(ex_155)
-		}
-		ex_156, ex_157 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", []any{ex_152, ex_154}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_157 != nil {
-			if original, ok := ex_157.(*bcReadFailure); ok {
+		ex_131, ex_132 := litedbmodel_runtime.Query[ItemKeyKindName](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", []any{
+			ex_127,
+			ex_129,
+		}, "", "", int64(0), int64(0), nil, bcReadItemKeyKindNameFields, bcReadItemKeyKindName)
+		if ex_132 != nil {
+			if original, ok := ex_132.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_157)
+			return nil, bcOpFailed(ex_132)
 		}
-		ex_151 = ex_156
-	}
-	var ex_150 []models.Item = ex_151
-	// const byTextChildKeys → ex_160
-	ex_160 := make([]*_bc_Pair_string_string, len(ex_150))
-	for ex_163, ex_159 := range ex_150 {
-		var ex_161 *_bc_Pair_string_string
-		if ex_159.Note == nil {
-			ex_161 = nil
-		} else {
-			if ex_159.Name == nil {
-				ex_161 = nil
-			} else {
-				ex_162 := _bc_Pair_string_string{A: (*(ex_159.Name)), B: (*(ex_159.Note))}
-				ex_161 = &ex_162
+		ex_133 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_131))
+		for ex_134, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range ex_131 {
+			ex_133[ex_134] = _bc_Pair_int_N22__bc_Pair_string_string{
+				A: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.F__lm_n,
+				B: _bc_Pair_string_string{
+					A: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Kind,
+					B: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.Name,
+				},
 			}
 		}
-		ex_160[ex_163] = ex_161
+		firstOfBothEqual = ex_133
 	}
-	// const byTextAsked → ex_165
-	ex_165, ex_166 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, ex_148, ex_160, false)
-	if ex_166 != nil {
-		return nil, bcOpFailed(ex_166)
-	}
-	// const byTextEqual → ex_167
-	var ex_168 []_bc_Pair_int_N22__bc_Pair_string_string
-	if int64(len(ex_165)) == int64(0) {
-		ex_168 = []_bc_Pair_int_N22__bc_Pair_string_string{}
+	var firstOfBothKeyed []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item
+	if int64(len(firstOfBothEqual)) == int64(0) {
+		firstOfBothKeyed = []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item{}
 	} else {
-		ex_169, ex_170 := litedbmodel_runtime.Firsts[string, string](ctx, ex_165)
-		if ex_170 != nil {
-			return nil, bcOpFailed(ex_170)
+		ex_135, ex_136 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.Item](ctx, firstOfBoth, firstOfBothChildKeys, firstOfBothAsked, firstOfBothEqual)
+		if ex_136 != nil {
+			return nil, bcOpFailed(ex_136)
 		}
-		ex_171, ex_172 := litedbmodel_runtime.Seconds[string, string](ctx, ex_165)
-		if ex_172 != nil {
-			return nil, bcOpFailed(ex_172)
-		}
-		ex_173, ex_174 := litedbmodel_runtime.Query[ItemKeyNameNote](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", []any{ex_169, ex_171}, "", "", int64(0), int64(0), nil, bcRead5Fields, bcRead5)
-		if ex_174 != nil {
-			if original, ok := ex_174.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_174)
-		}
-		ex_176 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_173))
-		for ex_177, ex_175 := range ex_173 {
-			ex_176[ex_177] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_175.F__lm_n, B: _bc_Pair_string_string{A: ex_175.Name, B: ex_175.Note}}
-		}
-		ex_168 = ex_176
+		firstOfBothKeyed = ex_135
 	}
-	var ex_167 []_bc_Pair_int_N22__bc_Pair_string_string = ex_168
-	// const byTextKeyed → ex_178
-	var ex_179 []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item
-	if int64(len(ex_167)) == int64(0) {
-		ex_179 = []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item{}
+	var firstOfBothRows []models.Item
+	if int64(len(firstOfBothEqual)) == int64(0) {
+		firstOfBothRows = firstOfBoth
 	} else {
-		ex_180, ex_181 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.Item](ctx, ex_150, ex_160, ex_165, ex_167)
-		if ex_181 != nil {
-			return nil, bcOpFailed(ex_181)
+		ex_137 := make([]models.Item, len(firstOfBothKeyed))
+		for ex_138, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r := range firstOfBothKeyed {
+			ex_137[ex_138] = p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.B
 		}
-		ex_179 = ex_180
+		firstOfBothRows = ex_137
 	}
-	var ex_178 []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item = ex_179
-	// const byTextRows → ex_182
-	var ex_183 []models.Item
-	if int64(len(ex_167)) == int64(0) {
-		ex_183 = ex_150
+	var firstOfBothRowKeys []*_bc_Pair_string_string
+	if int64(len(firstOfBothEqual)) == int64(0) {
+		firstOfBothRowKeys = firstOfBothChildKeys
 	} else {
-		ex_185 := make([]models.Item, len(ex_178))
-		for ex_186, ex_184 := range ex_178 {
-			ex_185[ex_186] = ex_184.B
+		ex_139 := make([]*_bc_Pair_string_string, len(firstOfBothKeyed))
+		for ex_141 := range firstOfBothKeyed {
+			ex_139[ex_141] = &firstOfBothKeyed[ex_141].A
 		}
-		ex_183 = ex_185
+		firstOfBothRowKeys = ex_139
 	}
-	var ex_182 []models.Item = ex_183
-	// const byTextRowKeys → ex_187
-	var ex_188 []*_bc_Pair_string_string
-	if int64(len(ex_167)) == int64(0) {
-		ex_188 = ex_160
-	} else {
-		ex_193 := make([]_bc_Pair_string_string, len(ex_178))
-		ex_190 := make([]*_bc_Pair_string_string, len(ex_178))
-		for ex_192, ex_189 := range ex_178 {
-			ex_193[ex_192] = ex_189.A
-			ex_190[ex_192] = &ex_193[ex_192]
-		}
-		ex_188 = ex_190
+	codesWithByCode, ex_142 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, string](ctx, codes, "byCode", byCodeRows, byCodeRowKeys, byCodeKeys)
+	if ex_142 != nil {
+		return nil, bcOpFailed(ex_142)
 	}
-	var ex_187 []*_bc_Pair_string_string = ex_188
-	// const firstParentKeys → ex_196
-	ex_199 := make([]string, len(ex_1))
-	ex_196 := make([]*string, len(ex_1))
-	for ex_198, ex_195 := range ex_1 {
-		ex_199[ex_198] = ex_195.Code
-		ex_196[ex_198] = &ex_199[ex_198]
+	codesWithByKind, ex_143 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, string](ctx, codesWithByCode, "byKind", byKindRows, byKindRowKeys, byKindKeys)
+	if ex_143 != nil {
+		return nil, bcOpFailed(ex_143)
 	}
-	// const firstKeys → ex_201
-	ex_201, ex_202 := litedbmodel_runtime.Distinct[string](ctx, ex_196)
-	if ex_202 != nil {
-		return nil, bcOpFailed(ex_202)
+	codesWithByBoth, ex_144 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, _bc_Pair_string_string](ctx, codesWithByKind, "byBoth", byBothRows, byBothRowKeys, byBothKeys)
+	if ex_144 != nil {
+		return nil, bcOpFailed(ex_144)
 	}
-	// const first → ex_203
-	var ex_204 []models.Item
-	if int64(len(ex_201)) == int64(0) {
-		ex_204 = []models.Item{}
-	} else {
-		ex_205, ex_206 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", []any{ex_201}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_206 != nil {
-			if original, ok := ex_206.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_206)
-		}
-		ex_204 = ex_205
+	codesWithByText, ex_145 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, _bc_Pair_string_string](ctx, codesWithByBoth, "byText", byTextRows, byTextRowKeys, byTextKeys)
+	if ex_145 != nil {
+		return nil, bcOpFailed(ex_145)
 	}
-	var ex_203 []models.Item = ex_204
-	// const firstChildKeys → ex_209
-	ex_209 := make([]*string, len(ex_203))
-	for ex_210, ex_208 := range ex_203 {
-		ex_209[ex_210] = ex_208.Code
+	codesWithFirst, ex_146 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, string](ctx, codesWithByText, "first", firstRows, firstRowKeys, firstKeys)
+	if ex_146 != nil {
+		return nil, bcOpFailed(ex_146)
 	}
-	// const firstAsked → ex_212
-	ex_212, ex_213 := litedbmodel_runtime.KeysToMatch[string](ctx, ex_201, ex_209, false)
-	if ex_213 != nil {
-		return nil, bcOpFailed(ex_213)
+	codesWithFirstOfBoth, ex_147 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, _bc_Pair_string_string](ctx, codesWithFirst, "firstOfBoth", firstOfBothRows, firstOfBothRowKeys, firstOfBothKeys)
+	if ex_147 != nil {
+		return nil, bcOpFailed(ex_147)
 	}
-	// const firstEqual → ex_214
-	var ex_215 []_bc_Pair_int_string
-	if int64(len(ex_212)) == int64(0) {
-		ex_215 = []_bc_Pair_int_string{}
-	} else {
-		ex_216, ex_217 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{ex_212}, "", "", int64(0), int64(0), nil, bcRead2Fields, bcRead2)
-		if ex_217 != nil {
-			if original, ok := ex_217.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_217)
-		}
-		ex_219 := make([]_bc_Pair_int_string, len(ex_216))
-		for ex_220, ex_218 := range ex_216 {
-			ex_219[ex_220] = _bc_Pair_int_string{A: ex_218.F__lm_n, B: ex_218.Code}
-		}
-		ex_215 = ex_219
-	}
-	var ex_214 []_bc_Pair_int_string = ex_215
-	// const firstKeyed → ex_221
-	var ex_222 []_bc_Pair_string_I6_models_4_Item
-	if int64(len(ex_214)) == int64(0) {
-		ex_222 = []_bc_Pair_string_I6_models_4_Item{}
-	} else {
-		ex_223, ex_224 := litedbmodel_runtime.WithEqualKeys[string, models.Item](ctx, ex_203, ex_209, ex_212, ex_214)
-		if ex_224 != nil {
-			return nil, bcOpFailed(ex_224)
-		}
-		ex_222 = ex_223
-	}
-	var ex_221 []_bc_Pair_string_I6_models_4_Item = ex_222
-	// const firstRows → ex_225
-	var ex_226 []models.Item
-	if int64(len(ex_214)) == int64(0) {
-		ex_226 = ex_203
-	} else {
-		ex_228 := make([]models.Item, len(ex_221))
-		for ex_229, ex_227 := range ex_221 {
-			ex_228[ex_229] = ex_227.B
-		}
-		ex_226 = ex_228
-	}
-	var ex_225 []models.Item = ex_226
-	// const firstRowKeys → ex_230
-	var ex_231 []*string
-	if int64(len(ex_214)) == int64(0) {
-		ex_231 = ex_209
-	} else {
-		ex_236 := make([]string, len(ex_221))
-		ex_233 := make([]*string, len(ex_221))
-		for ex_235, ex_232 := range ex_221 {
-			ex_236[ex_235] = ex_232.A
-			ex_233[ex_235] = &ex_236[ex_235]
-		}
-		ex_231 = ex_233
-	}
-	var ex_230 []*string = ex_231
-	// const firstOfBothParentKeys → ex_239
-	ex_239 := make([]*_bc_Pair_string_string, len(ex_1))
-	for ex_242, ex_238 := range ex_1 {
-		var ex_240 *_bc_Pair_string_string
-		if ex_238.Name == nil {
-			ex_240 = nil
-		} else {
-			if ex_238.Kind == nil {
-				ex_240 = nil
-			} else {
-				ex_241 := _bc_Pair_string_string{A: (*(ex_238.Kind)), B: (*(ex_238.Name))}
-				ex_240 = &ex_241
-			}
-		}
-		ex_239[ex_242] = ex_240
-	}
-	// const firstOfBothKeys → ex_244
-	ex_244, ex_245 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, ex_239)
-	if ex_245 != nil {
-		return nil, bcOpFailed(ex_245)
-	}
-	// const firstOfBoth → ex_246
-	var ex_247 []models.Item
-	if int64(len(ex_244)) == int64(0) {
-		ex_247 = []models.Item{}
-	} else {
-		ex_248, ex_249 := litedbmodel_runtime.Firsts[string, string](ctx, ex_244)
-		if ex_249 != nil {
-			return nil, bcOpFailed(ex_249)
-		}
-		ex_250, ex_251 := litedbmodel_runtime.Seconds[string, string](ctx, ex_244)
-		if ex_251 != nil {
-			return nil, bcOpFailed(ex_251)
-		}
-		ex_252, ex_253 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", []any{ex_248, ex_250}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_253 != nil {
-			if original, ok := ex_253.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_253)
-		}
-		ex_247 = ex_252
-	}
-	var ex_246 []models.Item = ex_247
-	// const firstOfBothChildKeys → ex_256
-	ex_256 := make([]*_bc_Pair_string_string, len(ex_246))
-	for ex_259, ex_255 := range ex_246 {
-		var ex_257 *_bc_Pair_string_string
-		if ex_255.Name == nil {
-			ex_257 = nil
-		} else {
-			if ex_255.Kind == nil {
-				ex_257 = nil
-			} else {
-				ex_258 := _bc_Pair_string_string{A: (*(ex_255.Kind)), B: (*(ex_255.Name))}
-				ex_257 = &ex_258
-			}
-		}
-		ex_256[ex_259] = ex_257
-	}
-	// const firstOfBothAsked → ex_261
-	ex_261, ex_262 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, ex_244, ex_256, false)
-	if ex_262 != nil {
-		return nil, bcOpFailed(ex_262)
-	}
-	// const firstOfBothEqual → ex_263
-	var ex_264 []_bc_Pair_int_N22__bc_Pair_string_string
-	if int64(len(ex_261)) == int64(0) {
-		ex_264 = []_bc_Pair_int_N22__bc_Pair_string_string{}
-	} else {
-		ex_265, ex_266 := litedbmodel_runtime.Firsts[string, string](ctx, ex_261)
-		if ex_266 != nil {
-			return nil, bcOpFailed(ex_266)
-		}
-		ex_267, ex_268 := litedbmodel_runtime.Seconds[string, string](ctx, ex_261)
-		if ex_268 != nil {
-			return nil, bcOpFailed(ex_268)
-		}
-		ex_269, ex_270 := litedbmodel_runtime.Query[ItemKeyKindName](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", []any{ex_265, ex_267}, "", "", int64(0), int64(0), nil, bcRead6Fields, bcRead6)
-		if ex_270 != nil {
-			if original, ok := ex_270.(*bcReadFailure); ok {
-				return nil, original.BehaviorError
-			}
-			return nil, bcOpFailed(ex_270)
-		}
-		ex_272 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_269))
-		for ex_273, ex_271 := range ex_269 {
-			ex_272[ex_273] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_271.F__lm_n, B: _bc_Pair_string_string{A: ex_271.Kind, B: ex_271.Name}}
-		}
-		ex_264 = ex_272
-	}
-	var ex_263 []_bc_Pair_int_N22__bc_Pair_string_string = ex_264
-	// const firstOfBothKeyed → ex_274
-	var ex_275 []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item
-	if int64(len(ex_263)) == int64(0) {
-		ex_275 = []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item{}
-	} else {
-		ex_276, ex_277 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.Item](ctx, ex_246, ex_256, ex_261, ex_263)
-		if ex_277 != nil {
-			return nil, bcOpFailed(ex_277)
-		}
-		ex_275 = ex_276
-	}
-	var ex_274 []_bc_Pair_N22__bc_Pair_string_string_I6_models_4_Item = ex_275
-	// const firstOfBothRows → ex_278
-	var ex_279 []models.Item
-	if int64(len(ex_263)) == int64(0) {
-		ex_279 = ex_246
-	} else {
-		ex_281 := make([]models.Item, len(ex_274))
-		for ex_282, ex_280 := range ex_274 {
-			ex_281[ex_282] = ex_280.B
-		}
-		ex_279 = ex_281
-	}
-	var ex_278 []models.Item = ex_279
-	// const firstOfBothRowKeys → ex_283
-	var ex_284 []*_bc_Pair_string_string
-	if int64(len(ex_263)) == int64(0) {
-		ex_284 = ex_256
-	} else {
-		ex_289 := make([]_bc_Pair_string_string, len(ex_274))
-		ex_286 := make([]*_bc_Pair_string_string, len(ex_274))
-		for ex_288, ex_285 := range ex_274 {
-			ex_289[ex_288] = ex_285.A
-			ex_286[ex_288] = &ex_289[ex_288]
-		}
-		ex_284 = ex_286
-	}
-	var ex_283 []*_bc_Pair_string_string = ex_284
-	// const codesWithByCode → ex_291
-	ex_291, ex_292 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, string](ctx, ex_1, "byCode", ex_34, ex_39, ex_10)
-	if ex_292 != nil {
-		return nil, bcOpFailed(ex_292)
-	}
-	// const codesWithByKind → ex_294
-	ex_294, ex_295 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, string](ctx, ex_291, "byKind", ex_75, ex_80, ex_51)
-	if ex_295 != nil {
-		return nil, bcOpFailed(ex_295)
-	}
-	// const codesWithByBoth → ex_297
-	ex_297, ex_298 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, _bc_Pair_string_string](ctx, ex_294, "byBoth", ex_129, ex_134, ex_95)
-	if ex_298 != nil {
-		return nil, bcOpFailed(ex_298)
-	}
-	// const codesWithByText → ex_300
-	ex_300, ex_301 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, _bc_Pair_string_string](ctx, ex_297, "byText", ex_182, ex_187, ex_148)
-	if ex_301 != nil {
-		return nil, bcOpFailed(ex_301)
-	}
-	// const codesWithFirst → ex_303
-	ex_303, ex_304 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, string](ctx, ex_300, "first", ex_225, ex_230, ex_201)
-	if ex_304 != nil {
-		return nil, bcOpFailed(ex_304)
-	}
-	ex_306, ex_307 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.Item, _bc_Pair_string_string](ctx, ex_303, "firstOfBoth", ex_278, ex_283, ex_244)
-	if ex_307 != nil {
-		return nil, bcOpFailed(ex_307)
-	}
-	return ex_306, nil
+	return codesWithFirstOfBoth, nil
 }
 
 func LoadNew(ctx context.Context) ([]models.Code, error) {
-	// const codes → ex_309
-	ex_309, ex_310 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes ORDER BY code ASC", []any{}, "Code.find:code,kind,name,note", " WHERE ", int64(22), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_310 != nil {
-		if original, ok := ex_310.(*bcReadFailure); ok {
+	codes, ex_0 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes ORDER BY code ASC", []any{}, "Code.find:code,kind,name,note", " WHERE ", int64(22), int64(0), nil, bcRead_models_CodeFields, bcRead_models_Code)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_310)
+		return nil, bcOpFailed(ex_0)
 	}
-	// const newItemsParentKeys → ex_313
-	ex_317 := make([]_bc_Pair_string_string, len(ex_309))
-	ex_313 := make([]*_bc_Pair_string_string, len(ex_309))
-	for ex_316, ex_312 := range ex_309 {
-		if (!(ex_312.Kind == nil)) {
-			ex_317[ex_316] = _bc_Pair_string_string{A: ex_312.Code, B: (*(ex_312.Kind))}
-			ex_313[ex_316] = &ex_317[ex_316]
+	ex_4 := make([]_bc_Pair_string_string, len(codes))
+	newItemsParentKeys := make([]*_bc_Pair_string_string, len(codes))
+	for ex_3, r := range codes {
+		if (!(r.Kind == nil)) {
+			ex_4[ex_3] = _bc_Pair_string_string{
+				A: r.Code,
+				B: (*(r.Kind)),
+			}
+			newItemsParentKeys[ex_3] = &ex_4[ex_3]
 		}
 	}
-	// const newItemsKeys → ex_319
-	ex_319, ex_320 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, ex_313)
-	if ex_320 != nil {
-		return nil, bcOpFailed(ex_320)
+	newItemsKeys, ex_5 := litedbmodel_runtime.Distinct[_bc_Pair_string_string](ctx, newItemsParentKeys)
+	if ex_5 != nil {
+		return nil, bcOpFailed(ex_5)
 	}
-	// const newItems → ex_321
-	var ex_322 []models.NewItem
-	if int64(len(ex_319)) == int64(0) {
-		ex_322 = []models.NewItem{}
+	var newItems []models.NewItem
+	if int64(len(newItemsKeys)) == int64(0) {
+		newItems = []models.NewItem{}
 	} else {
-		ex_323, ex_324 := litedbmodel_runtime.Firsts[string, string](ctx, ex_319)
-		if ex_324 != nil {
-			return nil, bcOpFailed(ex_324)
+		ex_6, ex_7 := litedbmodel_runtime.Firsts[string, string](ctx, newItemsKeys)
+		if ex_7 != nil {
+			return nil, bcOpFailed(ex_7)
 		}
-		ex_325, ex_326 := litedbmodel_runtime.Seconds[string, string](ctx, ex_319)
-		if ex_326 != nil {
-			return nil, bcOpFailed(ex_326)
+		ex_8, ex_9 := litedbmodel_runtime.Seconds[string, string](ctx, newItemsKeys)
+		if ex_9 != nil {
+			return nil, bcOpFailed(ex_9)
 		}
-		ex_327, ex_328 := litedbmodel_runtime.Query[models.NewItem](ctx, "WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", []any{ex_323, "new", ex_325, "new", "new"}, "", "", int64(0), int64(0), nil, bcRead7Fields, bcRead7)
-		if ex_328 != nil {
-			if original, ok := ex_328.(*bcReadFailure); ok {
+		ex_10, ex_11 := litedbmodel_runtime.Query[models.NewItem](ctx, "WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", []any{
+			ex_6,
+			"new",
+			ex_8,
+			"new",
+			"new",
+		}, "", "", int64(0), int64(0), nil, bcRead_models_NewItemFields, bcRead_models_NewItem)
+		if ex_11 != nil {
+			if original, ok := ex_11.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_328)
+			return nil, bcOpFailed(ex_11)
 		}
-		ex_322 = ex_327
+		newItems = ex_10
 	}
-	var ex_321 []models.NewItem = ex_322
-	// const newItemsChildKeys → ex_331
-	ex_331 := make([]*_bc_Pair_string_string, len(ex_321))
-	for ex_334, ex_330 := range ex_321 {
-		var ex_332 *_bc_Pair_string_string
-		if ex_330.Kind == nil {
-			ex_332 = nil
+	newItemsChildKeys := make([]*_bc_Pair_string_string, len(newItems))
+	for ex_14, p_r := range newItems {
+		var ex_12 *_bc_Pair_string_string
+		if p_r.Kind == nil {
+			ex_12 = nil
 		} else {
-			if ex_330.Code == nil {
-				ex_332 = nil
+			if p_r.Code == nil {
+				ex_12 = nil
 			} else {
-				ex_333 := _bc_Pair_string_string{A: (*(ex_330.Code)), B: (*(ex_330.Kind))}
-				ex_332 = &ex_333
+				ex_13 := _bc_Pair_string_string{
+					A: (*(p_r.Code)),
+					B: (*(p_r.Kind)),
+				}
+				ex_12 = &ex_13
 			}
 		}
-		ex_331[ex_334] = ex_332
+		newItemsChildKeys[ex_14] = ex_12
 	}
-	// const newItemsAsked → ex_336
-	ex_336, ex_337 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, ex_319, ex_331, false)
-	if ex_337 != nil {
-		return nil, bcOpFailed(ex_337)
+	newItemsAsked, ex_15 := litedbmodel_runtime.KeysToMatch[_bc_Pair_string_string](ctx, newItemsKeys, newItemsChildKeys, false)
+	if ex_15 != nil {
+		return nil, bcOpFailed(ex_15)
 	}
-	// const newItemsEqual → ex_338
-	var ex_339 []_bc_Pair_int_N22__bc_Pair_string_string
-	if int64(len(ex_336)) == int64(0) {
-		ex_339 = []_bc_Pair_int_N22__bc_Pair_string_string{}
+	var newItemsEqual []_bc_Pair_int_N22__bc_Pair_string_string
+	if int64(len(newItemsAsked)) == int64(0) {
+		newItemsEqual = []_bc_Pair_int_N22__bc_Pair_string_string{}
 	} else {
-		ex_340, ex_341 := litedbmodel_runtime.Firsts[string, string](ctx, ex_336)
-		if ex_341 != nil {
-			return nil, bcOpFailed(ex_341)
+		ex_16, ex_17 := litedbmodel_runtime.Firsts[string, string](ctx, newItemsAsked)
+		if ex_17 != nil {
+			return nil, bcOpFailed(ex_17)
 		}
-		ex_342, ex_343 := litedbmodel_runtime.Seconds[string, string](ctx, ex_336)
-		if ex_343 != nil {
-			return nil, bcOpFailed(ex_343)
+		ex_18, ex_19 := litedbmodel_runtime.Seconds[string, string](ctx, newItemsAsked)
+		if ex_19 != nil {
+			return nil, bcOpFailed(ex_19)
 		}
-		ex_344, ex_345 := litedbmodel_runtime.Query[NewItemKeyCodeKind](ctx, "WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", []any{"new", ex_340, ex_342}, "", "", int64(0), int64(0), nil, bcRead8Fields, bcRead8)
-		if ex_345 != nil {
-			if original, ok := ex_345.(*bcReadFailure); ok {
+		ex_20, ex_21 := litedbmodel_runtime.Query[NewItemKeyCodeKind](ctx, "WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", []any{
+			"new",
+			ex_16,
+			ex_18,
+		}, "", "", int64(0), int64(0), nil, bcReadNewItemKeyCodeKindFields, bcReadNewItemKeyCodeKind)
+		if ex_21 != nil {
+			if original, ok := ex_21.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_345)
+			return nil, bcOpFailed(ex_21)
 		}
-		ex_347 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_344))
-		for ex_348, ex_346 := range ex_344 {
-			ex_347[ex_348] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_346.F__lm_n, B: _bc_Pair_string_string{A: ex_346.Code, B: ex_346.Kind}}
+		ex_22 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_20))
+		for ex_23, p_p_r := range ex_20 {
+			ex_22[ex_23] = _bc_Pair_int_N22__bc_Pair_string_string{
+				A: p_p_r.F__lm_n,
+				B: _bc_Pair_string_string{
+					A: p_p_r.Code,
+					B: p_p_r.Kind,
+				},
+			}
 		}
-		ex_339 = ex_347
+		newItemsEqual = ex_22
 	}
-	var ex_338 []_bc_Pair_int_N22__bc_Pair_string_string = ex_339
-	// const newItemsKeyed → ex_349
-	var ex_350 []_bc_Pair_N22__bc_Pair_string_string_I6_models_7_NewItem
-	if int64(len(ex_338)) == int64(0) {
-		ex_350 = []_bc_Pair_N22__bc_Pair_string_string_I6_models_7_NewItem{}
+	var newItemsKeyed []_bc_Pair_N22__bc_Pair_string_string_I6_models_7_NewItem
+	if int64(len(newItemsEqual)) == int64(0) {
+		newItemsKeyed = []_bc_Pair_N22__bc_Pair_string_string_I6_models_7_NewItem{}
 	} else {
-		ex_351, ex_352 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.NewItem](ctx, ex_321, ex_331, ex_336, ex_338)
-		if ex_352 != nil {
-			return nil, bcOpFailed(ex_352)
+		ex_24, ex_25 := litedbmodel_runtime.WithEqualKeys[_bc_Pair_string_string, models.NewItem](ctx, newItems, newItemsChildKeys, newItemsAsked, newItemsEqual)
+		if ex_25 != nil {
+			return nil, bcOpFailed(ex_25)
 		}
-		ex_350 = ex_351
+		newItemsKeyed = ex_24
 	}
-	var ex_349 []_bc_Pair_N22__bc_Pair_string_string_I6_models_7_NewItem = ex_350
-	// const newItemsRows → ex_353
-	var ex_354 []models.NewItem
-	if int64(len(ex_338)) == int64(0) {
-		ex_354 = ex_321
+	var newItemsRows []models.NewItem
+	if int64(len(newItemsEqual)) == int64(0) {
+		newItemsRows = newItems
 	} else {
-		ex_356 := make([]models.NewItem, len(ex_349))
-		for ex_357, ex_355 := range ex_349 {
-			ex_356[ex_357] = ex_355.B
+		ex_26 := make([]models.NewItem, len(newItemsKeyed))
+		for ex_27, p_p_p_r := range newItemsKeyed {
+			ex_26[ex_27] = p_p_p_r.B
 		}
-		ex_354 = ex_356
+		newItemsRows = ex_26
 	}
-	var ex_353 []models.NewItem = ex_354
-	// const newItemsRowKeys → ex_358
-	var ex_359 []*_bc_Pair_string_string
-	if int64(len(ex_338)) == int64(0) {
-		ex_359 = ex_331
+	var newItemsRowKeys []*_bc_Pair_string_string
+	if int64(len(newItemsEqual)) == int64(0) {
+		newItemsRowKeys = newItemsChildKeys
 	} else {
-		ex_364 := make([]_bc_Pair_string_string, len(ex_349))
-		ex_361 := make([]*_bc_Pair_string_string, len(ex_349))
-		for ex_363, ex_360 := range ex_349 {
-			ex_364[ex_363] = ex_360.A
-			ex_361[ex_363] = &ex_364[ex_363]
+		ex_28 := make([]*_bc_Pair_string_string, len(newItemsKeyed))
+		for ex_30 := range newItemsKeyed {
+			ex_28[ex_30] = &newItemsKeyed[ex_30].A
 		}
-		ex_359 = ex_361
+		newItemsRowKeys = ex_28
 	}
-	var ex_358 []*_bc_Pair_string_string = ex_359
-	ex_366, ex_367 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.NewItem, _bc_Pair_string_string](ctx, ex_309, "newItems", ex_353, ex_358, ex_319)
-	if ex_367 != nil {
-		return nil, bcOpFailed(ex_367)
+	codesWithNewItems, ex_31 := litedbmodel_runtime.LoadedManyKeyed[models.Code, models.NewItem, _bc_Pair_string_string](ctx, codes, "newItems", newItemsRows, newItemsRowKeys, newItemsKeys)
+	if ex_31 != nil {
+		return nil, bcOpFailed(ex_31)
 	}
-	return ex_366, nil
+	return codesWithNewItems, nil
 }
 
 func ByCodes(ctx context.Context, codes []string) ([]models.Code, error) {
-	ex_369, ex_370 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", []any{codes}, "Code.find:code,kind,name,note", " AND ", int64(42), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_370 != nil {
-		if original, ok := ex_370.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", []any{codes}, "Code.find:code,kind,name,note", " AND ", int64(42), int64(1), nil, bcRead_models_CodeFields, bcRead_models_Code)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_370)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_369, nil
+	return rows, nil
 }
 
 func ByKinds(ctx context.Context, kinds []string) ([]models.Code, error) {
-	ex_372, ex_373 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", []any{kinds}, "Code.find:code,kind,name,note", " AND ", int64(42), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_373 != nil {
-		if original, ok := ex_373.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", []any{kinds}, "Code.find:code,kind,name,note", " AND ", int64(42), int64(1), nil, bcRead_models_CodeFields, bcRead_models_Code)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_373)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_372, nil
+	return rows, nil
 }
 
 func Add(ctx context.Context, rows []NewCode) (*struct{}, error) {
-	// const rows_code → ex_376
-	ex_376 := make([]string, len(rows))
-	for ex_377, ex_375 := range rows {
-		ex_376[ex_377] = ex_375.Code
+	rows_code := make([]string, len(rows))
+	for ex_0, r := range rows {
+		rows_code[ex_0] = r.Code
 	}
-	// const rows_kind → ex_380
-	ex_380 := make([]string, len(rows))
-	for ex_381, ex_379 := range rows {
-		ex_380[ex_381] = ex_379.Kind
+	rows_kind := make([]string, len(rows))
+	for ex_1, p_r := range rows {
+		rows_kind[ex_1] = p_r.Kind
 	}
-	// const rows_name → ex_384
-	ex_384 := make([]string, len(rows))
-	for ex_385, ex_383 := range rows {
-		ex_384[ex_385] = ex_383.Name
+	rows_name := make([]string, len(rows))
+	for ex_2, p_p_r := range rows {
+		rows_name[ex_2] = p_p_r.Name
 	}
-	// const rows_note → ex_388
-	ex_388 := make([]string, len(rows))
-	for ex_389, ex_387 := range rows {
-		ex_388[ex_389] = ex_387.Note
+	rows_note := make([]string, len(rows))
+	for ex_3, p_p_p_r := range rows {
+		rows_note[ex_3] = p_p_p_r.Note
 	}
-	_, ex_390 := litedbmodel_runtime.Writable(ctx, "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", nil)
-	if ex_390 != nil {
-		return nil, bcOpFailed(ex_390)
+	_, ex_4 := litedbmodel_runtime.Writable(ctx, "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", nil)
+	if ex_4 != nil {
+		return nil, bcOpFailed(ex_4)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_391 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", []any{ex_376, ex_380, ex_384, ex_388}, "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", int64(0), int64(0), nil)
-		if ex_391 != nil {
-			return nil, bcOpFailed(ex_391)
+		_, ex_5 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", []any{
+			rows_code,
+			rows_kind,
+			rows_name,
+			rows_note,
+		}, "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", int64(0), int64(0), nil)
+		if ex_5 != nil {
+			return nil, bcOpFailed(ex_5)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func Rename(ctx context.Context, rows []CodeName) (*struct{}, error) {
-	// const rows_code → ex_394
-	ex_394 := make([]string, len(rows))
-	for ex_395, ex_393 := range rows {
-		ex_394[ex_395] = ex_393.Code
+	rows_code := make([]string, len(rows))
+	for ex_0, r := range rows {
+		rows_code[ex_0] = r.Code
 	}
-	// const rows_kind → ex_398
-	ex_398 := make([]string, len(rows))
-	for ex_399, ex_397 := range rows {
-		ex_398[ex_399] = ex_397.Kind
+	rows_kind := make([]string, len(rows))
+	for ex_1, p_r := range rows {
+		rows_kind[ex_1] = p_r.Kind
 	}
-	// const rows_name → ex_402
-	ex_402 := make([]string, len(rows))
-	for ex_403, ex_401 := range rows {
-		ex_402[ex_403] = ex_401.Name
+	rows_name := make([]string, len(rows))
+	for ex_2, p_p_r := range rows {
+		rows_name[ex_2] = p_p_r.Name
 	}
-	_, ex_404 := litedbmodel_runtime.Writable(ctx, "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", nil)
-	if ex_404 != nil {
-		return nil, bcOpFailed(ex_404)
+	_, ex_3 := litedbmodel_runtime.Writable(ctx, "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", nil)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_405 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", []any{ex_394, ex_398, ex_402}, "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", int64(271), int64(3), nil)
-		if ex_405 != nil {
-			return nil, bcOpFailed(ex_405)
+		_, ex_4 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", []any{
+			rows_code,
+			rows_kind,
+			rows_name,
+		}, "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", int64(271), int64(3), nil)
+		if ex_4 != nil {
+			return nil, bcOpFailed(ex_4)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func SetKinds(ctx context.Context, rows []CodeKind) (*struct{}, error) {
-	// const rows_code → ex_408
-	ex_408 := make([]string, len(rows))
-	for ex_409, ex_407 := range rows {
-		ex_408[ex_409] = ex_407.Code
+	rows_code := make([]string, len(rows))
+	for ex_0, r := range rows {
+		rows_code[ex_0] = r.Code
 	}
-	// const rows_kind → ex_412
-	ex_412 := make([]string, len(rows))
-	for ex_413, ex_411 := range rows {
-		ex_412[ex_413] = ex_411.Kind
+	rows_kind := make([]string, len(rows))
+	for ex_1, p_r := range rows {
+		rows_kind[ex_1] = p_r.Kind
 	}
-	_, ex_414 := litedbmodel_runtime.Writable(ctx, "Code.updateMany:code,kind,name,note;code!0,kind=1", nil)
-	if ex_414 != nil {
-		return nil, bcOpFailed(ex_414)
+	_, ex_2 := litedbmodel_runtime.Writable(ctx, "Code.updateMany:code,kind,name,note;code!0,kind=1", nil)
+	if ex_2 != nil {
+		return nil, bcOpFailed(ex_2)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_415 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", []any{ex_408, ex_412}, "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", int64(193), int64(2), nil)
-		if ex_415 != nil {
-			return nil, bcOpFailed(ex_415)
+		_, ex_3 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", []any{
+			rows_code,
+			rows_kind,
+		}, "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", int64(193), int64(2), nil)
+		if ex_3 != nil {
+			return nil, bcOpFailed(ex_3)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func AddDocs(ctx context.Context, id int64, doc string, rows []NewDoc) (*struct{}, error) {
-	_, ex_416 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO tk_docs (doc, id) VALUES (?, ?)", []any{doc, id}, "Doc.create:id,doc;doc=0,id=1", "", int64(0), int64(0), nil)
-	if ex_416 != nil {
-		return nil, bcOpFailed(ex_416)
+	_, ex_0 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO tk_docs (doc, id) VALUES (?, ?)", []any{
+		doc,
+		id,
+	}, "Doc.create:id,doc;doc=0,id=1", "", int64(0), int64(0), nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
-	// const rows_id → ex_419
-	ex_419 := make([]int64, len(rows))
-	for ex_420, ex_418 := range rows {
-		ex_419[ex_420] = ex_418.Id
+	rows_id := make([]int64, len(rows))
+	for ex_1, r := range rows {
+		rows_id[ex_1] = r.Id
 	}
-	// const rows_doc → ex_423
-	ex_423 := make([]string, len(rows))
-	for ex_424, ex_422 := range rows {
-		ex_423[ex_424] = ex_422.Doc
+	rows_doc := make([]string, len(rows))
+	for ex_2, p_r := range rows {
+		rows_doc[ex_2] = p_r.Doc
 	}
-	_, ex_425 := litedbmodel_runtime.Writable(ctx, "Doc.createMany:id,doc;id=1,doc=0", nil)
-	if ex_425 != nil {
-		return nil, bcOpFailed(ex_425)
+	_, ex_3 := litedbmodel_runtime.Writable(ctx, "Doc.createMany:id,doc;id=1,doc=0", nil)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_426 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", []any{ex_423, ex_419}, "Doc.createMany:id,doc;id=1,doc=0", "", int64(0), int64(0), nil)
-		if ex_426 != nil {
-			return nil, bcOpFailed(ex_426)
+		_, ex_4 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", []any{
+			rows_doc,
+			rows_id,
+		}, "Doc.createMany:id,doc;id=1,doc=0", "", int64(0), int64(0), nil)
+		if ex_4 != nil {
+			return nil, bcOpFailed(ex_4)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func TagsAsText(ctx context.Context) ([]models.Tagged, error) {
-	ex_428, ex_429 := litedbmodel_runtime.Query[models.Tagged](ctx, "SELECT id, tags FROM tk_tagged", []any{}, "Tagged.find:id,tags", " WHERE ", int64(30), int64(0), nil, bcRead9Fields, bcRead9)
-	if ex_429 != nil {
-		if original, ok := ex_429.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[models.Tagged](ctx, "SELECT id, tags FROM tk_tagged", []any{}, "Tagged.find:id,tags", " WHERE ", int64(30), int64(0), nil, bcRead_models_TaggedFields, bcRead_models_Tagged)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_429)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_428, nil
+	return rows, nil
 }
 
 func Numbered(ctx context.Context, name string, note string) ([]models.Code, error) {
-	ex_431, ex_432 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", []any{name, note}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_432 != nil {
-		if original, ok := ex_432.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.Code](ctx, "SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", []any{
+		name,
+		note,
+	}, "", "", int64(0), int64(0), nil, bcRead_models_CodeFields, bcRead_models_Code)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_432)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_431, nil
+	return rows, nil
 }
 
 func Renumber(ctx context.Context, name string, note string) (*struct{}, error) {
-	_, ex_433 := litedbmodel_runtime.RunSQL(ctx, "UPDATE tk_codes SET note = $2 WHERE name = $1", []any{name, note}, nil)
-	if ex_433 != nil {
-		return nil, bcOpFailed(ex_433)
+	_, ex_0 := litedbmodel_runtime.RunSQL(ctx, "UPDATE tk_codes SET note = $2 WHERE name = $1", []any{
+		name,
+		note,
+	}, nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	return (*struct{})(nil), nil
 }
 
 func F__codeByCode(ctx context.Context, keys []string) ([]models.Item, error) {
-	ex_435, ex_436 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_436 != nil {
-		if original, ok := ex_436.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_436)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_435, nil
+	return rows, nil
 }
 
 func F__codeByCodeEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_437, ex_438 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{keys}, "", "", int64(0), int64(0), nil, bcRead2Fields, bcRead2)
-	if ex_438 != nil {
-		if original, ok := ex_438.(*bcReadFailure); ok {
+	ex_0, ex_1 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{keys}, "", "", int64(0), int64(0), nil, bcReadItemKeyCodeFields, bcReadItemKeyCode)
+	if ex_1 != nil {
+		if original, ok := ex_1.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_438)
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_440 := make([]_bc_Pair_int_string, len(ex_437))
-	for ex_441, ex_439 := range ex_437 {
-		ex_440[ex_441] = _bc_Pair_int_string{A: ex_439.F__lm_n, B: ex_439.Code}
+	ex_2 := make([]_bc_Pair_int_string, len(ex_0))
+	for ex_3, r := range ex_0 {
+		ex_2[ex_3] = _bc_Pair_int_string{
+			A: r.F__lm_n,
+			B: r.Code,
+		}
 	}
-	return ex_440, nil
+	return ex_2, nil
 }
 
 func F__codeByKind(ctx context.Context, keys []string) ([]models.Item, error) {
-	ex_443, ex_444 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_444 != nil {
-		if original, ok := ex_444.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_444)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_443, nil
+	return rows, nil
 }
 
 func F__codeByKindEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_445, ex_446 := litedbmodel_runtime.Query[ItemKeyKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", []any{keys}, "", "", int64(0), int64(0), nil, bcRead3Fields, bcRead3)
-	if ex_446 != nil {
-		if original, ok := ex_446.(*bcReadFailure); ok {
+	ex_0, ex_1 := litedbmodel_runtime.Query[ItemKeyKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", []any{keys}, "", "", int64(0), int64(0), nil, bcReadItemKeyKindFields, bcReadItemKeyKind)
+	if ex_1 != nil {
+		if original, ok := ex_1.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_446)
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_448 := make([]_bc_Pair_int_string, len(ex_445))
-	for ex_449, ex_447 := range ex_445 {
-		ex_448[ex_449] = _bc_Pair_int_string{A: ex_447.F__lm_n, B: ex_447.Kind}
+	ex_2 := make([]_bc_Pair_int_string, len(ex_0))
+	for ex_3, r := range ex_0 {
+		ex_2[ex_3] = _bc_Pair_int_string{
+			A: r.F__lm_n,
+			B: r.Kind,
+		}
 	}
-	return ex_448, nil
+	return ex_2, nil
 }
 
 func F__codeByBoth(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.Item, error) {
-	ex_451, ex_452 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_452 != nil {
-		return nil, bcOpFailed(ex_452)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_453, ex_454 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_454 != nil {
-		return nil, bcOpFailed(ex_454)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_455, ex_456 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", []any{ex_451, ex_453}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_456 != nil {
-		if original, ok := ex_456.(*bcReadFailure); ok {
+	rows, ex_4 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_456)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_455, nil
+	return rows, nil
 }
 
 func F__codeByBothEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_457, ex_458 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_458 != nil {
-		return nil, bcOpFailed(ex_458)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_459, ex_460 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_460 != nil {
-		return nil, bcOpFailed(ex_460)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_461, ex_462 := litedbmodel_runtime.Query[ItemKeyCodeKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", []any{ex_457, ex_459}, "", "", int64(0), int64(0), nil, bcRead4Fields, bcRead4)
-	if ex_462 != nil {
-		if original, ok := ex_462.(*bcReadFailure); ok {
+	ex_4, ex_5 := litedbmodel_runtime.Query[ItemKeyCodeKind](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcReadItemKeyCodeKindFields, bcReadItemKeyCodeKind)
+	if ex_5 != nil {
+		if original, ok := ex_5.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_462)
+		return nil, bcOpFailed(ex_5)
 	}
-	ex_464 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_461))
-	for ex_465, ex_463 := range ex_461 {
-		ex_464[ex_465] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_463.F__lm_n, B: _bc_Pair_string_string{A: ex_463.Code, B: ex_463.Kind}}
+	ex_6 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_4))
+	for ex_7, r := range ex_4 {
+		ex_6[ex_7] = _bc_Pair_int_N22__bc_Pair_string_string{
+			A: r.F__lm_n,
+			B: _bc_Pair_string_string{
+				A: r.Code,
+				B: r.Kind,
+			},
+		}
 	}
-	return ex_464, nil
+	return ex_6, nil
 }
 
 func F__codeByText(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.Item, error) {
-	ex_467, ex_468 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_468 != nil {
-		return nil, bcOpFailed(ex_468)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_469, ex_470 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_470 != nil {
-		return nil, bcOpFailed(ex_470)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_471, ex_472 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", []any{ex_467, ex_469}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_472 != nil {
-		if original, ok := ex_472.(*bcReadFailure); ok {
+	rows, ex_4 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_472)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_471, nil
+	return rows, nil
 }
 
 func F__codeByTextEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_473, ex_474 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_474 != nil {
-		return nil, bcOpFailed(ex_474)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_475, ex_476 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_476 != nil {
-		return nil, bcOpFailed(ex_476)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_477, ex_478 := litedbmodel_runtime.Query[ItemKeyNameNote](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", []any{ex_473, ex_475}, "", "", int64(0), int64(0), nil, bcRead5Fields, bcRead5)
-	if ex_478 != nil {
-		if original, ok := ex_478.(*bcReadFailure); ok {
+	ex_4, ex_5 := litedbmodel_runtime.Query[ItemKeyNameNote](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcReadItemKeyNameNoteFields, bcReadItemKeyNameNote)
+	if ex_5 != nil {
+		if original, ok := ex_5.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_478)
+		return nil, bcOpFailed(ex_5)
 	}
-	ex_480 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_477))
-	for ex_481, ex_479 := range ex_477 {
-		ex_480[ex_481] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_479.F__lm_n, B: _bc_Pair_string_string{A: ex_479.Name, B: ex_479.Note}}
+	ex_6 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_4))
+	for ex_7, r := range ex_4 {
+		ex_6[ex_7] = _bc_Pair_int_N22__bc_Pair_string_string{
+			A: r.F__lm_n,
+			B: _bc_Pair_string_string{
+				A: r.Name,
+				B: r.Note,
+			},
+		}
 	}
-	return ex_480, nil
+	return ex_6, nil
 }
 
 func F__codeFirst(ctx context.Context, keys []string) ([]models.Item, error) {
-	ex_483, ex_484 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", []any{keys}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_484 != nil {
-		if original, ok := ex_484.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_484)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_483, nil
+	return rows, nil
 }
 
 func F__codeFirstEqual(ctx context.Context, keys []string) ([]litedbmodel_runtime.F__Pair[int64, string], error) {
-	ex_485, ex_486 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{keys}, "", "", int64(0), int64(0), nil, bcRead2Fields, bcRead2)
-	if ex_486 != nil {
-		if original, ok := ex_486.(*bcReadFailure); ok {
+	ex_0, ex_1 := litedbmodel_runtime.Query[ItemKeyCode](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", []any{keys}, "", "", int64(0), int64(0), nil, bcReadItemKeyCodeFields, bcReadItemKeyCode)
+	if ex_1 != nil {
+		if original, ok := ex_1.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_486)
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_488 := make([]_bc_Pair_int_string, len(ex_485))
-	for ex_489, ex_487 := range ex_485 {
-		ex_488[ex_489] = _bc_Pair_int_string{A: ex_487.F__lm_n, B: ex_487.Code}
+	ex_2 := make([]_bc_Pair_int_string, len(ex_0))
+	for ex_3, r := range ex_0 {
+		ex_2[ex_3] = _bc_Pair_int_string{
+			A: r.F__lm_n,
+			B: r.Code,
+		}
 	}
-	return ex_488, nil
+	return ex_2, nil
 }
 
 func F__codeFirstOfBoth(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.Item, error) {
-	ex_491, ex_492 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_492 != nil {
-		return nil, bcOpFailed(ex_492)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_493, ex_494 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_494 != nil {
-		return nil, bcOpFailed(ex_494)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_495, ex_496 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", []any{ex_491, ex_493}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_496 != nil {
-		if original, ok := ex_496.(*bcReadFailure); ok {
+	rows, ex_4 := litedbmodel_runtime.Query[models.Item](ctx, "SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcRead_models_ItemFields, bcRead_models_Item)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_496)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_495, nil
+	return rows, nil
 }
 
 func F__codeFirstOfBothEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_497, ex_498 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_498 != nil {
-		return nil, bcOpFailed(ex_498)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_499, ex_500 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_500 != nil {
-		return nil, bcOpFailed(ex_500)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_501, ex_502 := litedbmodel_runtime.Query[ItemKeyKindName](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", []any{ex_497, ex_499}, "", "", int64(0), int64(0), nil, bcRead6Fields, bcRead6)
-	if ex_502 != nil {
-		if original, ok := ex_502.(*bcReadFailure); ok {
+	ex_4, ex_5 := litedbmodel_runtime.Query[ItemKeyKindName](ctx, "SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcReadItemKeyKindNameFields, bcReadItemKeyKindName)
+	if ex_5 != nil {
+		if original, ok := ex_5.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_502)
+		return nil, bcOpFailed(ex_5)
 	}
-	ex_504 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_501))
-	for ex_505, ex_503 := range ex_501 {
-		ex_504[ex_505] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_503.F__lm_n, B: _bc_Pair_string_string{A: ex_503.Kind, B: ex_503.Name}}
+	ex_6 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_4))
+	for ex_7, r := range ex_4 {
+		ex_6[ex_7] = _bc_Pair_int_N22__bc_Pair_string_string{
+			A: r.F__lm_n,
+			B: _bc_Pair_string_string{
+				A: r.Kind,
+				B: r.Name,
+			},
+		}
 	}
-	return ex_504, nil
+	return ex_6, nil
 }
 
 func F__codeNewItems(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]models.NewItem, error) {
-	ex_507, ex_508 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_508 != nil {
-		return nil, bcOpFailed(ex_508)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_509, ex_510 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_510 != nil {
-		return nil, bcOpFailed(ex_510)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_511, ex_512 := litedbmodel_runtime.Query[models.NewItem](ctx, "WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", []any{ex_507, "new", ex_509, "new", "new"}, "", "", int64(0), int64(0), nil, bcRead7Fields, bcRead7)
-	if ex_512 != nil {
-		if original, ok := ex_512.(*bcReadFailure); ok {
+	rows, ex_4 := litedbmodel_runtime.Query[models.NewItem](ctx, "WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", []any{
+		ex_0,
+		"new",
+		ex_2,
+		"new",
+		"new",
+	}, "", "", int64(0), int64(0), nil, bcRead_models_NewItemFields, bcRead_models_NewItem)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_512)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_511, nil
+	return rows, nil
 }
 
 func F__codeNewItemsEqual(ctx context.Context, keys []litedbmodel_runtime.F__Pair[string, string]) ([]litedbmodel_runtime.F__Pair[int64, litedbmodel_runtime.F__Pair[string, string]], error) {
-	ex_513, ex_514 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
-	if ex_514 != nil {
-		return nil, bcOpFailed(ex_514)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[string, string](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_515, ex_516 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
-	if ex_516 != nil {
-		return nil, bcOpFailed(ex_516)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[string, string](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_517, ex_518 := litedbmodel_runtime.Query[NewItemKeyCodeKind](ctx, "WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", []any{"new", ex_513, ex_515}, "", "", int64(0), int64(0), nil, bcRead8Fields, bcRead8)
-	if ex_518 != nil {
-		if original, ok := ex_518.(*bcReadFailure); ok {
+	ex_4, ex_5 := litedbmodel_runtime.Query[NewItemKeyCodeKind](ctx, "WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", []any{
+		"new",
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcReadNewItemKeyCodeKindFields, bcReadNewItemKeyCodeKind)
+	if ex_5 != nil {
+		if original, ok := ex_5.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_518)
+		return nil, bcOpFailed(ex_5)
 	}
-	ex_520 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_517))
-	for ex_521, ex_519 := range ex_517 {
-		ex_520[ex_521] = _bc_Pair_int_N22__bc_Pair_string_string{A: ex_519.F__lm_n, B: _bc_Pair_string_string{A: ex_519.Code, B: ex_519.Kind}}
+	ex_6 := make([]_bc_Pair_int_N22__bc_Pair_string_string, len(ex_4))
+	for ex_7, r := range ex_4 {
+		ex_6[ex_7] = _bc_Pair_int_N22__bc_Pair_string_string{
+			A: r.F__lm_n,
+			B: _bc_Pair_string_string{
+				A: r.Code,
+				B: r.Kind,
+			},
+		}
 	}
-	return ex_520, nil
+	return ex_6, nil
 }
 
-var ComponentNamesNativeRaw = []string{"load", "loadNew", "byCodes", "byKinds", "add", "rename", "setKinds", "addDocs", "tagsAsText", "numbered", "renumber", "_codeByCode", "_codeByCodeEqual", "_codeByKind", "_codeByKindEqual", "_codeByBoth", "_codeByBothEqual", "_codeByText", "_codeByTextEqual", "_codeFirst", "_codeFirstEqual", "_codeFirstOfBoth", "_codeFirstOfBothEqual", "_codeNewItems", "_codeNewItemsEqual"}
+var ComponentNamesNativeRaw = []string{
+	"load",
+	"loadNew",
+	"byCodes",
+	"byKinds",
+	"add",
+	"rename",
+	"setKinds",
+	"addDocs",
+	"tagsAsText",
+	"numbered",
+	"renumber",
+	"_codeByCode",
+	"_codeByCodeEqual",
+	"_codeByKind",
+	"_codeByKindEqual",
+	"_codeByBoth",
+	"_codeByBothEqual",
+	"_codeByText",
+	"_codeByTextEqual",
+	"_codeFirst",
+	"_codeFirstEqual",
+	"_codeFirstOfBoth",
+	"_codeFirstOfBothEqual",
+	"_codeNewItems",
+	"_codeNewItemsEqual",
+}

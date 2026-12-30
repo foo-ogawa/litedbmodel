@@ -21,12 +21,12 @@ mod data {
 impl Code {
     /// The rows of the relation byCode of the Code: read for all the rows read with it, when one of them first uses it.
     pub fn byCode(&self) -> Result<&[Item], BehaviorError> {
-        related_by_text(&self._row, "byCode", "code", Some(self.code.clone()).as_ref(), _codeByCode, |c: &Item| c.code.clone(), _codeByCodeEqual, false)
+        related_by_text(&self._row, "byCode", "code", Some(&self.code), _codeByCode, |c: &Item| c.code.clone(), _codeByCodeEqual, false)
     }
 
     /// The rows of the relation byKind of the Code: read for all the rows read with it, when one of them first uses it.
     pub fn byKind(&self) -> Result<&[Item], BehaviorError> {
-        related_by_text(&self._row, "byKind", "kind", self.kind.clone().as_ref(), _codeByKind, |c: &Item| c.kind.clone(), _codeByKindEqual, false)
+        related_by_text(&self._row, "byKind", "kind", self.kind.as_ref(), _codeByKind, |c: &Item| c.kind.clone(), _codeByKindEqual, false)
     }
 
     /// The rows of the relation byBoth of the Code: read for all the rows read with it, when one of them first uses it.
@@ -41,7 +41,7 @@ impl Code {
 
     /// The rows of the relation first of the Code: read for all the rows read with it, when one of them first uses it.
     pub fn first(&self) -> Result<&[Item], BehaviorError> {
-        related_by_text(&self._row, "first", "code", Some(self.code.clone()).as_ref(), _codeFirst, |c: &Item| c.code.clone(), _codeFirstEqual, false)
+        related_by_text(&self._row, "first", "code", Some(&self.code), _codeFirst, |c: &Item| c.code.clone(), _codeFirstEqual, false)
     }
 
     /// The rows of the relation firstOfBoth of the Code: read for all the rows read with it, when one of them first uses it.

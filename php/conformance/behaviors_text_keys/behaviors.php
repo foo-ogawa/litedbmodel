@@ -22,46 +22,6 @@ namespace BehaviorContractsNative {
 }
 
 namespace BehaviorContractsNative\TextKeys {
-    if (!\class_exists(_ExecOptions::class, false)) {
-        final class _ExecOptions {
-            public const BC_DEFINITION = "fnv1a64:e4c7e90fe0903e52";
-            public function __construct(public ?\BehaviorContractsNative\TextKeys\_CastColumns $cast = null, public ?string $db = null, public ?\BehaviorContractsNative\TextKeys\_CapGuard $guard = null, /** @var list<\BehaviorContractsNative\TextKeys\_StatementPart>|null */ public ?array $parts = null) {}
-        }
-    } elseif (_ExecOptions::BC_DEFINITION !== "fnv1a64:e4c7e90fe0903e52") {
-        throw new \LogicException('Conflicting definition: ' . _ExecOptions::class);
-    }
-    if (!\class_exists(_CastColumns::class, false)) {
-        final class _CastColumns {
-            public const BC_DEFINITION = "fnv1a64:77a6f8e40d66fe7f";
-            public function __construct(/** @var list<string>|null */ public ?array $bool = null, /** @var list<string>|null */ public ?array $passthrough = null, /** @var list<string>|null */ public ?array $text = null) {}
-        }
-    } elseif (_CastColumns::BC_DEFINITION !== "fnv1a64:77a6f8e40d66fe7f") {
-        throw new \LogicException('Conflicting definition: ' . _CastColumns::class);
-    }
-    if (!\class_exists(_CapGuard::class, false)) {
-        final class _CapGuard {
-            public const BC_DEFINITION = "fnv1a64:ce2250584c82c636";
-            public function __construct(public int $limit, public string $relation, public ?string $model = null) {}
-        }
-    } elseif (_CapGuard::BC_DEFINITION !== "fnv1a64:ce2250584c82c636") {
-        throw new \LogicException('Conflicting definition: ' . _CapGuard::class);
-    }
-    if (!\class_exists(_StatementPart::class, false)) {
-        final class _StatementPart {
-            public const BC_DEFINITION = "fnv1a64:d0b3da08f4585460";
-            public function __construct(/** @var list<\BehaviorContractsNative\TextKeys\_PartItem> */ public array $items, public string $join, public string $lead, public bool $needed, public string $tail, /** @var list<mixed|null> */ public array $tailParams) {}
-        }
-    } elseif (_StatementPart::BC_DEFINITION !== "fnv1a64:d0b3da08f4585460") {
-        throw new \LogicException('Conflicting definition: ' . _StatementPart::class);
-    }
-    if (!\class_exists(_PartItem::class, false)) {
-        final class _PartItem {
-            public const BC_DEFINITION = "fnv1a64:7b9e1a221c82b8cf";
-            public function __construct(/** @var list<mixed|null> */ public array $params, public bool $skipped, public string $sql) {}
-        }
-    } elseif (_PartItem::BC_DEFINITION !== "fnv1a64:7b9e1a221c82b8cf") {
-        throw new \LogicException('Conflicting definition: ' . _PartItem::class);
-    }
     if (!\class_exists(_Pair::class, false)) {
         /**
          * @template A
@@ -169,119 +129,51 @@ namespace {
         /** The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>). */
         public const COMPONENT_NAMES_NATIVE = ["load", "loadNew", "byCodes", "byKinds", "add", "rename", "setKinds", "addDocs", "tagsAsText", "numbered", "renumber", "_codeByCode", "_codeByCodeEqual", "_codeByKind", "_codeByKindEqual", "_codeByBoth", "_codeByBothEqual", "_codeByText", "_codeByTextEqual", "_codeFirst", "_codeFirstEqual", "_codeFirstOfBoth", "_codeFirstOfBothEqual", "_codeNewItems", "_codeNewItemsEqual"];
 
-        private static function _bc_result0($v) {
-            if ((!(\is_array($v) && \array_is_list($v)))) {
-                throw self::mismatch("", "", "_Pair[]", $v);
-            }
+        private static function _bc_resultT1fombvv($v) {
             $d1 = [];
-            try {
-                foreach ($v as $i7 => $d2) {
-                    if ((!($d2 instanceof \stdClass))) {
-                        throw self::mismatch("", "", "_Pair", $d2);
-                    }
-                    if (\property_exists($d2, "a")) {
-                        $d4 = $d2->a;
-                        $d3 = $d4;
-                    } else {
-                        throw self::missing("_Pair", "a", "string");
-                    }
-                    if (\property_exists($d2, "b")) {
-                        $d6 = $d2->b;
-                        $d5 = $d6;
-                    } else {
-                        throw self::missing("_Pair", "b", "Item");
-                    }
-                    $d1[] = new \BehaviorContractsNative\TextKeys\_Pair($d3, $d5);
-                }
-            } catch (\Exception $err) {
-                if (!($err instanceof \BehaviorContractsNative\BehaviorError)) throw $err;
-                $detail = $err->detail;
-                $path = "[" . $i7 . "]";
-                $tail = $detail['field'];
-                $detail['field'] = $path . ($tail !== '' && !\str_starts_with($tail, '[') && !\str_starts_with($tail, '.') ? '.' : '') . $tail;
-                throw new \BehaviorContractsNative\BehaviorError($err->failureCode, $detail['model'] . ': ' . $detail['field'] . \substr($err->getMessage(), \strlen($detail['model']) + 2 + \strlen($tail)), $detail, $err);
+            foreach ($v as $d2) {
+                $d1[] = new \BehaviorContractsNative\TextKeys\_Pair($d2->a, $d2->b);
             }
             return $d1;
         }
 
-        private static function _bc_result1($v) {
-            if ((!(\is_array($v) && \array_is_list($v)))) {
-                throw self::mismatch("", "", "_Pair[]", $v);
-            }
+        private static function _bc_resultT13aeg4k($v) {
             $d1 = [];
-            try {
-                foreach ($v as $i7 => $d2) {
-                    if ((!($d2 instanceof \stdClass))) {
-                        throw self::mismatch("", "", "_Pair", $d2);
-                    }
-                    if (\property_exists($d2, "a")) {
-                        $d4 = $d2->a;
-                        $d3 = $d4;
-                    } else {
-                        throw self::missing("_Pair", "a", "_Pair");
-                    }
-                    if (\property_exists($d2, "b")) {
-                        $d6 = $d2->b;
-                        $d5 = $d6;
-                    } else {
-                        throw self::missing("_Pair", "b", "Item");
-                    }
-                    $d1[] = new \BehaviorContractsNative\TextKeys\_Pair($d3, $d5);
-                }
-            } catch (\Exception $err) {
-                if (!($err instanceof \BehaviorContractsNative\BehaviorError)) throw $err;
-                $detail = $err->detail;
-                $path = "[" . $i7 . "]";
-                $tail = $detail['field'];
-                $detail['field'] = $path . ($tail !== '' && !\str_starts_with($tail, '[') && !\str_starts_with($tail, '.') ? '.' : '') . $tail;
-                throw new \BehaviorContractsNative\BehaviorError($err->failureCode, $detail['model'] . ': ' . $detail['field'] . \substr($err->getMessage(), \strlen($detail['model']) + 2 + \strlen($tail)), $detail, $err);
+            foreach ($v as $d2) {
+                $d1[] = new \BehaviorContractsNative\TextKeys\_Pair($d2->a, $d2->b);
             }
             return $d1;
         }
 
-        private static function _bc_result2($v) {
-            if ((!(\is_array($v) && \array_is_list($v)))) {
-                throw self::mismatch("", "", "_Pair[]", $v);
-            }
+        private static function _bc_resultT1q4zgit($v) {
             $d1 = [];
-            try {
-                foreach ($v as $i7 => $d2) {
-                    if ((!($d2 instanceof \stdClass))) {
-                        throw self::mismatch("", "", "_Pair", $d2);
-                    }
-                    if (\property_exists($d2, "a")) {
-                        $d4 = $d2->a;
-                        $d3 = $d4;
-                    } else {
-                        throw self::missing("_Pair", "a", "_Pair");
-                    }
-                    if (\property_exists($d2, "b")) {
-                        $d6 = $d2->b;
-                        $d5 = $d6;
-                    } else {
-                        throw self::missing("_Pair", "b", "NewItem");
-                    }
-                    $d1[] = new \BehaviorContractsNative\TextKeys\_Pair($d3, $d5);
-                }
-            } catch (\Exception $err) {
-                if (!($err instanceof \BehaviorContractsNative\BehaviorError)) throw $err;
-                $detail = $err->detail;
-                $path = "[" . $i7 . "]";
-                $tail = $detail['field'];
-                $detail['field'] = $path . ($tail !== '' && !\str_starts_with($tail, '[') && !\str_starts_with($tail, '.') ? '.' : '') . $tail;
-                throw new \BehaviorContractsNative\BehaviorError($err->failureCode, $detail['model'] . ': ' . $detail['field'] . \substr($err->getMessage(), \strlen($detail['model']) + 2 + \strlen($tail)), $detail, $err);
+            foreach ($v as $d2) {
+                $d1[] = new \BehaviorContractsNative\TextKeys\_Pair($d2->a, $d2->b);
             }
             return $d1;
         }
 
-        private const _bc_read0_fields = ["model" => "Code", "columns" => [["code", "string"], ["kind", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]], ["note", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read0_fn = null;
-        private static function _bc_read0(array $rows, array $pos): array
+        private const _bc_read_text_keys_Code_fields = ["model" => "Code", "columns" => [["code", "string"], ["kind", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]], ["note", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_text_keys_Code_fn = null;
+        private static function _bc_read_text_keys_Code(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2, $p3] = $pos;
             if ($p0 === null) throw self::missing("Code", "code", "string");
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2) && is_int($p3)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \Conformance\text_keys\Code($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null, $row[$p3] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Code", "code", "string");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    $v3 = $p3 === null ? null : ($row[$p3] ?? null);
+                    if (!(is_string($v0))) throw self::mismatch("Code", "code", "string", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Code", "kind", "string", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("Code", "name", "string", $v2); if (!(is_string($v3) || $v3 === null)) throw self::mismatch("Code", "note", "string", $v3); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Code", "code", "string");
@@ -294,14 +186,28 @@ namespace {
             return $out;
         }
 
-        private const _bc_read1_fields = ["model" => "Item", "columns" => [["id", "int"], ["code", ["nullable" => "string", "optional" => false]], ["kind", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]], ["note", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read1_fn = null;
-        private static function _bc_read1(array $rows, array $pos): array
+        private const _bc_read_text_keys_Item_fields = ["model" => "Item", "columns" => [["id", "int"], ["code", ["nullable" => "string", "optional" => false]], ["kind", ["nullable" => "string", "optional" => false]], ["name", ["nullable" => "string", "optional" => false]], ["note", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_text_keys_Item_fn = null;
+        private static function _bc_read_text_keys_Item(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2, $p3, $p4] = $pos;
             if ($p0 === null) throw self::missing("Item", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2) && is_int($p3) && is_int($p4)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \Conformance\text_keys\Item($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null, $row[$p3] ?? null, $row[$p4] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Item", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    $v3 = $p3 === null ? null : ($row[$p3] ?? null);
+                    $v4 = $p4 === null ? null : ($row[$p4] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("Item", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Item", "code", "string", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("Item", "kind", "string", $v2); if (!(is_string($v3) || $v3 === null)) throw self::mismatch("Item", "name", "string", $v3); if (!(is_string($v4) || $v4 === null)) throw self::mismatch("Item", "note", "string", $v4); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Item", "id", "int");
@@ -315,9 +221,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read2_fields = ["model" => "ItemKeyCode", "columns" => [["_lm_n", "int"], ["code", "string"]]];
-        private static ?\Closure $_bc_read2_fn = null;
-        private static function _bc_read2(array $rows, array $pos): array
+        private const _bc_readItemKeyCode_fields = ["model" => "ItemKeyCode", "columns" => [["_lm_n", "int"], ["code", "string"]]];
+        private static ?\Closure $_bc_readItemKeyCode_fn = null;
+        private static function _bc_readItemKeyCode(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -326,8 +232,14 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyCode($row[$p0], $row[$p1]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("ItemKeyCode", "_lm_n", "int", $row[$p0]); if (!(is_string($row[$p1]))) throw self::mismatch("ItemKeyCode", "code", "string", $row[$p1]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyCode($row[$p0] ?? null, $row[$p1] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("ItemKeyCode", "_lm_n", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("ItemKeyCode", "code", "string");
+                    if (!(is_int($v0))) throw self::mismatch("ItemKeyCode", "_lm_n", "int", $v0); if (!(is_string($v1))) throw self::mismatch("ItemKeyCode", "code", "string", $v1); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -341,9 +253,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read3_fields = ["model" => "ItemKeyKind", "columns" => [["_lm_n", "int"], ["kind", "string"]]];
-        private static ?\Closure $_bc_read3_fn = null;
-        private static function _bc_read3(array $rows, array $pos): array
+        private const _bc_readItemKeyKind_fields = ["model" => "ItemKeyKind", "columns" => [["_lm_n", "int"], ["kind", "string"]]];
+        private static ?\Closure $_bc_readItemKeyKind_fn = null;
+        private static function _bc_readItemKeyKind(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
@@ -352,8 +264,14 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyKind($row[$p0], $row[$p1]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("ItemKeyKind", "_lm_n", "int", $row[$p0]); if (!(is_string($row[$p1]))) throw self::mismatch("ItemKeyKind", "kind", "string", $row[$p1]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyKind($row[$p0] ?? null, $row[$p1] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("ItemKeyKind", "_lm_n", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("ItemKeyKind", "kind", "string");
+                    if (!(is_int($v0))) throw self::mismatch("ItemKeyKind", "_lm_n", "int", $v0); if (!(is_string($v1))) throw self::mismatch("ItemKeyKind", "kind", "string", $v1); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -367,9 +285,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read4_fields = ["model" => "ItemKeyCodeKind", "columns" => [["_lm_n", "int"], ["code", "string"], ["kind", "string"]]];
-        private static ?\Closure $_bc_read4_fn = null;
-        private static function _bc_read4(array $rows, array $pos): array
+        private const _bc_readItemKeyCodeKind_fields = ["model" => "ItemKeyCodeKind", "columns" => [["_lm_n", "int"], ["code", "string"], ["kind", "string"]]];
+        private static ?\Closure $_bc_readItemKeyCodeKind_fn = null;
+        private static function _bc_readItemKeyCodeKind(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -379,8 +297,16 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyCodeKind($row[$p0], $row[$p1], $row[$p2]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("ItemKeyCodeKind", "_lm_n", "int", $row[$p0]); if (!(is_string($row[$p1]))) throw self::mismatch("ItemKeyCodeKind", "code", "string", $row[$p1]); if (!(is_string($row[$p2]))) throw self::mismatch("ItemKeyCodeKind", "kind", "string", $row[$p2]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyCodeKind($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("ItemKeyCodeKind", "_lm_n", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("ItemKeyCodeKind", "code", "string");
+                    $v2 = ($row[$p2] ?? null);
+                    if ($v2 === null && !array_key_exists($p2, $row)) throw self::missing("ItemKeyCodeKind", "kind", "string");
+                    if (!(is_int($v0))) throw self::mismatch("ItemKeyCodeKind", "_lm_n", "int", $v0); if (!(is_string($v1))) throw self::mismatch("ItemKeyCodeKind", "code", "string", $v1); if (!(is_string($v2))) throw self::mismatch("ItemKeyCodeKind", "kind", "string", $v2); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -396,9 +322,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read5_fields = ["model" => "ItemKeyNameNote", "columns" => [["_lm_n", "int"], ["name", "string"], ["note", "string"]]];
-        private static ?\Closure $_bc_read5_fn = null;
-        private static function _bc_read5(array $rows, array $pos): array
+        private const _bc_readItemKeyNameNote_fields = ["model" => "ItemKeyNameNote", "columns" => [["_lm_n", "int"], ["name", "string"], ["note", "string"]]];
+        private static ?\Closure $_bc_readItemKeyNameNote_fn = null;
+        private static function _bc_readItemKeyNameNote(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -408,8 +334,16 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyNameNote($row[$p0], $row[$p1], $row[$p2]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("ItemKeyNameNote", "_lm_n", "int", $row[$p0]); if (!(is_string($row[$p1]))) throw self::mismatch("ItemKeyNameNote", "name", "string", $row[$p1]); if (!(is_string($row[$p2]))) throw self::mismatch("ItemKeyNameNote", "note", "string", $row[$p2]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyNameNote($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("ItemKeyNameNote", "_lm_n", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("ItemKeyNameNote", "name", "string");
+                    $v2 = ($row[$p2] ?? null);
+                    if ($v2 === null && !array_key_exists($p2, $row)) throw self::missing("ItemKeyNameNote", "note", "string");
+                    if (!(is_int($v0))) throw self::mismatch("ItemKeyNameNote", "_lm_n", "int", $v0); if (!(is_string($v1))) throw self::mismatch("ItemKeyNameNote", "name", "string", $v1); if (!(is_string($v2))) throw self::mismatch("ItemKeyNameNote", "note", "string", $v2); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -425,9 +359,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read6_fields = ["model" => "ItemKeyKindName", "columns" => [["_lm_n", "int"], ["kind", "string"], ["name", "string"]]];
-        private static ?\Closure $_bc_read6_fn = null;
-        private static function _bc_read6(array $rows, array $pos): array
+        private const _bc_readItemKeyKindName_fields = ["model" => "ItemKeyKindName", "columns" => [["_lm_n", "int"], ["kind", "string"], ["name", "string"]]];
+        private static ?\Closure $_bc_readItemKeyKindName_fn = null;
+        private static function _bc_readItemKeyKindName(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -437,8 +371,16 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyKindName($row[$p0], $row[$p1], $row[$p2]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("ItemKeyKindName", "_lm_n", "int", $row[$p0]); if (!(is_string($row[$p1]))) throw self::mismatch("ItemKeyKindName", "kind", "string", $row[$p1]); if (!(is_string($row[$p2]))) throw self::mismatch("ItemKeyKindName", "name", "string", $row[$p2]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\ItemKeyKindName($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("ItemKeyKindName", "_lm_n", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("ItemKeyKindName", "kind", "string");
+                    $v2 = ($row[$p2] ?? null);
+                    if ($v2 === null && !array_key_exists($p2, $row)) throw self::missing("ItemKeyKindName", "name", "string");
+                    if (!(is_int($v0))) throw self::mismatch("ItemKeyKindName", "_lm_n", "int", $v0); if (!(is_string($v1))) throw self::mismatch("ItemKeyKindName", "kind", "string", $v1); if (!(is_string($v2))) throw self::mismatch("ItemKeyKindName", "name", "string", $v2); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -454,13 +396,24 @@ namespace {
             return $out;
         }
 
-        private const _bc_read7_fields = ["model" => "NewItem", "columns" => [["id", ["nullable" => "int", "optional" => false]], ["code", ["nullable" => "string", "optional" => false]], ["kind", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read7_fn = null;
-        private static function _bc_read7(array $rows, array $pos): array
+        private const _bc_read_text_keys_NewItem_fields = ["model" => "NewItem", "columns" => [["id", ["nullable" => "int", "optional" => false]], ["code", ["nullable" => "string", "optional" => false]], ["kind", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_text_keys_NewItem_fn = null;
+        private static function _bc_read_text_keys_NewItem(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \Conformance\text_keys\NewItem($row[$p1] ?? null, $row[$p0] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = $p0 === null ? null : ($row[$p0] ?? null);
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    if (!(is_int($v0) || $v0 === null)) throw self::mismatch("NewItem", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("NewItem", "code", "string", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("NewItem", "kind", "string", $v2); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = $p0 === null ? null : ($row[$p0] ?? null);
                 $v1 = $p1 === null ? null : ($row[$p1] ?? null);
@@ -471,9 +424,9 @@ namespace {
             return $out;
         }
 
-        private const _bc_read8_fields = ["model" => "NewItemKeyCodeKind", "columns" => [["_lm_n", "int"], ["code", "string"], ["kind", "string"]]];
-        private static ?\Closure $_bc_read8_fn = null;
-        private static function _bc_read8(array $rows, array $pos): array
+        private const _bc_readNewItemKeyCodeKind_fields = ["model" => "NewItemKeyCodeKind", "columns" => [["_lm_n", "int"], ["code", "string"], ["kind", "string"]]];
+        private static ?\Closure $_bc_readNewItemKeyCodeKind_fn = null;
+        private static function _bc_readNewItemKeyCodeKind(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
@@ -483,8 +436,16 @@ namespace {
             $out = [];
             if (is_int($p0)) {
                 try {
-                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\NewItemKeyCodeKind($row[$p0], $row[$p1], $row[$p2]);
-                } catch (\TypeError $e) { if (!(is_int($row[$p0]))) throw self::mismatch("NewItemKeyCodeKind", "_lm_n", "int", $row[$p0]); if (!(is_string($row[$p1]))) throw self::mismatch("NewItemKeyCodeKind", "code", "string", $row[$p1]); if (!(is_string($row[$p2]))) throw self::mismatch("NewItemKeyCodeKind", "kind", "string", $row[$p2]); throw $e; }
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\TextKeys\NewItemKeyCodeKind($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("NewItemKeyCodeKind", "_lm_n", "int");
+                    $v1 = ($row[$p1] ?? null);
+                    if ($v1 === null && !array_key_exists($p1, $row)) throw self::missing("NewItemKeyCodeKind", "code", "string");
+                    $v2 = ($row[$p2] ?? null);
+                    if ($v2 === null && !array_key_exists($p2, $row)) throw self::missing("NewItemKeyCodeKind", "kind", "string");
+                    if (!(is_int($v0))) throw self::mismatch("NewItemKeyCodeKind", "_lm_n", "int", $v0); if (!(is_string($v1))) throw self::mismatch("NewItemKeyCodeKind", "code", "string", $v1); if (!(is_string($v2))) throw self::mismatch("NewItemKeyCodeKind", "kind", "string", $v2); throw $e;
+                }
                 return $out;
             }
             foreach ($rows as $row) {
@@ -500,14 +461,25 @@ namespace {
             return $out;
         }
 
-        private const _bc_read9_fields = ["model" => "Tagged", "columns" => [["id", "int"], ["tags", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read9_fn = null;
-        private static function _bc_read9(array $rows, array $pos): array
+        private const _bc_read_text_keys_Tagged_fields = ["model" => "Tagged", "columns" => [["id", "int"], ["tags", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_text_keys_Tagged_fn = null;
+        private static function _bc_read_text_keys_Tagged(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
             if ($p0 === null) throw self::missing("Tagged", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \Conformance\text_keys\Tagged($row[$p0] ?? null, $row[$p1] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Tagged", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("Tagged", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("Tagged", "tags", "string", $v1); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Tagged", "id", "int");
@@ -524,687 +496,597 @@ namespace {
         public static function load(): array
         {
             \assert(self::sameShapes());
-            // const codes → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $codes = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, null, self::_bc_read_text_keys_Code_fields, self::$_bc_read_text_keys_Code_fn ??= self::_bc_read_text_keys_Code(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            // const byCodeParentKeys → $_bc_v5
-            $_bc_v5 = [];
-            foreach ($_bc_v1 as $_bc_v4) {
-                $_bc_v5[] = $_bc_v4->code;
+            $byCodeParentKeys = [];
+            foreach ($codes as $r) {
+                $byCodeParentKeys[] = $r->code;
             }
-            // const byCodeKeys → $_bc_v7
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v5);
-            } catch (\Exception $_bc_v8) {
-                throw self::opFailed($_bc_v8);
+                $byCodeKeys = \LiteDbModel\Runtime\Leaves::distinct($byCodeParentKeys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            // const byCode → $_bc_v9
-            $_bc_v10 = \count($_bc_v7);
-            if (($_bc_v10 === 0)) {
-                $_bc_v11 = [];
+            $_bc_v2 = \count($byCodeKeys);
+            if (($_bc_v2 === 0)) {
+                $byCode = [];
             } else {
                 try {
-                    $_bc_v13 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [$_bc_v7], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v14) {
-                    if ($_bc_v14 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v14->failureCode, $_bc_v14->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v14->failureCode, $_bc_v14->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v14;
+                    $_bc_v4 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [$byCodeKeys], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+                } catch (\Exception $_bc_v5) {
+                    if ($_bc_v5 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v5->failureCode, $_bc_v5->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v5->failureCode, $_bc_v5->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v5;
                     }
+                    throw self::opFailed($_bc_v5);
+                }
+                $byCode = $_bc_v4;
+            }
+            $byCodeChildKeys = [];
+            foreach ($byCode as $p_r) {
+                $byCodeChildKeys[] = $p_r->code;
+            }
+            try {
+                $byCodeAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($byCodeKeys, $byCodeChildKeys, false);
+            } catch (\Exception $_bc_v6) {
+                throw self::opFailed($_bc_v6);
+            }
+            $_bc_v7 = \count($byCodeAsked);
+            if (($_bc_v7 === 0)) {
+                $byCodeEqual = [];
+            } else {
+                try {
+                    $_bc_v9 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$byCodeAsked], "", "", 0, 0, null, self::_bc_readItemKeyCode_fields, self::$_bc_readItemKeyCode_fn ??= self::_bc_readItemKeyCode(...));
+                } catch (\Exception $_bc_v10) {
+                    if ($_bc_v10 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v10->failureCode, $_bc_v10->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v10;
+                    }
+                    throw self::opFailed($_bc_v10);
+                }
+                $_bc_v11 = [];
+                foreach ($_bc_v9 as $p_p_r) {
+                    $_bc_v11[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_r->_lm_n, $p_p_r->code);
+                }
+                $byCodeEqual = $_bc_v11;
+            }
+            $_bc_v12 = \count($byCodeEqual);
+            if (($_bc_v12 === 0)) {
+                $byCodeKeyed = [];
+            } else {
+                try {
+                    $_bc_v13 = \LiteDbModel\Runtime\Leaves::withEqualKeys($byCode, $byCodeChildKeys, $byCodeAsked, $byCodeEqual);
+                } catch (\Exception $_bc_v14) {
                     throw self::opFailed($_bc_v14);
                 }
-                $_bc_v11 = $_bc_v13;
+                $_bc_v13 = self::_bc_resultT1fombvv($_bc_v13);
+                $byCodeKeyed = $_bc_v13;
             }
-            $_bc_v9 = $_bc_v11;
-            // const byCodeChildKeys → $_bc_v17
-            $_bc_v17 = [];
-            foreach ($_bc_v9 as $_bc_v16) {
-                $_bc_v17[] = $_bc_v16->code;
+            $_bc_v15 = \count($byCodeEqual);
+            if (($_bc_v15 === 0)) {
+                $byCodeRows = $byCode;
+            } else {
+                $_bc_v16 = [];
+                foreach ($byCodeKeyed as $p_p_p_r) {
+                    $_bc_v16[] = $p_p_p_r->b;
+                }
+                $byCodeRows = $_bc_v16;
             }
-            // const byCodeAsked → $_bc_v19
+            $_bc_v17 = \count($byCodeEqual);
+            if (($_bc_v17 === 0)) {
+                $byCodeRowKeys = $byCodeChildKeys;
+            } else {
+                $_bc_v18 = [];
+                foreach ($byCodeKeyed as $p_p_p_p_r) {
+                    $_bc_v18[] = $p_p_p_p_r->a;
+                }
+                $byCodeRowKeys = $_bc_v18;
+            }
+            $byKindParentKeys = [];
+            foreach ($codes as $p_p_p_p_p_r) {
+                $byKindParentKeys[] = $p_p_p_p_p_r->kind;
+            }
             try {
-                $_bc_v19 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v7, $_bc_v17, false);
-            } catch (\Exception $_bc_v20) {
-                throw self::opFailed($_bc_v20);
+                $byKindKeys = \LiteDbModel\Runtime\Leaves::distinct($byKindParentKeys);
+            } catch (\Exception $_bc_v19) {
+                throw self::opFailed($_bc_v19);
             }
-            // const byCodeEqual → $_bc_v21
-            $_bc_v22 = \count($_bc_v19);
-            if (($_bc_v22 === 0)) {
-                $_bc_v23 = [];
+            $_bc_v20 = \count($byKindKeys);
+            if (($_bc_v20 === 0)) {
+                $byKind = [];
             } else {
                 try {
-                    $_bc_v25 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$_bc_v19], "", "", 0, 0, null, self::_bc_read2_fields, self::$_bc_read2_fn ??= self::_bc_read2(...));
-                } catch (\Exception $_bc_v26) {
-                    if ($_bc_v26 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v26->failureCode, $_bc_v26->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v26->failureCode, $_bc_v26->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v26;
+                    $_bc_v22 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [$byKindKeys], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+                } catch (\Exception $_bc_v23) {
+                    if ($_bc_v23 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v23->failureCode, $_bc_v23->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v23->failureCode, $_bc_v23->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v23;
                     }
-                    throw self::opFailed($_bc_v26);
+                    throw self::opFailed($_bc_v23);
                 }
-                $_bc_v28 = [];
-                foreach ($_bc_v25 as $_bc_v27) {
-                    $_bc_v28[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v27->_lm_n, $_bc_v27->code);
-                }
-                $_bc_v23 = $_bc_v28;
+                $byKind = $_bc_v22;
             }
-            $_bc_v21 = $_bc_v23;
-            // const byCodeKeyed → $_bc_v29
-            $_bc_v30 = \count($_bc_v21);
-            if (($_bc_v30 === 0)) {
-                $_bc_v31 = [];
+            $byKindChildKeys = [];
+            foreach ($byKind as $p_p_p_p_p_p_r) {
+                $byKindChildKeys[] = $p_p_p_p_p_p_r->kind;
+            }
+            try {
+                $byKindAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($byKindKeys, $byKindChildKeys, false);
+            } catch (\Exception $_bc_v24) {
+                throw self::opFailed($_bc_v24);
+            }
+            $_bc_v25 = \count($byKindAsked);
+            if (($_bc_v25 === 0)) {
+                $byKindEqual = [];
             } else {
                 try {
-                    $_bc_v32 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v9, $_bc_v17, $_bc_v19, $_bc_v21);
-                } catch (\Exception $_bc_v33) {
-                    throw self::opFailed($_bc_v33);
+                    $_bc_v27 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [$byKindAsked], "", "", 0, 0, null, self::_bc_readItemKeyKind_fields, self::$_bc_readItemKeyKind_fn ??= self::_bc_readItemKeyKind(...));
+                } catch (\Exception $_bc_v28) {
+                    if ($_bc_v28 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v28->failureCode, $_bc_v28->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v28->failureCode, $_bc_v28->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v28;
+                    }
+                    throw self::opFailed($_bc_v28);
                 }
-                $_bc_v32 = self::_bc_result0($_bc_v32);
-                $_bc_v31 = $_bc_v32;
+                $_bc_v29 = [];
+                foreach ($_bc_v27 as $p_p_p_p_p_p_p_r) {
+                    $_bc_v29[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_r->_lm_n, $p_p_p_p_p_p_p_r->kind);
+                }
+                $byKindEqual = $_bc_v29;
             }
-            $_bc_v29 = $_bc_v31;
-            // const byCodeRows → $_bc_v34
-            $_bc_v35 = \count($_bc_v21);
+            $_bc_v30 = \count($byKindEqual);
+            if (($_bc_v30 === 0)) {
+                $byKindKeyed = [];
+            } else {
+                try {
+                    $_bc_v31 = \LiteDbModel\Runtime\Leaves::withEqualKeys($byKind, $byKindChildKeys, $byKindAsked, $byKindEqual);
+                } catch (\Exception $_bc_v32) {
+                    throw self::opFailed($_bc_v32);
+                }
+                $_bc_v31 = self::_bc_resultT1fombvv($_bc_v31);
+                $byKindKeyed = $_bc_v31;
+            }
+            $_bc_v33 = \count($byKindEqual);
+            if (($_bc_v33 === 0)) {
+                $byKindRows = $byKind;
+            } else {
+                $_bc_v34 = [];
+                foreach ($byKindKeyed as $p_p_p_p_p_p_p_p_r) {
+                    $_bc_v34[] = $p_p_p_p_p_p_p_p_r->b;
+                }
+                $byKindRows = $_bc_v34;
+            }
+            $_bc_v35 = \count($byKindEqual);
             if (($_bc_v35 === 0)) {
-                $_bc_v36 = $_bc_v9;
+                $byKindRowKeys = $byKindChildKeys;
             } else {
-                $_bc_v38 = [];
-                foreach ($_bc_v29 as $_bc_v37) {
-                    $_bc_v38[] = $_bc_v37->b;
+                $_bc_v36 = [];
+                foreach ($byKindKeyed as $p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v36[] = $p_p_p_p_p_p_p_p_p_r->a;
                 }
-                $_bc_v36 = $_bc_v38;
+                $byKindRowKeys = $_bc_v36;
             }
-            $_bc_v34 = $_bc_v36;
-            // const byCodeRowKeys → $_bc_v39
-            $_bc_v40 = \count($_bc_v21);
-            if (($_bc_v40 === 0)) {
-                $_bc_v41 = $_bc_v17;
-            } else {
-                $_bc_v43 = [];
-                foreach ($_bc_v29 as $_bc_v42) {
-                    $_bc_v43[] = $_bc_v42->a;
-                }
-                $_bc_v41 = $_bc_v43;
+            $byBothParentKeys = [];
+            foreach ($codes as $p_p_p_p_p_p_p_p_p_p_r) {
+                $byBothParentKeys[] = (($p_p_p_p_p_p_p_p_p_p_r->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_r->code, $p_p_p_p_p_p_p_p_p_p_r->kind));
             }
-            $_bc_v39 = $_bc_v41;
-            // const byKindParentKeys → $_bc_v46
-            $_bc_v46 = [];
-            foreach ($_bc_v1 as $_bc_v45) {
-                $_bc_v46[] = $_bc_v45->kind;
-            }
-            // const byKindKeys → $_bc_v48
             try {
-                $_bc_v48 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v46);
+                $byBothKeys = \LiteDbModel\Runtime\Leaves::distinct($byBothParentKeys);
+            } catch (\Exception $_bc_v38) {
+                throw self::opFailed($_bc_v38);
+            }
+            $_bc_v39 = \count($byBothKeys);
+            if (($_bc_v39 === 0)) {
+                $byBoth = [];
+            } else {
+                try {
+                    $_bc_v40 = \LiteDbModel\Runtime\Leaves::firsts($byBothKeys);
+                } catch (\Exception $_bc_v41) {
+                    throw self::opFailed($_bc_v41);
+                }
+                try {
+                    $_bc_v43 = \LiteDbModel\Runtime\Leaves::seconds($byBothKeys);
+                } catch (\Exception $_bc_v44) {
+                    throw self::opFailed($_bc_v44);
+                }
+                try {
+                    $_bc_v46 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [$_bc_v40, $_bc_v43], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+                } catch (\Exception $_bc_v47) {
+                    if ($_bc_v47 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v47->failureCode, $_bc_v47->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v47->failureCode, $_bc_v47->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v47;
+                    }
+                    throw self::opFailed($_bc_v47);
+                }
+                $byBoth = $_bc_v46;
+            }
+            $byBothChildKeys = [];
+            foreach ($byBoth as $p_p_p_p_p_p_p_p_p_p_p_r) {
+                $byBothChildKeys[] = (($p_p_p_p_p_p_p_p_p_p_p_r->kind === null) ? null : (($p_p_p_p_p_p_p_p_p_p_p_r->code === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_r->code, $p_p_p_p_p_p_p_p_p_p_p_r->kind)));
+            }
+            try {
+                $byBothAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($byBothKeys, $byBothChildKeys, false);
             } catch (\Exception $_bc_v49) {
                 throw self::opFailed($_bc_v49);
             }
-            // const byKind → $_bc_v50
-            $_bc_v51 = \count($_bc_v48);
-            if (($_bc_v51 === 0)) {
-                $_bc_v52 = [];
+            $_bc_v50 = \count($byBothAsked);
+            if (($_bc_v50 === 0)) {
+                $byBothEqual = [];
             } else {
                 try {
-                    $_bc_v54 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [$_bc_v48], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
+                    $_bc_v51 = \LiteDbModel\Runtime\Leaves::firsts($byBothAsked);
+                } catch (\Exception $_bc_v52) {
+                    throw self::opFailed($_bc_v52);
+                }
+                try {
+                    $_bc_v54 = \LiteDbModel\Runtime\Leaves::seconds($byBothAsked);
                 } catch (\Exception $_bc_v55) {
-                    if ($_bc_v55 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v55->failureCode, $_bc_v55->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v55->failureCode, $_bc_v55->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v55;
-                    }
                     throw self::opFailed($_bc_v55);
                 }
-                $_bc_v52 = $_bc_v54;
-            }
-            $_bc_v50 = $_bc_v52;
-            // const byKindChildKeys → $_bc_v58
-            $_bc_v58 = [];
-            foreach ($_bc_v50 as $_bc_v57) {
-                $_bc_v58[] = $_bc_v57->kind;
-            }
-            // const byKindAsked → $_bc_v60
-            try {
-                $_bc_v60 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v48, $_bc_v58, false);
-            } catch (\Exception $_bc_v61) {
-                throw self::opFailed($_bc_v61);
-            }
-            // const byKindEqual → $_bc_v62
-            $_bc_v63 = \count($_bc_v60);
-            if (($_bc_v63 === 0)) {
-                $_bc_v64 = [];
-            } else {
                 try {
-                    $_bc_v66 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [$_bc_v60], "", "", 0, 0, null, self::_bc_read3_fields, self::$_bc_read3_fn ??= self::_bc_read3(...));
-                } catch (\Exception $_bc_v67) {
-                    if ($_bc_v67 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v67->failureCode, $_bc_v67->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v67->failureCode, $_bc_v67->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v67;
+                    $_bc_v57 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [$_bc_v51, $_bc_v54], "", "", 0, 0, null, self::_bc_readItemKeyCodeKind_fields, self::$_bc_readItemKeyCodeKind_fn ??= self::_bc_readItemKeyCodeKind(...));
+                } catch (\Exception $_bc_v58) {
+                    if ($_bc_v58 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v58->failureCode, $_bc_v58->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v58->failureCode, $_bc_v58->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v58;
                     }
-                    throw self::opFailed($_bc_v67);
+                    throw self::opFailed($_bc_v58);
                 }
-                $_bc_v69 = [];
-                foreach ($_bc_v66 as $_bc_v68) {
-                    $_bc_v69[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v68->_lm_n, $_bc_v68->kind);
+                $_bc_v59 = [];
+                foreach ($_bc_v57 as $p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v59[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_r->code, $p_p_p_p_p_p_p_p_p_p_p_p_r->kind));
                 }
-                $_bc_v64 = $_bc_v69;
+                $byBothEqual = $_bc_v59;
             }
-            $_bc_v62 = $_bc_v64;
-            // const byKindKeyed → $_bc_v70
-            $_bc_v71 = \count($_bc_v62);
-            if (($_bc_v71 === 0)) {
-                $_bc_v72 = [];
+            $_bc_v60 = \count($byBothEqual);
+            if (($_bc_v60 === 0)) {
+                $byBothKeyed = [];
             } else {
                 try {
-                    $_bc_v73 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v50, $_bc_v58, $_bc_v60, $_bc_v62);
+                    $_bc_v61 = \LiteDbModel\Runtime\Leaves::withEqualKeys($byBoth, $byBothChildKeys, $byBothAsked, $byBothEqual);
+                } catch (\Exception $_bc_v62) {
+                    throw self::opFailed($_bc_v62);
+                }
+                $_bc_v61 = self::_bc_resultT13aeg4k($_bc_v61);
+                $byBothKeyed = $_bc_v61;
+            }
+            $_bc_v63 = \count($byBothEqual);
+            if (($_bc_v63 === 0)) {
+                $byBothRows = $byBoth;
+            } else {
+                $_bc_v64 = [];
+                foreach ($byBothKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v64[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_r->b;
+                }
+                $byBothRows = $_bc_v64;
+            }
+            $_bc_v65 = \count($byBothEqual);
+            if (($_bc_v65 === 0)) {
+                $byBothRowKeys = $byBothChildKeys;
+            } else {
+                $_bc_v66 = [];
+                foreach ($byBothKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v66[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->a;
+                }
+                $byBothRowKeys = $_bc_v66;
+            }
+            $byTextParentKeys = [];
+            foreach ($codes as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                $byTextParentKeys[] = (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->note === null) ? null : (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->note)));
+            }
+            try {
+                $byTextKeys = \LiteDbModel\Runtime\Leaves::distinct($byTextParentKeys);
+            } catch (\Exception $_bc_v68) {
+                throw self::opFailed($_bc_v68);
+            }
+            $_bc_v69 = \count($byTextKeys);
+            if (($_bc_v69 === 0)) {
+                $byText = [];
+            } else {
+                try {
+                    $_bc_v70 = \LiteDbModel\Runtime\Leaves::firsts($byTextKeys);
+                } catch (\Exception $_bc_v71) {
+                    throw self::opFailed($_bc_v71);
+                }
+                try {
+                    $_bc_v73 = \LiteDbModel\Runtime\Leaves::seconds($byTextKeys);
                 } catch (\Exception $_bc_v74) {
                     throw self::opFailed($_bc_v74);
                 }
-                $_bc_v73 = self::_bc_result0($_bc_v73);
-                $_bc_v72 = $_bc_v73;
-            }
-            $_bc_v70 = $_bc_v72;
-            // const byKindRows → $_bc_v75
-            $_bc_v76 = \count($_bc_v62);
-            if (($_bc_v76 === 0)) {
-                $_bc_v77 = $_bc_v50;
-            } else {
-                $_bc_v79 = [];
-                foreach ($_bc_v70 as $_bc_v78) {
-                    $_bc_v79[] = $_bc_v78->b;
+                try {
+                    $_bc_v76 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [$_bc_v70, $_bc_v73], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+                } catch (\Exception $_bc_v77) {
+                    if ($_bc_v77 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v77->failureCode, $_bc_v77->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v77->failureCode, $_bc_v77->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v77;
+                    }
+                    throw self::opFailed($_bc_v77);
                 }
-                $_bc_v77 = $_bc_v79;
+                $byText = $_bc_v76;
             }
-            $_bc_v75 = $_bc_v77;
-            // const byKindRowKeys → $_bc_v80
-            $_bc_v81 = \count($_bc_v62);
-            if (($_bc_v81 === 0)) {
-                $_bc_v82 = $_bc_v58;
-            } else {
-                $_bc_v84 = [];
-                foreach ($_bc_v70 as $_bc_v83) {
-                    $_bc_v84[] = $_bc_v83->a;
-                }
-                $_bc_v82 = $_bc_v84;
+            $byTextChildKeys = [];
+            foreach ($byText as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                $byTextChildKeys[] = (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->note === null) ? null : (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->note)));
             }
-            $_bc_v80 = $_bc_v82;
-            // const byBothParentKeys → $_bc_v87
-            $_bc_v87 = [];
-            foreach ($_bc_v1 as $_bc_v86) {
-                $_bc_v87[] = (($_bc_v86->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v86->code, $_bc_v86->kind));
-            }
-            // const byBothKeys → $_bc_v90
             try {
-                $_bc_v90 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v87);
-            } catch (\Exception $_bc_v91) {
-                throw self::opFailed($_bc_v91);
+                $byTextAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($byTextKeys, $byTextChildKeys, false);
+            } catch (\Exception $_bc_v79) {
+                throw self::opFailed($_bc_v79);
             }
-            // const byBoth → $_bc_v92
-            $_bc_v93 = \count($_bc_v90);
+            $_bc_v80 = \count($byTextAsked);
+            if (($_bc_v80 === 0)) {
+                $byTextEqual = [];
+            } else {
+                try {
+                    $_bc_v81 = \LiteDbModel\Runtime\Leaves::firsts($byTextAsked);
+                } catch (\Exception $_bc_v82) {
+                    throw self::opFailed($_bc_v82);
+                }
+                try {
+                    $_bc_v84 = \LiteDbModel\Runtime\Leaves::seconds($byTextAsked);
+                } catch (\Exception $_bc_v85) {
+                    throw self::opFailed($_bc_v85);
+                }
+                try {
+                    $_bc_v87 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [$_bc_v81, $_bc_v84], "", "", 0, 0, null, self::_bc_readItemKeyNameNote_fields, self::$_bc_readItemKeyNameNote_fn ??= self::_bc_readItemKeyNameNote(...));
+                } catch (\Exception $_bc_v88) {
+                    if ($_bc_v88 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v88->failureCode, $_bc_v88->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v88->failureCode, $_bc_v88->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v88;
+                    }
+                    throw self::opFailed($_bc_v88);
+                }
+                $_bc_v89 = [];
+                foreach ($_bc_v87 as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v89[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->note));
+                }
+                $byTextEqual = $_bc_v89;
+            }
+            $_bc_v90 = \count($byTextEqual);
+            if (($_bc_v90 === 0)) {
+                $byTextKeyed = [];
+            } else {
+                try {
+                    $_bc_v91 = \LiteDbModel\Runtime\Leaves::withEqualKeys($byText, $byTextChildKeys, $byTextAsked, $byTextEqual);
+                } catch (\Exception $_bc_v92) {
+                    throw self::opFailed($_bc_v92);
+                }
+                $_bc_v91 = self::_bc_resultT13aeg4k($_bc_v91);
+                $byTextKeyed = $_bc_v91;
+            }
+            $_bc_v93 = \count($byTextEqual);
             if (($_bc_v93 === 0)) {
+                $byTextRows = $byText;
+            } else {
                 $_bc_v94 = [];
+                foreach ($byTextKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v94[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->b;
+                }
+                $byTextRows = $_bc_v94;
+            }
+            $_bc_v95 = \count($byTextEqual);
+            if (($_bc_v95 === 0)) {
+                $byTextRowKeys = $byTextChildKeys;
+            } else {
+                $_bc_v96 = [];
+                foreach ($byTextKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v96[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->a;
+                }
+                $byTextRowKeys = $_bc_v96;
+            }
+            $firstParentKeys = [];
+            foreach ($codes as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                $firstParentKeys[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->code;
+            }
+            try {
+                $firstKeys = \LiteDbModel\Runtime\Leaves::distinct($firstParentKeys);
+            } catch (\Exception $_bc_v97) {
+                throw self::opFailed($_bc_v97);
+            }
+            $_bc_v98 = \count($firstKeys);
+            if (($_bc_v98 === 0)) {
+                $first = [];
             } else {
                 try {
-                    $_bc_v95 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v90);
-                } catch (\Exception $_bc_v96) {
-                    throw self::opFailed($_bc_v96);
-                }
-                try {
-                    $_bc_v98 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v90);
-                } catch (\Exception $_bc_v99) {
-                    throw self::opFailed($_bc_v99);
-                }
-                try {
-                    $_bc_v101 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [$_bc_v95, $_bc_v98], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v102) {
-                    if ($_bc_v102 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v102->failureCode, $_bc_v102->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v102->failureCode, $_bc_v102->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v102;
+                    $_bc_v100 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [$firstKeys], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+                } catch (\Exception $_bc_v101) {
+                    if ($_bc_v101 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v101->failureCode, $_bc_v101->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v101->failureCode, $_bc_v101->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v101;
                     }
-                    throw self::opFailed($_bc_v102);
+                    throw self::opFailed($_bc_v101);
                 }
-                $_bc_v94 = $_bc_v101;
+                $first = $_bc_v100;
             }
-            $_bc_v92 = $_bc_v94;
-            // const byBothChildKeys → $_bc_v105
-            $_bc_v105 = [];
-            foreach ($_bc_v92 as $_bc_v104) {
-                $_bc_v105[] = (($_bc_v104->kind === null) ? null : (($_bc_v104->code === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v104->code, $_bc_v104->kind)));
+            $firstChildKeys = [];
+            foreach ($first as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                $firstChildKeys[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->code;
             }
-            // const byBothAsked → $_bc_v108
             try {
-                $_bc_v108 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v90, $_bc_v105, false);
-            } catch (\Exception $_bc_v109) {
-                throw self::opFailed($_bc_v109);
+                $firstAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($firstKeys, $firstChildKeys, false);
+            } catch (\Exception $_bc_v102) {
+                throw self::opFailed($_bc_v102);
             }
-            // const byBothEqual → $_bc_v110
-            $_bc_v111 = \count($_bc_v108);
+            $_bc_v103 = \count($firstAsked);
+            if (($_bc_v103 === 0)) {
+                $firstEqual = [];
+            } else {
+                try {
+                    $_bc_v105 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$firstAsked], "", "", 0, 0, null, self::_bc_readItemKeyCode_fields, self::$_bc_readItemKeyCode_fn ??= self::_bc_readItemKeyCode(...));
+                } catch (\Exception $_bc_v106) {
+                    if ($_bc_v106 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v106->failureCode, $_bc_v106->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v106->failureCode, $_bc_v106->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v106;
+                    }
+                    throw self::opFailed($_bc_v106);
+                }
+                $_bc_v107 = [];
+                foreach ($_bc_v105 as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v107[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->_lm_n, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->code);
+                }
+                $firstEqual = $_bc_v107;
+            }
+            $_bc_v108 = \count($firstEqual);
+            if (($_bc_v108 === 0)) {
+                $firstKeyed = [];
+            } else {
+                try {
+                    $_bc_v109 = \LiteDbModel\Runtime\Leaves::withEqualKeys($first, $firstChildKeys, $firstAsked, $firstEqual);
+                } catch (\Exception $_bc_v110) {
+                    throw self::opFailed($_bc_v110);
+                }
+                $_bc_v109 = self::_bc_resultT1fombvv($_bc_v109);
+                $firstKeyed = $_bc_v109;
+            }
+            $_bc_v111 = \count($firstEqual);
             if (($_bc_v111 === 0)) {
+                $firstRows = $first;
+            } else {
                 $_bc_v112 = [];
+                foreach ($firstKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v112[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->b;
+                }
+                $firstRows = $_bc_v112;
+            }
+            $_bc_v113 = \count($firstEqual);
+            if (($_bc_v113 === 0)) {
+                $firstRowKeys = $firstChildKeys;
+            } else {
+                $_bc_v114 = [];
+                foreach ($firstKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v114[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->a;
+                }
+                $firstRowKeys = $_bc_v114;
+            }
+            $firstOfBothParentKeys = [];
+            foreach ($codes as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                $firstOfBothParentKeys[] = (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name === null) ? null : (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->kind, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name)));
+            }
+            try {
+                $firstOfBothKeys = \LiteDbModel\Runtime\Leaves::distinct($firstOfBothParentKeys);
+            } catch (\Exception $_bc_v116) {
+                throw self::opFailed($_bc_v116);
+            }
+            $_bc_v117 = \count($firstOfBothKeys);
+            if (($_bc_v117 === 0)) {
+                $firstOfBoth = [];
             } else {
                 try {
-                    $_bc_v113 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v108);
-                } catch (\Exception $_bc_v114) {
-                    throw self::opFailed($_bc_v114);
+                    $_bc_v118 = \LiteDbModel\Runtime\Leaves::firsts($firstOfBothKeys);
+                } catch (\Exception $_bc_v119) {
+                    throw self::opFailed($_bc_v119);
                 }
                 try {
-                    $_bc_v116 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v108);
-                } catch (\Exception $_bc_v117) {
-                    throw self::opFailed($_bc_v117);
+                    $_bc_v121 = \LiteDbModel\Runtime\Leaves::seconds($firstOfBothKeys);
+                } catch (\Exception $_bc_v122) {
+                    throw self::opFailed($_bc_v122);
                 }
                 try {
-                    $_bc_v119 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [$_bc_v113, $_bc_v116], "", "", 0, 0, null, self::_bc_read4_fields, self::$_bc_read4_fn ??= self::_bc_read4(...));
-                } catch (\Exception $_bc_v120) {
-                    if ($_bc_v120 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v120->failureCode, $_bc_v120->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v120->failureCode, $_bc_v120->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v120;
+                    $_bc_v124 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [$_bc_v118, $_bc_v121], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+                } catch (\Exception $_bc_v125) {
+                    if ($_bc_v125 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v125->failureCode, $_bc_v125->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v125->failureCode, $_bc_v125->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v125;
                     }
-                    throw self::opFailed($_bc_v120);
+                    throw self::opFailed($_bc_v125);
                 }
-                $_bc_v122 = [];
-                foreach ($_bc_v119 as $_bc_v121) {
-                    $_bc_v122[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v121->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v121->code, $_bc_v121->kind));
-                }
-                $_bc_v112 = $_bc_v122;
+                $firstOfBoth = $_bc_v124;
             }
-            $_bc_v110 = $_bc_v112;
-            // const byBothKeyed → $_bc_v123
-            $_bc_v124 = \count($_bc_v110);
-            if (($_bc_v124 === 0)) {
-                $_bc_v125 = [];
+            $firstOfBothChildKeys = [];
+            foreach ($firstOfBoth as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                $firstOfBothChildKeys[] = (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name === null) ? null : (($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->kind, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name)));
+            }
+            try {
+                $firstOfBothAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($firstOfBothKeys, $firstOfBothChildKeys, false);
+            } catch (\Exception $_bc_v127) {
+                throw self::opFailed($_bc_v127);
+            }
+            $_bc_v128 = \count($firstOfBothAsked);
+            if (($_bc_v128 === 0)) {
+                $firstOfBothEqual = [];
             } else {
                 try {
-                    $_bc_v126 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v92, $_bc_v105, $_bc_v108, $_bc_v110);
-                } catch (\Exception $_bc_v127) {
-                    throw self::opFailed($_bc_v127);
+                    $_bc_v129 = \LiteDbModel\Runtime\Leaves::firsts($firstOfBothAsked);
+                } catch (\Exception $_bc_v130) {
+                    throw self::opFailed($_bc_v130);
                 }
-                $_bc_v126 = self::_bc_result1($_bc_v126);
-                $_bc_v125 = $_bc_v126;
-            }
-            $_bc_v123 = $_bc_v125;
-            // const byBothRows → $_bc_v128
-            $_bc_v129 = \count($_bc_v110);
-            if (($_bc_v129 === 0)) {
-                $_bc_v130 = $_bc_v92;
-            } else {
-                $_bc_v132 = [];
-                foreach ($_bc_v123 as $_bc_v131) {
-                    $_bc_v132[] = $_bc_v131->b;
+                try {
+                    $_bc_v132 = \LiteDbModel\Runtime\Leaves::seconds($firstOfBothAsked);
+                } catch (\Exception $_bc_v133) {
+                    throw self::opFailed($_bc_v133);
                 }
-                $_bc_v130 = $_bc_v132;
-            }
-            $_bc_v128 = $_bc_v130;
-            // const byBothRowKeys → $_bc_v133
-            $_bc_v134 = \count($_bc_v110);
-            if (($_bc_v134 === 0)) {
-                $_bc_v135 = $_bc_v105;
-            } else {
+                try {
+                    $_bc_v135 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [$_bc_v129, $_bc_v132], "", "", 0, 0, null, self::_bc_readItemKeyKindName_fields, self::$_bc_readItemKeyKindName_fn ??= self::_bc_readItemKeyKindName(...));
+                } catch (\Exception $_bc_v136) {
+                    if ($_bc_v136 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v136->failureCode, $_bc_v136->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v136->failureCode, $_bc_v136->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v136;
+                    }
+                    throw self::opFailed($_bc_v136);
+                }
                 $_bc_v137 = [];
-                foreach ($_bc_v123 as $_bc_v136) {
-                    $_bc_v137[] = $_bc_v136->a;
+                foreach ($_bc_v135 as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v137[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->kind, $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->name));
                 }
-                $_bc_v135 = $_bc_v137;
+                $firstOfBothEqual = $_bc_v137;
             }
-            $_bc_v133 = $_bc_v135;
-            // const byTextParentKeys → $_bc_v140
-            $_bc_v140 = [];
-            foreach ($_bc_v1 as $_bc_v139) {
-                $_bc_v140[] = (($_bc_v139->note === null) ? null : (($_bc_v139->name === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v139->name, $_bc_v139->note)));
-            }
-            // const byTextKeys → $_bc_v143
-            try {
-                $_bc_v143 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v140);
-            } catch (\Exception $_bc_v144) {
-                throw self::opFailed($_bc_v144);
-            }
-            // const byText → $_bc_v145
-            $_bc_v146 = \count($_bc_v143);
-            if (($_bc_v146 === 0)) {
-                $_bc_v147 = [];
+            $_bc_v138 = \count($firstOfBothEqual);
+            if (($_bc_v138 === 0)) {
+                $firstOfBothKeyed = [];
             } else {
                 try {
-                    $_bc_v148 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v143);
-                } catch (\Exception $_bc_v149) {
-                    throw self::opFailed($_bc_v149);
+                    $_bc_v139 = \LiteDbModel\Runtime\Leaves::withEqualKeys($firstOfBoth, $firstOfBothChildKeys, $firstOfBothAsked, $firstOfBothEqual);
+                } catch (\Exception $_bc_v140) {
+                    throw self::opFailed($_bc_v140);
                 }
-                try {
-                    $_bc_v151 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v143);
-                } catch (\Exception $_bc_v152) {
-                    throw self::opFailed($_bc_v152);
-                }
-                try {
-                    $_bc_v154 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [$_bc_v148, $_bc_v151], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v155) {
-                    if ($_bc_v155 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v155->failureCode, $_bc_v155->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v155->failureCode, $_bc_v155->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v155;
-                    }
-                    throw self::opFailed($_bc_v155);
-                }
-                $_bc_v147 = $_bc_v154;
+                $_bc_v139 = self::_bc_resultT13aeg4k($_bc_v139);
+                $firstOfBothKeyed = $_bc_v139;
             }
-            $_bc_v145 = $_bc_v147;
-            // const byTextChildKeys → $_bc_v158
-            $_bc_v158 = [];
-            foreach ($_bc_v145 as $_bc_v157) {
-                $_bc_v158[] = (($_bc_v157->note === null) ? null : (($_bc_v157->name === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v157->name, $_bc_v157->note)));
-            }
-            // const byTextAsked → $_bc_v161
-            try {
-                $_bc_v161 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v143, $_bc_v158, false);
-            } catch (\Exception $_bc_v162) {
-                throw self::opFailed($_bc_v162);
-            }
-            // const byTextEqual → $_bc_v163
-            $_bc_v164 = \count($_bc_v161);
-            if (($_bc_v164 === 0)) {
-                $_bc_v165 = [];
+            $_bc_v141 = \count($firstOfBothEqual);
+            if (($_bc_v141 === 0)) {
+                $firstOfBothRows = $firstOfBoth;
             } else {
-                try {
-                    $_bc_v166 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v161);
-                } catch (\Exception $_bc_v167) {
-                    throw self::opFailed($_bc_v167);
+                $_bc_v142 = [];
+                foreach ($firstOfBothKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v142[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->b;
                 }
-                try {
-                    $_bc_v169 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v161);
-                } catch (\Exception $_bc_v170) {
-                    throw self::opFailed($_bc_v170);
-                }
-                try {
-                    $_bc_v172 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [$_bc_v166, $_bc_v169], "", "", 0, 0, null, self::_bc_read5_fields, self::$_bc_read5_fn ??= self::_bc_read5(...));
-                } catch (\Exception $_bc_v173) {
-                    if ($_bc_v173 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v173->failureCode, $_bc_v173->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v173->failureCode, $_bc_v173->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v173;
-                    }
-                    throw self::opFailed($_bc_v173);
-                }
-                $_bc_v175 = [];
-                foreach ($_bc_v172 as $_bc_v174) {
-                    $_bc_v175[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v174->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v174->name, $_bc_v174->note));
-                }
-                $_bc_v165 = $_bc_v175;
+                $firstOfBothRows = $_bc_v142;
             }
-            $_bc_v163 = $_bc_v165;
-            // const byTextKeyed → $_bc_v176
-            $_bc_v177 = \count($_bc_v163);
-            if (($_bc_v177 === 0)) {
-                $_bc_v178 = [];
+            $_bc_v143 = \count($firstOfBothEqual);
+            if (($_bc_v143 === 0)) {
+                $firstOfBothRowKeys = $firstOfBothChildKeys;
             } else {
-                try {
-                    $_bc_v179 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v145, $_bc_v158, $_bc_v161, $_bc_v163);
-                } catch (\Exception $_bc_v180) {
-                    throw self::opFailed($_bc_v180);
+                $_bc_v144 = [];
+                foreach ($firstOfBothKeyed as $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r) {
+                    $_bc_v144[] = $p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r->a;
                 }
-                $_bc_v179 = self::_bc_result1($_bc_v179);
-                $_bc_v178 = $_bc_v179;
-            }
-            $_bc_v176 = $_bc_v178;
-            // const byTextRows → $_bc_v181
-            $_bc_v182 = \count($_bc_v163);
-            if (($_bc_v182 === 0)) {
-                $_bc_v183 = $_bc_v145;
-            } else {
-                $_bc_v185 = [];
-                foreach ($_bc_v176 as $_bc_v184) {
-                    $_bc_v185[] = $_bc_v184->b;
-                }
-                $_bc_v183 = $_bc_v185;
-            }
-            $_bc_v181 = $_bc_v183;
-            // const byTextRowKeys → $_bc_v186
-            $_bc_v187 = \count($_bc_v163);
-            if (($_bc_v187 === 0)) {
-                $_bc_v188 = $_bc_v158;
-            } else {
-                $_bc_v190 = [];
-                foreach ($_bc_v176 as $_bc_v189) {
-                    $_bc_v190[] = $_bc_v189->a;
-                }
-                $_bc_v188 = $_bc_v190;
-            }
-            $_bc_v186 = $_bc_v188;
-            // const firstParentKeys → $_bc_v193
-            $_bc_v193 = [];
-            foreach ($_bc_v1 as $_bc_v192) {
-                $_bc_v193[] = $_bc_v192->code;
-            }
-            // const firstKeys → $_bc_v195
-            try {
-                $_bc_v195 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v193);
-            } catch (\Exception $_bc_v196) {
-                throw self::opFailed($_bc_v196);
-            }
-            // const first → $_bc_v197
-            $_bc_v198 = \count($_bc_v195);
-            if (($_bc_v198 === 0)) {
-                $_bc_v199 = [];
-            } else {
-                try {
-                    $_bc_v201 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [$_bc_v195], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v202) {
-                    if ($_bc_v202 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v202->failureCode, $_bc_v202->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v202->failureCode, $_bc_v202->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v202;
-                    }
-                    throw self::opFailed($_bc_v202);
-                }
-                $_bc_v199 = $_bc_v201;
-            }
-            $_bc_v197 = $_bc_v199;
-            // const firstChildKeys → $_bc_v205
-            $_bc_v205 = [];
-            foreach ($_bc_v197 as $_bc_v204) {
-                $_bc_v205[] = $_bc_v204->code;
-            }
-            // const firstAsked → $_bc_v207
-            try {
-                $_bc_v207 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v195, $_bc_v205, false);
-            } catch (\Exception $_bc_v208) {
-                throw self::opFailed($_bc_v208);
-            }
-            // const firstEqual → $_bc_v209
-            $_bc_v210 = \count($_bc_v207);
-            if (($_bc_v210 === 0)) {
-                $_bc_v211 = [];
-            } else {
-                try {
-                    $_bc_v213 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$_bc_v207], "", "", 0, 0, null, self::_bc_read2_fields, self::$_bc_read2_fn ??= self::_bc_read2(...));
-                } catch (\Exception $_bc_v214) {
-                    if ($_bc_v214 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v214->failureCode, $_bc_v214->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v214->failureCode, $_bc_v214->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v214;
-                    }
-                    throw self::opFailed($_bc_v214);
-                }
-                $_bc_v216 = [];
-                foreach ($_bc_v213 as $_bc_v215) {
-                    $_bc_v216[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v215->_lm_n, $_bc_v215->code);
-                }
-                $_bc_v211 = $_bc_v216;
-            }
-            $_bc_v209 = $_bc_v211;
-            // const firstKeyed → $_bc_v217
-            $_bc_v218 = \count($_bc_v209);
-            if (($_bc_v218 === 0)) {
-                $_bc_v219 = [];
-            } else {
-                try {
-                    $_bc_v220 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v197, $_bc_v205, $_bc_v207, $_bc_v209);
-                } catch (\Exception $_bc_v221) {
-                    throw self::opFailed($_bc_v221);
-                }
-                $_bc_v220 = self::_bc_result0($_bc_v220);
-                $_bc_v219 = $_bc_v220;
-            }
-            $_bc_v217 = $_bc_v219;
-            // const firstRows → $_bc_v222
-            $_bc_v223 = \count($_bc_v209);
-            if (($_bc_v223 === 0)) {
-                $_bc_v224 = $_bc_v197;
-            } else {
-                $_bc_v226 = [];
-                foreach ($_bc_v217 as $_bc_v225) {
-                    $_bc_v226[] = $_bc_v225->b;
-                }
-                $_bc_v224 = $_bc_v226;
-            }
-            $_bc_v222 = $_bc_v224;
-            // const firstRowKeys → $_bc_v227
-            $_bc_v228 = \count($_bc_v209);
-            if (($_bc_v228 === 0)) {
-                $_bc_v229 = $_bc_v205;
-            } else {
-                $_bc_v231 = [];
-                foreach ($_bc_v217 as $_bc_v230) {
-                    $_bc_v231[] = $_bc_v230->a;
-                }
-                $_bc_v229 = $_bc_v231;
-            }
-            $_bc_v227 = $_bc_v229;
-            // const firstOfBothParentKeys → $_bc_v234
-            $_bc_v234 = [];
-            foreach ($_bc_v1 as $_bc_v233) {
-                $_bc_v234[] = (($_bc_v233->name === null) ? null : (($_bc_v233->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v233->kind, $_bc_v233->name)));
-            }
-            // const firstOfBothKeys → $_bc_v237
-            try {
-                $_bc_v237 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v234);
-            } catch (\Exception $_bc_v238) {
-                throw self::opFailed($_bc_v238);
-            }
-            // const firstOfBoth → $_bc_v239
-            $_bc_v240 = \count($_bc_v237);
-            if (($_bc_v240 === 0)) {
-                $_bc_v241 = [];
-            } else {
-                try {
-                    $_bc_v242 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v237);
-                } catch (\Exception $_bc_v243) {
-                    throw self::opFailed($_bc_v243);
-                }
-                try {
-                    $_bc_v245 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v237);
-                } catch (\Exception $_bc_v246) {
-                    throw self::opFailed($_bc_v246);
-                }
-                try {
-                    $_bc_v248 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [$_bc_v242, $_bc_v245], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v249) {
-                    if ($_bc_v249 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v249->failureCode, $_bc_v249->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v249->failureCode, $_bc_v249->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v249;
-                    }
-                    throw self::opFailed($_bc_v249);
-                }
-                $_bc_v241 = $_bc_v248;
-            }
-            $_bc_v239 = $_bc_v241;
-            // const firstOfBothChildKeys → $_bc_v252
-            $_bc_v252 = [];
-            foreach ($_bc_v239 as $_bc_v251) {
-                $_bc_v252[] = (($_bc_v251->name === null) ? null : (($_bc_v251->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v251->kind, $_bc_v251->name)));
-            }
-            // const firstOfBothAsked → $_bc_v255
-            try {
-                $_bc_v255 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v237, $_bc_v252, false);
-            } catch (\Exception $_bc_v256) {
-                throw self::opFailed($_bc_v256);
-            }
-            // const firstOfBothEqual → $_bc_v257
-            $_bc_v258 = \count($_bc_v255);
-            if (($_bc_v258 === 0)) {
-                $_bc_v259 = [];
-            } else {
-                try {
-                    $_bc_v260 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v255);
-                } catch (\Exception $_bc_v261) {
-                    throw self::opFailed($_bc_v261);
-                }
-                try {
-                    $_bc_v263 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v255);
-                } catch (\Exception $_bc_v264) {
-                    throw self::opFailed($_bc_v264);
-                }
-                try {
-                    $_bc_v266 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [$_bc_v260, $_bc_v263], "", "", 0, 0, null, self::_bc_read6_fields, self::$_bc_read6_fn ??= self::_bc_read6(...));
-                } catch (\Exception $_bc_v267) {
-                    if ($_bc_v267 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v267->failureCode, $_bc_v267->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v267->failureCode, $_bc_v267->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v267;
-                    }
-                    throw self::opFailed($_bc_v267);
-                }
-                $_bc_v269 = [];
-                foreach ($_bc_v266 as $_bc_v268) {
-                    $_bc_v269[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v268->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v268->kind, $_bc_v268->name));
-                }
-                $_bc_v259 = $_bc_v269;
-            }
-            $_bc_v257 = $_bc_v259;
-            // const firstOfBothKeyed → $_bc_v270
-            $_bc_v271 = \count($_bc_v257);
-            if (($_bc_v271 === 0)) {
-                $_bc_v272 = [];
-            } else {
-                try {
-                    $_bc_v273 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v239, $_bc_v252, $_bc_v255, $_bc_v257);
-                } catch (\Exception $_bc_v274) {
-                    throw self::opFailed($_bc_v274);
-                }
-                $_bc_v273 = self::_bc_result1($_bc_v273);
-                $_bc_v272 = $_bc_v273;
-            }
-            $_bc_v270 = $_bc_v272;
-            // const firstOfBothRows → $_bc_v275
-            $_bc_v276 = \count($_bc_v257);
-            if (($_bc_v276 === 0)) {
-                $_bc_v277 = $_bc_v239;
-            } else {
-                $_bc_v279 = [];
-                foreach ($_bc_v270 as $_bc_v278) {
-                    $_bc_v279[] = $_bc_v278->b;
-                }
-                $_bc_v277 = $_bc_v279;
-            }
-            $_bc_v275 = $_bc_v277;
-            // const firstOfBothRowKeys → $_bc_v280
-            $_bc_v281 = \count($_bc_v257);
-            if (($_bc_v281 === 0)) {
-                $_bc_v282 = $_bc_v252;
-            } else {
-                $_bc_v284 = [];
-                foreach ($_bc_v270 as $_bc_v283) {
-                    $_bc_v284[] = $_bc_v283->a;
-                }
-                $_bc_v282 = $_bc_v284;
-            }
-            $_bc_v280 = $_bc_v282;
-            // const codesWithByCode → $_bc_v286
-            try {
-                $_bc_v286 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v1, "byCode", $_bc_v34, $_bc_v39, $_bc_v7);
-            } catch (\Exception $_bc_v287) {
-                throw self::opFailed($_bc_v287);
-            }
-            // const codesWithByKind → $_bc_v289
-            try {
-                $_bc_v289 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v286, "byKind", $_bc_v75, $_bc_v80, $_bc_v48);
-            } catch (\Exception $_bc_v290) {
-                throw self::opFailed($_bc_v290);
-            }
-            // const codesWithByBoth → $_bc_v292
-            try {
-                $_bc_v292 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v289, "byBoth", $_bc_v128, $_bc_v133, $_bc_v90);
-            } catch (\Exception $_bc_v293) {
-                throw self::opFailed($_bc_v293);
-            }
-            // const codesWithByText → $_bc_v295
-            try {
-                $_bc_v295 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v292, "byText", $_bc_v181, $_bc_v186, $_bc_v143);
-            } catch (\Exception $_bc_v296) {
-                throw self::opFailed($_bc_v296);
-            }
-            // const codesWithFirst → $_bc_v298
-            try {
-                $_bc_v298 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v295, "first", $_bc_v222, $_bc_v227, $_bc_v195);
-            } catch (\Exception $_bc_v299) {
-                throw self::opFailed($_bc_v299);
+                $firstOfBothRowKeys = $_bc_v144;
             }
             try {
-                $_bc_v301 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v298, "firstOfBoth", $_bc_v275, $_bc_v280, $_bc_v237);
-            } catch (\Exception $_bc_v302) {
-                throw self::opFailed($_bc_v302);
+                $codesWithByCode = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codes, "byCode", $byCodeRows, $byCodeRowKeys, $byCodeKeys);
+            } catch (\Exception $_bc_v145) {
+                throw self::opFailed($_bc_v145);
             }
-            return $_bc_v301;
+            try {
+                $codesWithByKind = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codesWithByCode, "byKind", $byKindRows, $byKindRowKeys, $byKindKeys);
+            } catch (\Exception $_bc_v146) {
+                throw self::opFailed($_bc_v146);
+            }
+            try {
+                $codesWithByBoth = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codesWithByKind, "byBoth", $byBothRows, $byBothRowKeys, $byBothKeys);
+            } catch (\Exception $_bc_v147) {
+                throw self::opFailed($_bc_v147);
+            }
+            try {
+                $codesWithByText = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codesWithByBoth, "byText", $byTextRows, $byTextRowKeys, $byTextKeys);
+            } catch (\Exception $_bc_v148) {
+                throw self::opFailed($_bc_v148);
+            }
+            try {
+                $codesWithFirst = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codesWithByText, "first", $firstRows, $firstRowKeys, $firstKeys);
+            } catch (\Exception $_bc_v149) {
+                throw self::opFailed($_bc_v149);
+            }
+            try {
+                $codesWithFirstOfBoth = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codesWithFirst, "firstOfBoth", $firstOfBothRows, $firstOfBothRowKeys, $firstOfBothKeys);
+            } catch (\Exception $_bc_v150) {
+                throw self::opFailed($_bc_v150);
+            }
+            return $codesWithFirstOfBoth;
         }
 
         /**
@@ -1213,137 +1095,122 @@ namespace {
         public static function loadNew(): array
         {
             \assert(self::sameShapes());
-            // const codes → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $codes = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, null, self::_bc_read_text_keys_Code_fields, self::$_bc_read_text_keys_Code_fn ??= self::_bc_read_text_keys_Code(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
+                throw self::opFailed($_bc_v0);
+            }
+            $newItemsParentKeys = [];
+            foreach ($codes as $r) {
+                $newItemsParentKeys[] = (($r->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($r->code, $r->kind));
+            }
+            try {
+                $newItemsKeys = \LiteDbModel\Runtime\Leaves::distinct($newItemsParentKeys);
+            } catch (\Exception $_bc_v2) {
                 throw self::opFailed($_bc_v2);
             }
-            // const newItemsParentKeys → $_bc_v5
-            $_bc_v5 = [];
-            foreach ($_bc_v1 as $_bc_v4) {
-                $_bc_v5[] = (($_bc_v4->kind === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v4->code, $_bc_v4->kind));
-            }
-            // const newItemsKeys → $_bc_v8
-            try {
-                $_bc_v8 = \LiteDbModel\Runtime\Leaves::distinct($_bc_v5);
-            } catch (\Exception $_bc_v9) {
-                throw self::opFailed($_bc_v9);
-            }
-            // const newItems → $_bc_v10
-            $_bc_v11 = \count($_bc_v8);
-            if (($_bc_v11 === 0)) {
-                $_bc_v12 = [];
+            $_bc_v3 = \count($newItemsKeys);
+            if (($_bc_v3 === 0)) {
+                $newItems = [];
             } else {
                 try {
-                    $_bc_v13 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v8);
-                } catch (\Exception $_bc_v14) {
-                    throw self::opFailed($_bc_v14);
+                    $_bc_v4 = \LiteDbModel\Runtime\Leaves::firsts($newItemsKeys);
+                } catch (\Exception $_bc_v5) {
+                    throw self::opFailed($_bc_v5);
                 }
                 try {
-                    $_bc_v16 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v8);
-                } catch (\Exception $_bc_v17) {
-                    throw self::opFailed($_bc_v17);
+                    $_bc_v7 = \LiteDbModel\Runtime\Leaves::seconds($newItemsKeys);
+                } catch (\Exception $_bc_v8) {
+                    throw self::opFailed($_bc_v8);
                 }
                 try {
-                    $_bc_v19 = \LiteDbModel\Runtime\Leaves::query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [$_bc_v13, "new", $_bc_v16, "new", "new"], "", "", 0, 0, null, self::_bc_read7_fields, self::$_bc_read7_fn ??= self::_bc_read7(...));
-                } catch (\Exception $_bc_v20) {
-                    if ($_bc_v20 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v20->failureCode, $_bc_v20->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v20->failureCode, $_bc_v20->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v20;
+                    $_bc_v10 = \LiteDbModel\Runtime\Leaves::query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [$_bc_v4, "new", $_bc_v7, "new", "new"], "", "", 0, 0, null, self::_bc_read_text_keys_NewItem_fields, self::$_bc_read_text_keys_NewItem_fn ??= self::_bc_read_text_keys_NewItem(...));
+                } catch (\Exception $_bc_v11) {
+                    if ($_bc_v11 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v11->failureCode, $_bc_v11->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v11->failureCode, $_bc_v11->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v11;
                     }
-                    throw self::opFailed($_bc_v20);
+                    throw self::opFailed($_bc_v11);
                 }
-                $_bc_v12 = $_bc_v19;
+                $newItems = $_bc_v10;
             }
-            $_bc_v10 = $_bc_v12;
-            // const newItemsChildKeys → $_bc_v23
-            $_bc_v23 = [];
-            foreach ($_bc_v10 as $_bc_v22) {
-                $_bc_v23[] = (($_bc_v22->kind === null) ? null : (($_bc_v22->code === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($_bc_v22->code, $_bc_v22->kind)));
+            $newItemsChildKeys = [];
+            foreach ($newItems as $p_r) {
+                $newItemsChildKeys[] = (($p_r->kind === null) ? null : (($p_r->code === null) ? null : new \BehaviorContractsNative\TextKeys\_Pair($p_r->code, $p_r->kind)));
             }
-            // const newItemsAsked → $_bc_v26
             try {
-                $_bc_v26 = \LiteDbModel\Runtime\Leaves::keysToMatch($_bc_v8, $_bc_v23, false);
-            } catch (\Exception $_bc_v27) {
-                throw self::opFailed($_bc_v27);
+                $newItemsAsked = \LiteDbModel\Runtime\Leaves::keysToMatch($newItemsKeys, $newItemsChildKeys, false);
+            } catch (\Exception $_bc_v13) {
+                throw self::opFailed($_bc_v13);
             }
-            // const newItemsEqual → $_bc_v28
-            $_bc_v29 = \count($_bc_v26);
+            $_bc_v14 = \count($newItemsAsked);
+            if (($_bc_v14 === 0)) {
+                $newItemsEqual = [];
+            } else {
+                try {
+                    $_bc_v15 = \LiteDbModel\Runtime\Leaves::firsts($newItemsAsked);
+                } catch (\Exception $_bc_v16) {
+                    throw self::opFailed($_bc_v16);
+                }
+                try {
+                    $_bc_v18 = \LiteDbModel\Runtime\Leaves::seconds($newItemsAsked);
+                } catch (\Exception $_bc_v19) {
+                    throw self::opFailed($_bc_v19);
+                }
+                try {
+                    $_bc_v21 = \LiteDbModel\Runtime\Leaves::query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", $_bc_v15, $_bc_v18], "", "", 0, 0, null, self::_bc_readNewItemKeyCodeKind_fields, self::$_bc_readNewItemKeyCodeKind_fn ??= self::_bc_readNewItemKeyCodeKind(...));
+                } catch (\Exception $_bc_v22) {
+                    if ($_bc_v22 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v22->failureCode, $_bc_v22->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v22->failureCode, $_bc_v22->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v22;
+                    }
+                    throw self::opFailed($_bc_v22);
+                }
+                $_bc_v23 = [];
+                foreach ($_bc_v21 as $p_p_r) {
+                    $_bc_v23[] = new \BehaviorContractsNative\TextKeys\_Pair($p_p_r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($p_p_r->code, $p_p_r->kind));
+                }
+                $newItemsEqual = $_bc_v23;
+            }
+            $_bc_v24 = \count($newItemsEqual);
+            if (($_bc_v24 === 0)) {
+                $newItemsKeyed = [];
+            } else {
+                try {
+                    $_bc_v25 = \LiteDbModel\Runtime\Leaves::withEqualKeys($newItems, $newItemsChildKeys, $newItemsAsked, $newItemsEqual);
+                } catch (\Exception $_bc_v26) {
+                    throw self::opFailed($_bc_v26);
+                }
+                $_bc_v25 = self::_bc_resultT1q4zgit($_bc_v25);
+                $newItemsKeyed = $_bc_v25;
+            }
+            $_bc_v27 = \count($newItemsEqual);
+            if (($_bc_v27 === 0)) {
+                $newItemsRows = $newItems;
+            } else {
+                $_bc_v28 = [];
+                foreach ($newItemsKeyed as $p_p_p_r) {
+                    $_bc_v28[] = $p_p_p_r->b;
+                }
+                $newItemsRows = $_bc_v28;
+            }
+            $_bc_v29 = \count($newItemsEqual);
             if (($_bc_v29 === 0)) {
+                $newItemsRowKeys = $newItemsChildKeys;
+            } else {
                 $_bc_v30 = [];
-            } else {
-                try {
-                    $_bc_v31 = \LiteDbModel\Runtime\Leaves::firsts($_bc_v26);
-                } catch (\Exception $_bc_v32) {
-                    throw self::opFailed($_bc_v32);
+                foreach ($newItemsKeyed as $p_p_p_p_r) {
+                    $_bc_v30[] = $p_p_p_p_r->a;
                 }
-                try {
-                    $_bc_v34 = \LiteDbModel\Runtime\Leaves::seconds($_bc_v26);
-                } catch (\Exception $_bc_v35) {
-                    throw self::opFailed($_bc_v35);
-                }
-                try {
-                    $_bc_v37 = \LiteDbModel\Runtime\Leaves::query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", $_bc_v31, $_bc_v34], "", "", 0, 0, null, self::_bc_read8_fields, self::$_bc_read8_fn ??= self::_bc_read8(...));
-                } catch (\Exception $_bc_v38) {
-                    if ($_bc_v38 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v38->failureCode, $_bc_v38->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v38->failureCode, $_bc_v38->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v38;
-                    }
-                    throw self::opFailed($_bc_v38);
-                }
-                $_bc_v40 = [];
-                foreach ($_bc_v37 as $_bc_v39) {
-                    $_bc_v40[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v39->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v39->code, $_bc_v39->kind));
-                }
-                $_bc_v30 = $_bc_v40;
+                $newItemsRowKeys = $_bc_v30;
             }
-            $_bc_v28 = $_bc_v30;
-            // const newItemsKeyed → $_bc_v41
-            $_bc_v42 = \count($_bc_v28);
-            if (($_bc_v42 === 0)) {
-                $_bc_v43 = [];
-            } else {
-                try {
-                    $_bc_v44 = \LiteDbModel\Runtime\Leaves::withEqualKeys($_bc_v10, $_bc_v23, $_bc_v26, $_bc_v28);
-                } catch (\Exception $_bc_v45) {
-                    throw self::opFailed($_bc_v45);
-                }
-                $_bc_v44 = self::_bc_result2($_bc_v44);
-                $_bc_v43 = $_bc_v44;
-            }
-            $_bc_v41 = $_bc_v43;
-            // const newItemsRows → $_bc_v46
-            $_bc_v47 = \count($_bc_v28);
-            if (($_bc_v47 === 0)) {
-                $_bc_v48 = $_bc_v10;
-            } else {
-                $_bc_v50 = [];
-                foreach ($_bc_v41 as $_bc_v49) {
-                    $_bc_v50[] = $_bc_v49->b;
-                }
-                $_bc_v48 = $_bc_v50;
-            }
-            $_bc_v46 = $_bc_v48;
-            // const newItemsRowKeys → $_bc_v51
-            $_bc_v52 = \count($_bc_v28);
-            if (($_bc_v52 === 0)) {
-                $_bc_v53 = $_bc_v23;
-            } else {
-                $_bc_v55 = [];
-                foreach ($_bc_v41 as $_bc_v54) {
-                    $_bc_v55[] = $_bc_v54->a;
-                }
-                $_bc_v53 = $_bc_v55;
-            }
-            $_bc_v51 = $_bc_v53;
             try {
-                $_bc_v57 = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($_bc_v1, "newItems", $_bc_v46, $_bc_v51, $_bc_v8);
-            } catch (\Exception $_bc_v58) {
-                throw self::opFailed($_bc_v58);
+                $codesWithNewItems = \LiteDbModel\Runtime\Leaves::loadedManyKeyed($codes, "newItems", $newItemsRows, $newItemsRowKeys, $newItemsKeys);
+            } catch (\Exception $_bc_v31) {
+                throw self::opFailed($_bc_v31);
             }
-            return $_bc_v57;
+            return $codesWithNewItems;
         }
 
         /**
@@ -1354,14 +1221,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", [$codes], "Code.find:code,kind,name,note", " AND ", 42, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", [$codes], "Code.find:code,kind,name,note", " AND ", 42, 1, null, self::_bc_read_text_keys_Code_fields, self::$_bc_read_text_keys_Code_fn ??= self::_bc_read_text_keys_Code(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -1372,14 +1239,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", [$kinds], "Code.find:code,kind,name,note", " AND ", 42, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", [$kinds], "Code.find:code,kind,name,note", " AND ", 42, 1, null, self::_bc_read_text_keys_Code_fields, self::$_bc_read_text_keys_Code_fn ??= self::_bc_read_text_keys_Code(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -1387,37 +1254,33 @@ namespace {
          */
         public static function add(array $rows)
         {
-            // const rows_code → $_bc_v2
-            $_bc_v2 = [];
-            foreach ($rows as $_bc_v1) {
-                $_bc_v2[] = $_bc_v1->code;
+            $rows_code = [];
+            foreach ($rows as $r) {
+                $rows_code[] = $r->code;
             }
-            // const rows_kind → $_bc_v5
-            $_bc_v5 = [];
-            foreach ($rows as $_bc_v4) {
-                $_bc_v5[] = $_bc_v4->kind;
+            $rows_kind = [];
+            foreach ($rows as $p_r) {
+                $rows_kind[] = $p_r->kind;
             }
-            // const rows_name → $_bc_v8
-            $_bc_v8 = [];
-            foreach ($rows as $_bc_v7) {
-                $_bc_v8[] = $_bc_v7->name;
+            $rows_name = [];
+            foreach ($rows as $p_p_r) {
+                $rows_name[] = $p_p_r->name;
             }
-            // const rows_note → $_bc_v11
-            $_bc_v11 = [];
-            foreach ($rows as $_bc_v10) {
-                $_bc_v11[] = $_bc_v10->note;
+            $rows_note = [];
+            foreach ($rows as $p_p_p_r) {
+                $rows_note[] = $p_p_p_r->note;
             }
             try {
                 \LiteDbModel\Runtime\Leaves::writable("Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", null);
-            } catch (\Exception $_bc_v12) {
-                throw self::opFailed($_bc_v12);
+            } catch (\Exception $_bc_v0) {
+                throw self::opFailed($_bc_v0);
             }
-            $_bc_v18 = \count($rows);
-            if ((!($_bc_v18 === 0))) {
+            $_bc_v6 = \count($rows);
+            if ((!($_bc_v6 === 0))) {
                 try {
-                    \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", [$_bc_v2, $_bc_v5, $_bc_v8, $_bc_v11], "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", 0, 0, null);
-                } catch (\Exception $_bc_v17) {
-                    throw self::opFailed($_bc_v17);
+                    \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", [$rows_code, $rows_kind, $rows_name, $rows_note], "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", 0, 0, null);
+                } catch (\Exception $_bc_v5) {
+                    throw self::opFailed($_bc_v5);
                 }
             }
             return null;
@@ -1428,32 +1291,29 @@ namespace {
          */
         public static function rename(array $rows)
         {
-            // const rows_code → $_bc_v2
-            $_bc_v2 = [];
-            foreach ($rows as $_bc_v1) {
-                $_bc_v2[] = $_bc_v1->code;
+            $rows_code = [];
+            foreach ($rows as $r) {
+                $rows_code[] = $r->code;
             }
-            // const rows_kind → $_bc_v5
-            $_bc_v5 = [];
-            foreach ($rows as $_bc_v4) {
-                $_bc_v5[] = $_bc_v4->kind;
+            $rows_kind = [];
+            foreach ($rows as $p_r) {
+                $rows_kind[] = $p_r->kind;
             }
-            // const rows_name → $_bc_v8
-            $_bc_v8 = [];
-            foreach ($rows as $_bc_v7) {
-                $_bc_v8[] = $_bc_v7->name;
+            $rows_name = [];
+            foreach ($rows as $p_p_r) {
+                $rows_name[] = $p_p_r->name;
             }
             try {
                 \LiteDbModel\Runtime\Leaves::writable("Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", null);
-            } catch (\Exception $_bc_v9) {
-                throw self::opFailed($_bc_v9);
+            } catch (\Exception $_bc_v0) {
+                throw self::opFailed($_bc_v0);
             }
-            $_bc_v14 = \count($rows);
-            if ((!($_bc_v14 === 0))) {
+            $_bc_v5 = \count($rows);
+            if ((!($_bc_v5 === 0))) {
                 try {
-                    \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", [$_bc_v2, $_bc_v5, $_bc_v8], "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", 271, 3, null);
-                } catch (\Exception $_bc_v13) {
-                    throw self::opFailed($_bc_v13);
+                    \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", [$rows_code, $rows_kind, $rows_name], "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", 271, 3, null);
+                } catch (\Exception $_bc_v4) {
+                    throw self::opFailed($_bc_v4);
                 }
             }
             return null;
@@ -1464,27 +1324,25 @@ namespace {
          */
         public static function setKinds(array $rows)
         {
-            // const rows_code → $_bc_v2
-            $_bc_v2 = [];
-            foreach ($rows as $_bc_v1) {
-                $_bc_v2[] = $_bc_v1->code;
+            $rows_code = [];
+            foreach ($rows as $r) {
+                $rows_code[] = $r->code;
             }
-            // const rows_kind → $_bc_v5
-            $_bc_v5 = [];
-            foreach ($rows as $_bc_v4) {
-                $_bc_v5[] = $_bc_v4->kind;
+            $rows_kind = [];
+            foreach ($rows as $p_r) {
+                $rows_kind[] = $p_r->kind;
             }
             try {
                 \LiteDbModel\Runtime\Leaves::writable("Code.updateMany:code,kind,name,note;code!0,kind=1", null);
-            } catch (\Exception $_bc_v6) {
-                throw self::opFailed($_bc_v6);
+            } catch (\Exception $_bc_v0) {
+                throw self::opFailed($_bc_v0);
             }
-            $_bc_v10 = \count($rows);
-            if ((!($_bc_v10 === 0))) {
+            $_bc_v4 = \count($rows);
+            if ((!($_bc_v4 === 0))) {
                 try {
-                    \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", [$_bc_v2, $_bc_v5], "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", 193, 2, null);
-                } catch (\Exception $_bc_v9) {
-                    throw self::opFailed($_bc_v9);
+                    \LiteDbModel\Runtime\Leaves::writeSQL("UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", [$rows_code, $rows_kind], "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", 193, 2, null);
+                } catch (\Exception $_bc_v3) {
+                    throw self::opFailed($_bc_v3);
                 }
             }
             return null;
@@ -1500,27 +1358,25 @@ namespace {
             } catch (\Exception $_bc_v0) {
                 throw self::opFailed($_bc_v0);
             }
-            // const rows_id → $_bc_v3
-            $_bc_v3 = [];
-            foreach ($rows as $_bc_v2) {
-                $_bc_v3[] = $_bc_v2->id;
+            $rows_id = [];
+            foreach ($rows as $r) {
+                $rows_id[] = $r->id;
             }
-            // const rows_doc → $_bc_v6
-            $_bc_v6 = [];
-            foreach ($rows as $_bc_v5) {
-                $_bc_v6[] = $_bc_v5->doc;
+            $rows_doc = [];
+            foreach ($rows as $p_r) {
+                $rows_doc[] = $p_r->doc;
             }
             try {
                 \LiteDbModel\Runtime\Leaves::writable("Doc.createMany:id,doc;id=1,doc=0", null);
-            } catch (\Exception $_bc_v7) {
-                throw self::opFailed($_bc_v7);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            $_bc_v11 = \count($rows);
-            if ((!($_bc_v11 === 0))) {
+            $_bc_v5 = \count($rows);
+            if ((!($_bc_v5 === 0))) {
                 try {
-                    \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", [$_bc_v6, $_bc_v3], "Doc.createMany:id,doc;id=1,doc=0", "", 0, 0, null);
-                } catch (\Exception $_bc_v10) {
-                    throw self::opFailed($_bc_v10);
+                    \LiteDbModel\Runtime\Leaves::writeSQL("INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", [$rows_doc, $rows_id], "Doc.createMany:id,doc;id=1,doc=0", "", 0, 0, null);
+                } catch (\Exception $_bc_v4) {
+                    throw self::opFailed($_bc_v4);
                 }
             }
             return null;
@@ -1533,14 +1389,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT id, tags FROM tk_tagged", [], "Tagged.find:id,tags", " WHERE ", 30, 0, null, self::_bc_read9_fields, self::$_bc_read9_fn ??= self::_bc_read9(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT id, tags FROM tk_tagged", [], "Tagged.find:id,tags", " WHERE ", 30, 0, null, self::_bc_read_text_keys_Tagged_fields, self::$_bc_read_text_keys_Tagged_fn ??= self::_bc_read_text_keys_Tagged(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            return $_bc_v1;
+            return $rows;
         }
 
         /**
@@ -1550,14 +1406,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT code, kind, name, note FROM tk_codes WHERE note = \$2 AND name = \$1 AND name || '\$3 ?' = \$1 || '\$3 ?' /* \$4 ? */ ORDER BY code", [$name, $note], "", "", 0, 0, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $rows = \LiteDbModel\Runtime\Leaves::queryRows("SELECT code, kind, name, note FROM tk_codes WHERE note = \$2 AND name = \$1 AND name || '\$3 ?' = \$1 || '\$3 ?' /* \$4 ? */ ORDER BY code", [$name, $note], "", "", 0, 0, null, self::_bc_read_text_keys_Code_fields, self::$_bc_read_text_keys_Code_fn ??= self::_bc_read_text_keys_Code(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            return $_bc_v1;
+            return $rows;
         }
 
         public static function renumber(string $name, string $note)
@@ -1578,14 +1434,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -1595,18 +1451,18 @@ namespace {
         public static function _codeByCodeEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read2_fields, self::$_bc_read2_fn ??= self::_bc_read2(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_readItemKeyCode_fields, self::$_bc_readItemKeyCode_fn ??= self::_bc_readItemKeyCode(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
                 }
                 throw self::opFailed($_bc_v2);
             }
-            $_bc_v4 = [];
-            foreach ($_bc_v1 as $_bc_v3) {
-                $_bc_v4[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v3->_lm_n, $_bc_v3->code);
+            $_bc_v3 = [];
+            foreach ($_bc_v1 as $r) {
+                $_bc_v3[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, $r->code);
             }
-            return $_bc_v4;
+            return $_bc_v3;
         }
 
         /**
@@ -1617,14 +1473,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [$keys], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -1634,18 +1490,18 @@ namespace {
         public static function _codeByKindEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read3_fields, self::$_bc_read3_fn ??= self::_bc_read3(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_readItemKeyKind_fields, self::$_bc_readItemKeyKind_fn ??= self::_bc_readItemKeyKind(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
                 }
                 throw self::opFailed($_bc_v2);
             }
-            $_bc_v4 = [];
-            foreach ($_bc_v1 as $_bc_v3) {
-                $_bc_v4[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v3->_lm_n, $_bc_v3->kind);
+            $_bc_v3 = [];
+            foreach ($_bc_v1 as $r) {
+                $_bc_v3[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, $r->kind);
             }
-            return $_bc_v4;
+            return $_bc_v3;
         }
 
         /**
@@ -1656,24 +1512,24 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::firsts($keys);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::firsts($keys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::seconds($keys);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $_bc_v3 = \LiteDbModel\Runtime\Leaves::seconds($keys);
+            } catch (\Exception $_bc_v4) {
+                throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [$_bc_v1, $_bc_v4], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v8) {
-                if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v8;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+            } catch (\Exception $_bc_v6) {
+                if ($_bc_v6 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v6;
                 }
-                throw self::opFailed($_bc_v8);
+                throw self::opFailed($_bc_v6);
             }
-            return $_bc_v7;
+            return $rows;
         }
 
         /**
@@ -1693,18 +1549,18 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read4_fields, self::$_bc_read4_fn ??= self::_bc_read4(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_readItemKeyCodeKind_fields, self::$_bc_readItemKeyCodeKind_fn ??= self::_bc_readItemKeyCodeKind(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
                 }
                 throw self::opFailed($_bc_v7);
             }
-            $_bc_v9 = [];
-            foreach ($_bc_v6 as $_bc_v8) {
-                $_bc_v9[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->code, $_bc_v8->kind));
+            $_bc_v8 = [];
+            foreach ($_bc_v6 as $r) {
+                $_bc_v8[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($r->code, $r->kind));
             }
-            return $_bc_v9;
+            return $_bc_v8;
         }
 
         /**
@@ -1715,24 +1571,24 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::firsts($keys);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::firsts($keys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::seconds($keys);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $_bc_v3 = \LiteDbModel\Runtime\Leaves::seconds($keys);
+            } catch (\Exception $_bc_v4) {
+                throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [$_bc_v1, $_bc_v4], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v8) {
-                if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v8;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+            } catch (\Exception $_bc_v6) {
+                if ($_bc_v6 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v6;
                 }
-                throw self::opFailed($_bc_v8);
+                throw self::opFailed($_bc_v6);
             }
-            return $_bc_v7;
+            return $rows;
         }
 
         /**
@@ -1752,18 +1608,18 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read5_fields, self::$_bc_read5_fn ??= self::_bc_read5(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_readItemKeyNameNote_fields, self::$_bc_readItemKeyNameNote_fn ??= self::_bc_readItemKeyNameNote(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
                 }
                 throw self::opFailed($_bc_v7);
             }
-            $_bc_v9 = [];
-            foreach ($_bc_v6 as $_bc_v8) {
-                $_bc_v9[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->name, $_bc_v8->note));
+            $_bc_v8 = [];
+            foreach ($_bc_v6 as $r) {
+                $_bc_v8[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($r->name, $r->note));
             }
-            return $_bc_v9;
+            return $_bc_v8;
         }
 
         /**
@@ -1774,14 +1630,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [$keys], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [$keys], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         /**
@@ -1791,18 +1647,18 @@ namespace {
         public static function _codeFirstEqual(array $keys): array
         {
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_read2_fields, self::$_bc_read2_fn ??= self::_bc_read2(...));
+                $_bc_v1 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [$keys], "", "", 0, 0, null, self::_bc_readItemKeyCode_fields, self::$_bc_readItemKeyCode_fn ??= self::_bc_readItemKeyCode(...));
             } catch (\Exception $_bc_v2) {
                 if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v2;
                 }
                 throw self::opFailed($_bc_v2);
             }
-            $_bc_v4 = [];
-            foreach ($_bc_v1 as $_bc_v3) {
-                $_bc_v4[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v3->_lm_n, $_bc_v3->code);
+            $_bc_v3 = [];
+            foreach ($_bc_v1 as $r) {
+                $_bc_v3[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, $r->code);
             }
-            return $_bc_v4;
+            return $_bc_v3;
         }
 
         /**
@@ -1813,24 +1669,24 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::firsts($keys);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::firsts($keys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::seconds($keys);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $_bc_v3 = \LiteDbModel\Runtime\Leaves::seconds($keys);
+            } catch (\Exception $_bc_v4) {
+                throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [$_bc_v1, $_bc_v4], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v8) {
-                if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v8;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read_text_keys_Item_fields, self::$_bc_read_text_keys_Item_fn ??= self::_bc_read_text_keys_Item(...));
+            } catch (\Exception $_bc_v6) {
+                if ($_bc_v6 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v6;
                 }
-                throw self::opFailed($_bc_v8);
+                throw self::opFailed($_bc_v6);
             }
-            return $_bc_v7;
+            return $rows;
         }
 
         /**
@@ -1850,18 +1706,18 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read6_fields, self::$_bc_read6_fn ??= self::_bc_read6(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [$_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_readItemKeyKindName_fields, self::$_bc_readItemKeyKindName_fn ??= self::_bc_readItemKeyKindName(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
                 }
                 throw self::opFailed($_bc_v7);
             }
-            $_bc_v9 = [];
-            foreach ($_bc_v6 as $_bc_v8) {
-                $_bc_v9[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->kind, $_bc_v8->name));
+            $_bc_v8 = [];
+            foreach ($_bc_v6 as $r) {
+                $_bc_v8[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($r->kind, $r->name));
             }
-            return $_bc_v9;
+            return $_bc_v8;
         }
 
         /**
@@ -1872,24 +1728,24 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::firsts($keys);
-            } catch (\Exception $_bc_v2) {
-                throw self::opFailed($_bc_v2);
+                $_bc_v0 = \LiteDbModel\Runtime\Leaves::firsts($keys);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::seconds($keys);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $_bc_v3 = \LiteDbModel\Runtime\Leaves::seconds($keys);
+            } catch (\Exception $_bc_v4) {
+                throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v7 = \LiteDbModel\Runtime\Leaves::query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [$_bc_v1, "new", $_bc_v4, "new", "new"], "", "", 0, 0, null, self::_bc_read7_fields, self::$_bc_read7_fn ??= self::_bc_read7(...));
-            } catch (\Exception $_bc_v8) {
-                if ($_bc_v8 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v8->failureCode, $_bc_v8->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v8;
+                $rows = \LiteDbModel\Runtime\Leaves::query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [$_bc_v0, "new", $_bc_v3, "new", "new"], "", "", 0, 0, null, self::_bc_read_text_keys_NewItem_fields, self::$_bc_read_text_keys_NewItem_fn ??= self::_bc_read_text_keys_NewItem(...));
+            } catch (\Exception $_bc_v6) {
+                if ($_bc_v6 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v6->failureCode, $_bc_v6->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v6;
                 }
-                throw self::opFailed($_bc_v8);
+                throw self::opFailed($_bc_v6);
             }
-            return $_bc_v7;
+            return $rows;
         }
 
         /**
@@ -1909,18 +1765,18 @@ namespace {
                 throw self::opFailed($_bc_v4);
             }
             try {
-                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", $_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_read8_fields, self::$_bc_read8_fn ??= self::_bc_read8(...));
+                $_bc_v6 = \LiteDbModel\Runtime\Leaves::query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", $_bc_v0, $_bc_v3], "", "", 0, 0, null, self::_bc_readNewItemKeyCodeKind_fields, self::$_bc_readNewItemKeyCodeKind_fn ??= self::_bc_readNewItemKeyCodeKind(...));
             } catch (\Exception $_bc_v7) {
                 if ($_bc_v7 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v7->failureCode, $_bc_v7->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
                     throw $_bc_v7;
                 }
                 throw self::opFailed($_bc_v7);
             }
-            $_bc_v9 = [];
-            foreach ($_bc_v6 as $_bc_v8) {
-                $_bc_v9[] = new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($_bc_v8->code, $_bc_v8->kind));
+            $_bc_v8 = [];
+            foreach ($_bc_v6 as $r) {
+                $_bc_v8[] = new \BehaviorContractsNative\TextKeys\_Pair($r->_lm_n, new \BehaviorContractsNative\TextKeys\_Pair($r->code, $r->kind));
             }
-            return $_bc_v9;
+            return $_bc_v8;
         }
 
         private static function sameShapes(): bool
@@ -1938,8 +1794,8 @@ namespace {
 
         private static function opFailed(\Throwable $e): \BehaviorContractsNative\BehaviorError
         {
-            $detail = \property_exists($e, 'detail') && \is_array($e->detail) ? $e->detail : null;
-            return new \BehaviorContractsNative\BehaviorError('OP_FAILED', $e->getMessage(), $detail, $e);
+            $detail = \get_object_vars($e)['detail'] ?? null;
+            return new \BehaviorContractsNative\BehaviorError('OP_FAILED', $e->getMessage(), \is_array($detail) ? $detail : null, $e);
         }
 
         private static function wireType(mixed $v): string

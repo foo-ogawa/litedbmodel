@@ -20,37 +20,37 @@ class Code(RowGroup):
     @property
     def byCode(self) -> list[Item]:
         """The rows of the relation byCode of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "byCode", ("code",), self.code, _Reads.code_by_code, lambda c: c.code, (_Reads.code_by_code_equal, False))
+        return related(self, "byCode", ("code",), self.code, _Reads.code_by_code, _Reads._key_code_by_code, (_Reads.code_by_code_equal, False))
 
     @property
     def byKind(self) -> list[Item]:
         """The rows of the relation byKind of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "byKind", ("kind",), self.kind, _Reads.code_by_kind, lambda c: c.kind, (_Reads.code_by_kind_equal, False))
+        return related(self, "byKind", ("kind",), self.kind, _Reads.code_by_kind, _Reads._key_code_by_kind, (_Reads.code_by_kind_equal, False))
 
     @property
     def byBoth(self) -> list[Item]:
         """The rows of the relation byBoth of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "byBoth", ("code", "kind"), pair_of(self.code, self.kind), _Reads.code_by_both, lambda c: pair_of(c.code, c.kind), (_Reads.code_by_both_equal, False))
+        return related(self, "byBoth", ("code", "kind"), pair_of(self.code, self.kind), _Reads.code_by_both, _Reads._key_code_by_both, (_Reads.code_by_both_equal, False))
 
     @property
     def byText(self) -> list[Item]:
         """The rows of the relation byText of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "byText", ("name", "note"), pair_of(self.name, self.note), _Reads.code_by_text, lambda c: pair_of(c.name, c.note), (_Reads.code_by_text_equal, False))
+        return related(self, "byText", ("name", "note"), pair_of(self.name, self.note), _Reads.code_by_text, _Reads._key_code_by_text, (_Reads.code_by_text_equal, False))
 
     @property
     def first(self) -> list[Item]:
         """The rows of the relation first of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "first", ("code",), self.code, _Reads.code_first, lambda c: c.code, (_Reads.code_first_equal, False))
+        return related(self, "first", ("code",), self.code, _Reads.code_first, _Reads._key_code_first, (_Reads.code_first_equal, False))
 
     @property
     def firstOfBoth(self) -> list[Item]:
         """The rows of the relation firstOfBoth of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "firstOfBoth", ("kind", "name"), pair_of(self.kind, self.name), _Reads.code_first_of_both, lambda c: pair_of(c.kind, c.name), (_Reads.code_first_of_both_equal, False))
+        return related(self, "firstOfBoth", ("kind", "name"), pair_of(self.kind, self.name), _Reads.code_first_of_both, _Reads._key_code_first_of_both, (_Reads.code_first_of_both_equal, False))
 
     @property
     def newItems(self) -> list[NewItem]:
         """The rows of the relation newItems of the Code: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "newItems", ("code", "kind"), pair_of(self.code, self.kind), _Reads.code_new_items, lambda c: pair_of(c.code, c.kind), (_Reads.code_new_items_equal, False))
+        return related(self, "newItems", ("code", "kind"), pair_of(self.code, self.kind), _Reads.code_new_items, _Reads._key_code_new_items, (_Reads.code_new_items_equal, False))
 
 
 @dataclass(slots=True, kw_only=True)
@@ -77,6 +77,34 @@ class Tagged:
 
 class _Reads:
     """What the relations are read with: the module of TextKeys sets it."""
+
+    @staticmethod
+    def _key_code_by_code(c: Item) -> Any:
+        return c.code
+
+    @staticmethod
+    def _key_code_by_kind(c: Item) -> Any:
+        return c.kind
+
+    @staticmethod
+    def _key_code_by_both(c: Item) -> Any:
+        return pair_of(c.code, c.kind)
+
+    @staticmethod
+    def _key_code_by_text(c: Item) -> Any:
+        return pair_of(c.name, c.note)
+
+    @staticmethod
+    def _key_code_first(c: Item) -> Any:
+        return c.code
+
+    @staticmethod
+    def _key_code_first_of_both(c: Item) -> Any:
+        return pair_of(c.kind, c.name)
+
+    @staticmethod
+    def _key_code_new_items(c: NewItem) -> Any:
+        return pair_of(c.code, c.kind)
 
     code_by_code: Callable[[list[Any]], list[Item]]
     code_by_code_equal: Callable[[list[Any]], list[Any]]

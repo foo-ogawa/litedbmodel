@@ -7,6 +7,7 @@ use litedbmodel_runtime::generated::*;
 pub type _RowGroup = litedbmodel_runtime::generated::_RowGroup;
 
 #[rustfmt::skip]
+#[derive(Clone)]
 #[allow(dead_code)]
 pub struct Code {
     pub _row: _RowGroup, // "_row"
@@ -184,274 +185,269 @@ fn bc_leaf_failure(mut error: BehaviorError) -> BehaviorError {
 }
 
 #[rustfmt::skip]
-const _BC_READ_0_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "note", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ__DATA_CODE_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "note", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_0(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::Code, BehaviorError> {
-    Ok(super::data::Code { code: r.text(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Code", "code", "string")), _ => bc_read_failure(bc_json_mismatch("Code", "code", "string", r.describe(0), false)) })?, kind: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Code", "kind", "string", r.describe(1), false))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Code", "name", "string", r.describe(2), false))) }, note: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Code", "note", "string", r.describe(3), false))) } })
+fn _bc_read__data_Code(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::Code, BehaviorError> {
+    Ok(super::data::Code { code: r.text(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Code", "code", "string")), _ => bc_read_failure(bc_json_mismatch("Code", "code", "string", r.describe(0))) })?, kind: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Code", "kind", "string", r.describe(1)))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Code", "name", "string", r.describe(2)))) }, note: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Code", "note", "string", r.describe(3)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_1_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "note", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_ITEM_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "note", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_1(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Item, BehaviorError> {
-    Ok(Item { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Item", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Item", "id", "int", r.describe(0), false)) })?, code: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "code", "string", r.describe(1), false))) }, kind: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "kind", "string", r.describe(2), false))) }, name: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "name", "string", r.describe(3), false))) }, note: match r.text(4) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "note", "string", r.describe(4), false))) } })
+fn _bc_read_Item(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Item, BehaviorError> {
+    Ok(Item { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Item", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Item", "id", "int", r.describe(0))) })?, code: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "code", "string", r.describe(1)))) }, kind: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "kind", "string", r.describe(2)))) }, name: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "name", "string", r.describe(3)))) }, note: match r.text(4) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Item", "note", "string", r.describe(4)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_2_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_ITEMKEYCODE_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_2(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyCode, BehaviorError> {
-    Ok(ItemKeyCode { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCode", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCode", "_lm_n", "int", r.describe(0), false)) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCode", "code", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCode", "code", "string", r.describe(1), false)) })? })
+fn _bc_read_ItemKeyCode(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyCode, BehaviorError> {
+    Ok(ItemKeyCode { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCode", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCode", "_lm_n", "int", r.describe(0))) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCode", "code", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCode", "code", "string", r.describe(1))) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_3_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_ITEMKEYKIND_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_3(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyKind, BehaviorError> {
-    Ok(ItemKeyKind { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKind", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKind", "_lm_n", "int", r.describe(0), false)) })?, kind: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKind", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKind", "kind", "string", r.describe(1), false)) })? })
+fn _bc_read_ItemKeyKind(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyKind, BehaviorError> {
+    Ok(ItemKeyKind { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKind", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKind", "_lm_n", "int", r.describe(0))) })?, kind: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKind", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKind", "kind", "string", r.describe(1))) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_4_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_ITEMKEYCODEKIND_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_4(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyCodeKind, BehaviorError> {
-    Ok(ItemKeyCodeKind { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCodeKind", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCodeKind", "_lm_n", "int", r.describe(0), false)) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCodeKind", "code", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCodeKind", "code", "string", r.describe(1), false)) })?, kind: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCodeKind", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCodeKind", "kind", "string", r.describe(2), false)) })? })
+fn _bc_read_ItemKeyCodeKind(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyCodeKind, BehaviorError> {
+    Ok(ItemKeyCodeKind { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCodeKind", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCodeKind", "_lm_n", "int", r.describe(0))) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCodeKind", "code", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCodeKind", "code", "string", r.describe(1))) })?, kind: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyCodeKind", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyCodeKind", "kind", "string", r.describe(2))) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_5_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "note", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_ITEMKEYNAMENOTE_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "note", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_5(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyNameNote, BehaviorError> {
-    Ok(ItemKeyNameNote { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyNameNote", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyNameNote", "_lm_n", "int", r.describe(0), false)) })?, name: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyNameNote", "name", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyNameNote", "name", "string", r.describe(1), false)) })?, note: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyNameNote", "note", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyNameNote", "note", "string", r.describe(2), false)) })? })
+fn _bc_read_ItemKeyNameNote(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyNameNote, BehaviorError> {
+    Ok(ItemKeyNameNote { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyNameNote", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyNameNote", "_lm_n", "int", r.describe(0))) })?, name: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyNameNote", "name", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyNameNote", "name", "string", r.describe(1))) })?, note: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyNameNote", "note", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyNameNote", "note", "string", r.describe(2))) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_6_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_ITEMKEYKINDNAME_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_6(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyKindName, BehaviorError> {
-    Ok(ItemKeyKindName { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKindName", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKindName", "_lm_n", "int", r.describe(0), false)) })?, kind: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKindName", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKindName", "kind", "string", r.describe(1), false)) })?, name: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKindName", "name", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKindName", "name", "string", r.describe(2), false)) })? })
+fn _bc_read_ItemKeyKindName(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<ItemKeyKindName, BehaviorError> {
+    Ok(ItemKeyKindName { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKindName", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKindName", "_lm_n", "int", r.describe(0))) })?, kind: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKindName", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKindName", "kind", "string", r.describe(1))) })?, name: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("ItemKeyKindName", "name", "string")), _ => bc_read_failure(bc_json_mismatch("ItemKeyKindName", "name", "string", r.describe(2))) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_7_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_NEWITEM_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_7(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<NewItem, BehaviorError> {
-    Ok(NewItem { id: match r.int(0) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("NewItem", "id", "int", r.describe(0), false))) }, code: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("NewItem", "code", "string", r.describe(1), false))) }, kind: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("NewItem", "kind", "string", r.describe(2), false))) } })
+fn _bc_read_NewItem(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<NewItem, BehaviorError> {
+    Ok(NewItem { id: match r.int(0) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("NewItem", "id", "int", r.describe(0)))) }, code: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("NewItem", "code", "string", r.describe(1)))) }, kind: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("NewItem", "kind", "string", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_8_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }];
+const _BC_READ_NEWITEMKEYCODEKIND_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "_lm_n", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "code", kind: "string", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "kind", kind: "string", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_8(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<NewItemKeyCodeKind, BehaviorError> {
-    Ok(NewItemKeyCodeKind { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("NewItemKeyCodeKind", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("NewItemKeyCodeKind", "_lm_n", "int", r.describe(0), false)) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("NewItemKeyCodeKind", "code", "string")), _ => bc_read_failure(bc_json_mismatch("NewItemKeyCodeKind", "code", "string", r.describe(1), false)) })?, kind: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("NewItemKeyCodeKind", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("NewItemKeyCodeKind", "kind", "string", r.describe(2), false)) })? })
+fn _bc_read_NewItemKeyCodeKind(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<NewItemKeyCodeKind, BehaviorError> {
+    Ok(NewItemKeyCodeKind { _lm_n: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("NewItemKeyCodeKind", "_lm_n", "int")), _ => bc_read_failure(bc_json_mismatch("NewItemKeyCodeKind", "_lm_n", "int", r.describe(0))) })?, code: r.text(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("NewItemKeyCodeKind", "code", "string")), _ => bc_read_failure(bc_json_mismatch("NewItemKeyCodeKind", "code", "string", r.describe(1))) })?, kind: r.text(2).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("NewItemKeyCodeKind", "kind", "string")), _ => bc_read_failure(bc_json_mismatch("NewItemKeyCodeKind", "kind", "string", r.describe(2))) })? })
 }
 
 #[rustfmt::skip]
-const _BC_READ_9_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "tags", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_TAGGED_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "tags", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_9(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Tagged, BehaviorError> {
-    Ok(Tagged { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Tagged", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Tagged", "id", "int", r.describe(0), false)) })?, tags: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Tagged", "tags", "string", r.describe(1), false))) } })
+fn _bc_read_Tagged(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Tagged, BehaviorError> {
+    Ok(Tagged { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Tagged", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Tagged", "id", "int", r.describe(0))) })?, tags: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Tagged", "tags", "string", r.describe(1)))) } })
 }
 
 #[rustfmt::skip]
 pub fn load(
 ) -> Result<Vec<Code>, BehaviorError> {
-    let ex_1 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "Code.find:code,kind,name,note", " WHERE ", 22i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_5 = Vec::with_capacity(ex_3.len());
-    for ex_4 in ex_3.into_iter() {
-        ex_5.push(Code { code: ex_4.code, kind: ex_4.kind, name: ex_4.name, note: ex_4.note, _row: ex_1.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "Code.find:code,kind,name,note", " WHERE ", 22i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_CODE_FIELDS, _bc_read__data_Code).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Code { code: r.code, kind: r.kind, name: r.name, note: r.note, _row: none.clone() });
     }
-    let ex_7 = litedbmodel_runtime::generated::joined::<Code>(ex_5, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
-    let mut ex_10 = Vec::with_capacity(ex_7.len());
-    for ex_9 in ex_7.iter() {
-        ex_10.push(Some(ex_9.code.clone()));
+    let codes = litedbmodel_runtime::generated::joined::<Code>(ex_1, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
+    let mut byCodeParentKeys = Vec::with_capacity(codes.len());
+    for p_r in codes.iter() {
+        byCodeParentKeys.push(Some(p_r.code.clone()));
     }
-    let ex_13 = litedbmodel_runtime::generated::distinct::<String>(ex_10).map_err(BehaviorError::op_failed)?;
-    let ex_15: Vec<Item> = if ((ex_13).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_13.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)? };
-    let mut ex_19 = Vec::with_capacity(ex_15.len());
-    for ex_18 in ex_15.iter() {
-        ex_19.push(ex_18.code.clone());
+    let byCodeKeys = litedbmodel_runtime::generated::distinct::<String>(byCodeParentKeys).map_err(BehaviorError::op_failed)?;
+    let byCode: Vec<Item> = if ((byCodeKeys).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(byCodeKeys.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)? };
+    let mut byCodeChildKeys = Vec::with_capacity(byCode.len());
+    for p_p_r in byCode.iter() {
+        byCodeChildKeys.push(p_p_r.code.clone());
     }
-    let ex_22 = litedbmodel_runtime::generated::keys_to_match::<String>(ex_13, &ex_19[..], false).map_err(BehaviorError::op_failed)?;
-    let ex_24: Vec<_bc_Pair_int_string> = if ((ex_22).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_string> = vec![]; __v } } else { let ex_25 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_22.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_2_FIELDS, _bc_read_2).map_err(bc_leaf_failure)?; let mut ex_27 = Vec::with_capacity(ex_25.len()); for ex_26 in ex_25.into_iter() {     ex_27.push(_bc_Pair_int_string { a: ex_26._lm_n, b: ex_26.code }); } ex_27 };
-    let ex_30: Vec<_bc_Pair_string_N4_Item> = if ((ex_24).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<String, Item>(ex_15.clone(), &ex_19[..], ex_22, ex_24.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_33: Vec<Item> = if ((ex_24).len() as i64) == 0i64 { ex_15 } else { let mut ex_35 = Vec::with_capacity(ex_30.len()); for ex_34 in ex_30.iter() {     ex_35.push(ex_34.b.clone()); } ex_35 };
-    let ex_38: Vec<Option<String>> = if ((ex_24).len() as i64) == 0i64 { ex_19 } else { let mut ex_40 = Vec::with_capacity(ex_30.len()); for ex_39 in ex_30.into_iter() {     ex_40.push(Some(ex_39.a)); } ex_40 };
-    let mut ex_44 = Vec::with_capacity(ex_7.len());
-    for ex_43 in ex_7.iter() {
-        ex_44.push(ex_43.kind.clone());
+    let byCodeAsked = litedbmodel_runtime::generated::keys_to_match::<String>(byCodeKeys, &byCodeChildKeys[..], false).map_err(BehaviorError::op_failed)?;
+    let byCodeEqual: Vec<_bc_Pair_int_string> = if ((byCodeAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_string> = vec![]; __v } } else { let ex_6 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(byCodeAsked.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYCODE_FIELDS, _bc_read_ItemKeyCode).map_err(bc_leaf_failure)?; let mut ex_7 = Vec::with_capacity(ex_6.len()); for p_p_p_r in ex_6.into_iter() {     ex_7.push(_bc_Pair_int_string { a: p_p_p_r._lm_n, b: p_p_p_r.code }); } ex_7 };
+    let byCodeKeyed: Vec<_bc_Pair_string_N4_Item> = if ((byCodeEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<String, Item>(byCode.clone(), &byCodeChildKeys[..], byCodeAsked, byCodeEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let byCodeRows: Vec<Item> = if ((byCodeEqual).len() as i64) == 0i64 { byCode } else { let mut ex_10 = Vec::with_capacity(byCodeKeyed.len()); for p_p_p_p_r in byCodeKeyed.iter() {     ex_10.push(p_p_p_p_r.b.clone()); } ex_10 };
+    let byCodeRowKeys: Vec<Option<String>> = if ((byCodeEqual).len() as i64) == 0i64 { byCodeChildKeys } else { let mut ex_12 = Vec::with_capacity(byCodeKeyed.len()); for p_p_p_p_p_r in byCodeKeyed.into_iter() {     ex_12.push(Some(p_p_p_p_p_r.a)); } ex_12 };
+    let mut byKindParentKeys = Vec::with_capacity(codes.len());
+    for p_p_p_p_p_p_r in codes.iter() {
+        byKindParentKeys.push(p_p_p_p_p_p_r.kind.clone());
     }
-    let ex_47 = litedbmodel_runtime::generated::distinct::<String>(ex_44).map_err(BehaviorError::op_failed)?;
-    let ex_49: Vec<Item> = if ((ex_47).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_47.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)? };
-    let mut ex_53 = Vec::with_capacity(ex_49.len());
-    for ex_52 in ex_49.iter() {
-        ex_53.push(ex_52.kind.clone());
+    let byKindKeys = litedbmodel_runtime::generated::distinct::<String>(byKindParentKeys).map_err(BehaviorError::op_failed)?;
+    let byKind: Vec<Item> = if ((byKindKeys).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(byKindKeys.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)? };
+    let mut byKindChildKeys = Vec::with_capacity(byKind.len());
+    for p_p_p_p_p_p_p_r in byKind.iter() {
+        byKindChildKeys.push(p_p_p_p_p_p_p_r.kind.clone());
     }
-    let ex_56 = litedbmodel_runtime::generated::keys_to_match::<String>(ex_47, &ex_53[..], false).map_err(BehaviorError::op_failed)?;
-    let ex_58: Vec<_bc_Pair_int_string> = if ((ex_56).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_string> = vec![]; __v } } else { let ex_59 = litedbmodel_runtime::generated::query::<ItemKeyKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_56.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_3_FIELDS, _bc_read_3).map_err(bc_leaf_failure)?; let mut ex_61 = Vec::with_capacity(ex_59.len()); for ex_60 in ex_59.into_iter() {     ex_61.push(_bc_Pair_int_string { a: ex_60._lm_n, b: ex_60.kind }); } ex_61 };
-    let ex_64: Vec<_bc_Pair_string_N4_Item> = if ((ex_58).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<String, Item>(ex_49.clone(), &ex_53[..], ex_56, ex_58.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_67: Vec<Item> = if ((ex_58).len() as i64) == 0i64 { ex_49 } else { let mut ex_69 = Vec::with_capacity(ex_64.len()); for ex_68 in ex_64.iter() {     ex_69.push(ex_68.b.clone()); } ex_69 };
-    let ex_72: Vec<Option<String>> = if ((ex_58).len() as i64) == 0i64 { ex_53 } else { let mut ex_74 = Vec::with_capacity(ex_64.len()); for ex_73 in ex_64.into_iter() {     ex_74.push(Some(ex_73.a)); } ex_74 };
-    let mut ex_78 = Vec::with_capacity(ex_7.len());
-    for ex_77 in ex_7.iter() {
-        ex_78.push(match (ex_77.kind).as_ref() { Some(_ex_79) => { Some(_bc_Pair_string_string { a: ex_77.code.clone(), b: (*_ex_79).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } });
+    let byKindAsked = litedbmodel_runtime::generated::keys_to_match::<String>(byKindKeys, &byKindChildKeys[..], false).map_err(BehaviorError::op_failed)?;
+    let byKindEqual: Vec<_bc_Pair_int_string> = if ((byKindAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_string> = vec![]; __v } } else { let ex_17 = litedbmodel_runtime::generated::query::<ItemKeyKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(byKindAsked.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYKIND_FIELDS, _bc_read_ItemKeyKind).map_err(bc_leaf_failure)?; let mut ex_18 = Vec::with_capacity(ex_17.len()); for p_p_p_p_p_p_p_p_r in ex_17.into_iter() {     ex_18.push(_bc_Pair_int_string { a: p_p_p_p_p_p_p_p_r._lm_n, b: p_p_p_p_p_p_p_p_r.kind }); } ex_18 };
+    let byKindKeyed: Vec<_bc_Pair_string_N4_Item> = if ((byKindEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<String, Item>(byKind.clone(), &byKindChildKeys[..], byKindAsked, byKindEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let byKindRows: Vec<Item> = if ((byKindEqual).len() as i64) == 0i64 { byKind } else { let mut ex_21 = Vec::with_capacity(byKindKeyed.len()); for p_p_p_p_p_p_p_p_p_r in byKindKeyed.iter() {     ex_21.push(p_p_p_p_p_p_p_p_p_r.b.clone()); } ex_21 };
+    let byKindRowKeys: Vec<Option<String>> = if ((byKindEqual).len() as i64) == 0i64 { byKindChildKeys } else { let mut ex_23 = Vec::with_capacity(byKindKeyed.len()); for p_p_p_p_p_p_p_p_p_p_r in byKindKeyed.into_iter() {     ex_23.push(Some(p_p_p_p_p_p_p_p_p_p_r.a)); } ex_23 };
+    let mut byBothParentKeys = Vec::with_capacity(codes.len());
+    for p_p_p_p_p_p_p_p_p_p_p_r in codes.iter() {
+        byBothParentKeys.push(match (p_p_p_p_p_p_p_p_p_p_p_r.kind).as_ref() { Some(_ex_25) => { Some(_bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_r.code.clone(), b: (*_ex_25).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_82 = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(ex_78).map_err(BehaviorError::op_failed)?;
-    let ex_84: Vec<Item> = if ((ex_82).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { let ex_85 = litedbmodel_runtime::generated::firsts::<String, String>(ex_82.clone()).map_err(BehaviorError::op_failed)?; let ex_86 = litedbmodel_runtime::generated::seconds::<String, String>(ex_82.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_85), litedbmodel_runtime::generated::Param::from(ex_86)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)? };
-    let mut ex_90 = Vec::with_capacity(ex_84.len());
-    for ex_89 in ex_84.iter() {
-        ex_90.push(match (ex_89.kind).as_ref() { Some(_ex_91) => { match (ex_89.code).as_ref() { Some(_ex_92) => { Some(_bc_Pair_string_string { a: (*_ex_92).clone(), b: (*_ex_91).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
+    let byBothKeys = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(byBothParentKeys).map_err(BehaviorError::op_failed)?;
+    let byBoth: Vec<Item> = if ((byBothKeys).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { let ex_27 = litedbmodel_runtime::generated::firsts::<String, String>(byBothKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_28 = litedbmodel_runtime::generated::seconds::<String, String>(byBothKeys.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_27), litedbmodel_runtime::generated::Param::from(ex_28)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)? };
+    let mut byBothChildKeys = Vec::with_capacity(byBoth.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_r in byBoth.iter() {
+        byBothChildKeys.push(match (p_p_p_p_p_p_p_p_p_p_p_p_r.kind).as_ref() { Some(_ex_30) => { match (p_p_p_p_p_p_p_p_p_p_p_p_r.code).as_ref() { Some(_ex_31) => { Some(_bc_Pair_string_string { a: (*_ex_31).clone(), b: (*_ex_30).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_95 = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(ex_82, ex_90.clone(), false).map_err(BehaviorError::op_failed)?;
-    let ex_97: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((ex_95).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_98 = litedbmodel_runtime::generated::firsts::<String, String>(ex_95.clone()).map_err(BehaviorError::op_failed)?; let ex_99 = litedbmodel_runtime::generated::seconds::<String, String>(ex_95.clone()).map_err(BehaviorError::op_failed)?; let ex_100 = litedbmodel_runtime::generated::query::<ItemKeyCodeKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_98), litedbmodel_runtime::generated::Param::from(ex_99)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_4_FIELDS, _bc_read_4).map_err(bc_leaf_failure)?; let mut ex_102 = Vec::with_capacity(ex_100.len()); for ex_101 in ex_100.into_iter() {     ex_102.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_101._lm_n, b: _bc_Pair_string_string { a: ex_101.code, b: ex_101.kind } }); } ex_102 };
-    let ex_105: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = if ((ex_97).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, Item>(ex_84.clone(), ex_90.clone(), ex_95, ex_97.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_108: Vec<Item> = if ((ex_97).len() as i64) == 0i64 { ex_84 } else { let mut ex_110 = Vec::with_capacity(ex_105.len()); for ex_109 in ex_105.iter() {     ex_110.push(ex_109.b.clone()); } ex_110 };
-    let ex_113: Vec<Option<_bc_Pair_string_string>> = if ((ex_97).len() as i64) == 0i64 { ex_90 } else { let mut ex_115 = Vec::with_capacity(ex_105.len()); for ex_114 in ex_105.into_iter() {     ex_115.push(Some(ex_114.a)); } ex_115 };
-    let mut ex_119 = Vec::with_capacity(ex_7.len());
-    for ex_118 in ex_7.iter() {
-        ex_119.push(match (ex_118.note).as_ref() { Some(_ex_120) => { match (ex_118.name).as_ref() { Some(_ex_121) => { Some(_bc_Pair_string_string { a: (*_ex_121).clone(), b: (*_ex_120).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
+    let byBothAsked = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(byBothKeys, byBothChildKeys.clone(), false).map_err(BehaviorError::op_failed)?;
+    let byBothEqual: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((byBothAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_33 = litedbmodel_runtime::generated::firsts::<String, String>(byBothAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_34 = litedbmodel_runtime::generated::seconds::<String, String>(byBothAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_35 = litedbmodel_runtime::generated::query::<ItemKeyCodeKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_33), litedbmodel_runtime::generated::Param::from(ex_34)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYCODEKIND_FIELDS, _bc_read_ItemKeyCodeKind).map_err(bc_leaf_failure)?; let mut ex_36 = Vec::with_capacity(ex_35.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_r in ex_35.into_iter() {     ex_36.push(_bc_Pair_int_N22__bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, b: _bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_r.code, b: p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind } }); } ex_36 };
+    let byBothKeyed: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = if ((byBothEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, Item>(byBoth.clone(), byBothChildKeys.clone(), byBothAsked, byBothEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let byBothRows: Vec<Item> = if ((byBothEqual).len() as i64) == 0i64 { byBoth } else { let mut ex_39 = Vec::with_capacity(byBothKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byBothKeyed.iter() {     ex_39.push(p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b.clone()); } ex_39 };
+    let byBothRowKeys: Vec<Option<_bc_Pair_string_string>> = if ((byBothEqual).len() as i64) == 0i64 { byBothChildKeys } else { let mut ex_41 = Vec::with_capacity(byBothKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byBothKeyed.into_iter() {     ex_41.push(Some(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)); } ex_41 };
+    let mut byTextParentKeys = Vec::with_capacity(codes.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in codes.iter() {
+        byTextParentKeys.push(match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note).as_ref() { Some(_ex_43) => { match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name).as_ref() { Some(_ex_44) => { Some(_bc_Pair_string_string { a: (*_ex_44).clone(), b: (*_ex_43).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_124 = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(ex_119).map_err(BehaviorError::op_failed)?;
-    let ex_126: Vec<Item> = if ((ex_124).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { let ex_127 = litedbmodel_runtime::generated::firsts::<String, String>(ex_124.clone()).map_err(BehaviorError::op_failed)?; let ex_128 = litedbmodel_runtime::generated::seconds::<String, String>(ex_124.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_127), litedbmodel_runtime::generated::Param::from(ex_128)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)? };
-    let mut ex_132 = Vec::with_capacity(ex_126.len());
-    for ex_131 in ex_126.iter() {
-        ex_132.push(match (ex_131.note).as_ref() { Some(_ex_133) => { match (ex_131.name).as_ref() { Some(_ex_134) => { Some(_bc_Pair_string_string { a: (*_ex_134).clone(), b: (*_ex_133).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
+    let byTextKeys = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(byTextParentKeys).map_err(BehaviorError::op_failed)?;
+    let byText: Vec<Item> = if ((byTextKeys).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { let ex_46 = litedbmodel_runtime::generated::firsts::<String, String>(byTextKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_47 = litedbmodel_runtime::generated::seconds::<String, String>(byTextKeys.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_46), litedbmodel_runtime::generated::Param::from(ex_47)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)? };
+    let mut byTextChildKeys = Vec::with_capacity(byText.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byText.iter() {
+        byTextChildKeys.push(match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note).as_ref() { Some(_ex_49) => { match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name).as_ref() { Some(_ex_50) => { Some(_bc_Pair_string_string { a: (*_ex_50).clone(), b: (*_ex_49).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_137 = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(ex_124, ex_132.clone(), false).map_err(BehaviorError::op_failed)?;
-    let ex_139: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((ex_137).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_140 = litedbmodel_runtime::generated::firsts::<String, String>(ex_137.clone()).map_err(BehaviorError::op_failed)?; let ex_141 = litedbmodel_runtime::generated::seconds::<String, String>(ex_137.clone()).map_err(BehaviorError::op_failed)?; let ex_142 = litedbmodel_runtime::generated::query::<ItemKeyNameNote>("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_140), litedbmodel_runtime::generated::Param::from(ex_141)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_5_FIELDS, _bc_read_5).map_err(bc_leaf_failure)?; let mut ex_144 = Vec::with_capacity(ex_142.len()); for ex_143 in ex_142.into_iter() {     ex_144.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_143._lm_n, b: _bc_Pair_string_string { a: ex_143.name, b: ex_143.note } }); } ex_144 };
-    let ex_147: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = if ((ex_139).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, Item>(ex_126.clone(), ex_132.clone(), ex_137, ex_139.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_150: Vec<Item> = if ((ex_139).len() as i64) == 0i64 { ex_126 } else { let mut ex_152 = Vec::with_capacity(ex_147.len()); for ex_151 in ex_147.iter() {     ex_152.push(ex_151.b.clone()); } ex_152 };
-    let ex_155: Vec<Option<_bc_Pair_string_string>> = if ((ex_139).len() as i64) == 0i64 { ex_132 } else { let mut ex_157 = Vec::with_capacity(ex_147.len()); for ex_156 in ex_147.into_iter() {     ex_157.push(Some(ex_156.a)); } ex_157 };
-    let mut ex_161 = Vec::with_capacity(ex_7.len());
-    for ex_160 in ex_7.iter() {
-        ex_161.push(Some(ex_160.code.clone()));
+    let byTextAsked = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(byTextKeys, byTextChildKeys.clone(), false).map_err(BehaviorError::op_failed)?;
+    let byTextEqual: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((byTextAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_52 = litedbmodel_runtime::generated::firsts::<String, String>(byTextAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_53 = litedbmodel_runtime::generated::seconds::<String, String>(byTextAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_54 = litedbmodel_runtime::generated::query::<ItemKeyNameNote>("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_52), litedbmodel_runtime::generated::Param::from(ex_53)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYNAMENOTE_FIELDS, _bc_read_ItemKeyNameNote).map_err(bc_leaf_failure)?; let mut ex_55 = Vec::with_capacity(ex_54.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in ex_54.into_iter() {     ex_55.push(_bc_Pair_int_N22__bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, b: _bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name, b: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note } }); } ex_55 };
+    let byTextKeyed: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = if ((byTextEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, Item>(byText.clone(), byTextChildKeys.clone(), byTextAsked, byTextEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let byTextRows: Vec<Item> = if ((byTextEqual).len() as i64) == 0i64 { byText } else { let mut ex_58 = Vec::with_capacity(byTextKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byTextKeyed.iter() {     ex_58.push(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b.clone()); } ex_58 };
+    let byTextRowKeys: Vec<Option<_bc_Pair_string_string>> = if ((byTextEqual).len() as i64) == 0i64 { byTextChildKeys } else { let mut ex_60 = Vec::with_capacity(byTextKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byTextKeyed.into_iter() {     ex_60.push(Some(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)); } ex_60 };
+    let mut firstParentKeys = Vec::with_capacity(codes.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in codes.iter() {
+        firstParentKeys.push(Some(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.code.clone()));
     }
-    let ex_164 = litedbmodel_runtime::generated::distinct::<String>(ex_161).map_err(BehaviorError::op_failed)?;
-    let ex_166: Vec<Item> = if ((ex_164).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_164.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)? };
-    let mut ex_170 = Vec::with_capacity(ex_166.len());
-    for ex_169 in ex_166.iter() {
-        ex_170.push(ex_169.code.clone());
+    let firstKeys = litedbmodel_runtime::generated::distinct::<String>(firstParentKeys).map_err(BehaviorError::op_failed)?;
+    let first: Vec<Item> = if ((firstKeys).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(firstKeys.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)? };
+    let mut firstChildKeys = Vec::with_capacity(first.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in first.iter() {
+        firstChildKeys.push(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.code.clone());
     }
-    let ex_173 = litedbmodel_runtime::generated::keys_to_match::<String>(ex_164, &ex_170[..], false).map_err(BehaviorError::op_failed)?;
-    let ex_175: Vec<_bc_Pair_int_string> = if ((ex_173).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_string> = vec![]; __v } } else { let ex_176 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_173.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_2_FIELDS, _bc_read_2).map_err(bc_leaf_failure)?; let mut ex_178 = Vec::with_capacity(ex_176.len()); for ex_177 in ex_176.into_iter() {     ex_178.push(_bc_Pair_int_string { a: ex_177._lm_n, b: ex_177.code }); } ex_178 };
-    let ex_181: Vec<_bc_Pair_string_N4_Item> = if ((ex_175).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<String, Item>(ex_166.clone(), &ex_170[..], ex_173, ex_175.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_184: Vec<Item> = if ((ex_175).len() as i64) == 0i64 { ex_166 } else { let mut ex_186 = Vec::with_capacity(ex_181.len()); for ex_185 in ex_181.iter() {     ex_186.push(ex_185.b.clone()); } ex_186 };
-    let ex_189: Vec<Option<String>> = if ((ex_175).len() as i64) == 0i64 { ex_170 } else { let mut ex_191 = Vec::with_capacity(ex_181.len()); for ex_190 in ex_181.into_iter() {     ex_191.push(Some(ex_190.a)); } ex_191 };
-    let mut ex_195 = Vec::with_capacity(ex_7.len());
-    for ex_194 in ex_7.iter() {
-        ex_195.push(match (ex_194.name).as_ref() { Some(_ex_196) => { match (ex_194.kind).as_ref() { Some(_ex_197) => { Some(_bc_Pair_string_string { a: (*_ex_197).clone(), b: (*_ex_196).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
+    let firstAsked = litedbmodel_runtime::generated::keys_to_match::<String>(firstKeys, &firstChildKeys[..], false).map_err(BehaviorError::op_failed)?;
+    let firstEqual: Vec<_bc_Pair_int_string> = if ((firstAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_string> = vec![]; __v } } else { let ex_65 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(firstAsked.clone())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYCODE_FIELDS, _bc_read_ItemKeyCode).map_err(bc_leaf_failure)?; let mut ex_66 = Vec::with_capacity(ex_65.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in ex_65.into_iter() {     ex_66.push(_bc_Pair_int_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, b: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.code }); } ex_66 };
+    let firstKeyed: Vec<_bc_Pair_string_N4_Item> = if ((firstEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<String, Item>(first.clone(), &firstChildKeys[..], firstAsked, firstEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let firstRows: Vec<Item> = if ((firstEqual).len() as i64) == 0i64 { first } else { let mut ex_69 = Vec::with_capacity(firstKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstKeyed.iter() {     ex_69.push(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b.clone()); } ex_69 };
+    let firstRowKeys: Vec<Option<String>> = if ((firstEqual).len() as i64) == 0i64 { firstChildKeys } else { let mut ex_71 = Vec::with_capacity(firstKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstKeyed.into_iter() {     ex_71.push(Some(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)); } ex_71 };
+    let mut firstOfBothParentKeys = Vec::with_capacity(codes.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in codes.iter() {
+        firstOfBothParentKeys.push(match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name).as_ref() { Some(_ex_73) => { match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind).as_ref() { Some(_ex_74) => { Some(_bc_Pair_string_string { a: (*_ex_74).clone(), b: (*_ex_73).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_200 = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(ex_195).map_err(BehaviorError::op_failed)?;
-    let ex_202: Vec<Item> = if ((ex_200).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { let ex_203 = litedbmodel_runtime::generated::firsts::<String, String>(ex_200.clone()).map_err(BehaviorError::op_failed)?; let ex_204 = litedbmodel_runtime::generated::seconds::<String, String>(ex_200.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_203), litedbmodel_runtime::generated::Param::from(ex_204)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)? };
-    let mut ex_208 = Vec::with_capacity(ex_202.len());
-    for ex_207 in ex_202.iter() {
-        ex_208.push(match (ex_207.name).as_ref() { Some(_ex_209) => { match (ex_207.kind).as_ref() { Some(_ex_210) => { Some(_bc_Pair_string_string { a: (*_ex_210).clone(), b: (*_ex_209).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
+    let firstOfBothKeys = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(firstOfBothParentKeys).map_err(BehaviorError::op_failed)?;
+    let firstOfBoth: Vec<Item> = if ((firstOfBothKeys).len() as i64) == 0i64 { { let __v: Vec<Item> = vec![]; __v } } else { let ex_76 = litedbmodel_runtime::generated::firsts::<String, String>(firstOfBothKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_77 = litedbmodel_runtime::generated::seconds::<String, String>(firstOfBothKeys.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_76), litedbmodel_runtime::generated::Param::from(ex_77)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)? };
+    let mut firstOfBothChildKeys = Vec::with_capacity(firstOfBoth.len());
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstOfBoth.iter() {
+        firstOfBothChildKeys.push(match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name).as_ref() { Some(_ex_79) => { match (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind).as_ref() { Some(_ex_80) => { Some(_bc_Pair_string_string { a: (*_ex_80).clone(), b: (*_ex_79).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_213 = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(ex_200, ex_208.clone(), false).map_err(BehaviorError::op_failed)?;
-    let ex_215: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((ex_213).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_216 = litedbmodel_runtime::generated::firsts::<String, String>(ex_213.clone()).map_err(BehaviorError::op_failed)?; let ex_217 = litedbmodel_runtime::generated::seconds::<String, String>(ex_213.clone()).map_err(BehaviorError::op_failed)?; let ex_218 = litedbmodel_runtime::generated::query::<ItemKeyKindName>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_216), litedbmodel_runtime::generated::Param::from(ex_217)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_6_FIELDS, _bc_read_6).map_err(bc_leaf_failure)?; let mut ex_220 = Vec::with_capacity(ex_218.len()); for ex_219 in ex_218.into_iter() {     ex_220.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_219._lm_n, b: _bc_Pair_string_string { a: ex_219.kind, b: ex_219.name } }); } ex_220 };
-    let ex_223: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = if ((ex_215).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, Item>(ex_202.clone(), ex_208.clone(), ex_213, ex_215.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_226: Vec<Item> = if ((ex_215).len() as i64) == 0i64 { ex_202 } else { let mut ex_228 = Vec::with_capacity(ex_223.len()); for ex_227 in ex_223.iter() {     ex_228.push(ex_227.b.clone()); } ex_228 };
-    let ex_231: Vec<Option<_bc_Pair_string_string>> = if ((ex_215).len() as i64) == 0i64 { ex_208 } else { let mut ex_233 = Vec::with_capacity(ex_223.len()); for ex_232 in ex_223.into_iter() {     ex_233.push(Some(ex_232.a)); } ex_233 };
-    let ex_236 = litedbmodel_runtime::generated::loaded_many::<Code, Item, String>(ex_7, "byCode", ex_33, ex_38).map_err(BehaviorError::op_failed)?;
-    let ex_238 = litedbmodel_runtime::generated::loaded_many::<Code, Item, String>(ex_236, "byKind", ex_67, ex_72).map_err(BehaviorError::op_failed)?;
-    let ex_240 = litedbmodel_runtime::generated::loaded_many::<Code, Item, _bc_Pair_string_string>(ex_238, "byBoth", ex_108, ex_113).map_err(BehaviorError::op_failed)?;
-    let ex_242 = litedbmodel_runtime::generated::loaded_many::<Code, Item, _bc_Pair_string_string>(ex_240, "byText", ex_150, ex_155).map_err(BehaviorError::op_failed)?;
-    let ex_244 = litedbmodel_runtime::generated::loaded_many::<Code, Item, String>(ex_242, "first", ex_184, ex_189).map_err(BehaviorError::op_failed)?;
-    let ex_246 = litedbmodel_runtime::generated::loaded_many::<Code, Item, _bc_Pair_string_string>(ex_244, "firstOfBoth", ex_226, ex_231).map_err(BehaviorError::op_failed)?;
-    Ok(ex_246)
+    let firstOfBothAsked = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(firstOfBothKeys, firstOfBothChildKeys.clone(), false).map_err(BehaviorError::op_failed)?;
+    let firstOfBothEqual: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((firstOfBothAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_82 = litedbmodel_runtime::generated::firsts::<String, String>(firstOfBothAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_83 = litedbmodel_runtime::generated::seconds::<String, String>(firstOfBothAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_84 = litedbmodel_runtime::generated::query::<ItemKeyKindName>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_82), litedbmodel_runtime::generated::Param::from(ex_83)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYKINDNAME_FIELDS, _bc_read_ItemKeyKindName).map_err(bc_leaf_failure)?; let mut ex_85 = Vec::with_capacity(ex_84.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in ex_84.into_iter() {     ex_85.push(_bc_Pair_int_N22__bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, b: _bc_Pair_string_string { a: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind, b: p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name } }); } ex_85 };
+    let firstOfBothKeyed: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = if ((firstOfBothEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N4_Item> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, Item>(firstOfBoth.clone(), firstOfBothChildKeys.clone(), firstOfBothAsked, firstOfBothEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let firstOfBothRows: Vec<Item> = if ((firstOfBothEqual).len() as i64) == 0i64 { firstOfBoth } else { let mut ex_88 = Vec::with_capacity(firstOfBothKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstOfBothKeyed.iter() {     ex_88.push(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b.clone()); } ex_88 };
+    let firstOfBothRowKeys: Vec<Option<_bc_Pair_string_string>> = if ((firstOfBothEqual).len() as i64) == 0i64 { firstOfBothChildKeys } else { let mut ex_90 = Vec::with_capacity(firstOfBothKeyed.len()); for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstOfBothKeyed.into_iter() {     ex_90.push(Some(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)); } ex_90 };
+    let codesWithByCode = litedbmodel_runtime::generated::loaded_many::<Code, Item, String>(codes, "byCode", byCodeRows, byCodeRowKeys).map_err(BehaviorError::op_failed)?;
+    let codesWithByKind = litedbmodel_runtime::generated::loaded_many::<Code, Item, String>(codesWithByCode, "byKind", byKindRows, byKindRowKeys).map_err(BehaviorError::op_failed)?;
+    let codesWithByBoth = litedbmodel_runtime::generated::loaded_many::<Code, Item, _bc_Pair_string_string>(codesWithByKind, "byBoth", byBothRows, byBothRowKeys).map_err(BehaviorError::op_failed)?;
+    let codesWithByText = litedbmodel_runtime::generated::loaded_many::<Code, Item, _bc_Pair_string_string>(codesWithByBoth, "byText", byTextRows, byTextRowKeys).map_err(BehaviorError::op_failed)?;
+    let codesWithFirst = litedbmodel_runtime::generated::loaded_many::<Code, Item, String>(codesWithByText, "first", firstRows, firstRowKeys).map_err(BehaviorError::op_failed)?;
+    let codesWithFirstOfBoth = litedbmodel_runtime::generated::loaded_many::<Code, Item, _bc_Pair_string_string>(codesWithFirst, "firstOfBoth", firstOfBothRows, firstOfBothRowKeys).map_err(BehaviorError::op_failed)?;
+    Ok(codesWithFirstOfBoth)
 }
 
 #[rustfmt::skip]
 pub fn loadNew(
 ) -> Result<Vec<Code>, BehaviorError> {
-    let ex_248 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_250 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "Code.find:code,kind,name,note", " WHERE ", 22i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_252 = Vec::with_capacity(ex_250.len());
-    for ex_251 in ex_250.into_iter() {
-        ex_252.push(Code { code: ex_251.code, kind: ex_251.kind, name: ex_251.name, note: ex_251.note, _row: ex_248.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "Code.find:code,kind,name,note", " WHERE ", 22i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_CODE_FIELDS, _bc_read__data_Code).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Code { code: r.code, kind: r.kind, name: r.name, note: r.note, _row: none.clone() });
     }
-    let ex_254 = litedbmodel_runtime::generated::joined::<Code>(ex_252, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
-    let mut ex_257 = Vec::with_capacity(ex_254.len());
-    for ex_256 in ex_254.iter() {
-        ex_257.push(match (ex_256.kind).as_ref() { Some(_ex_258) => { Some(_bc_Pair_string_string { a: ex_256.code.clone(), b: (*_ex_258).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } });
+    let codes = litedbmodel_runtime::generated::joined::<Code>(ex_1, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
+    let mut newItemsParentKeys = Vec::with_capacity(codes.len());
+    for p_r in codes.iter() {
+        newItemsParentKeys.push(match (p_r.kind).as_ref() { Some(_ex_3) => { Some(_bc_Pair_string_string { a: p_r.code.clone(), b: (*_ex_3).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_261 = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(ex_257).map_err(BehaviorError::op_failed)?;
-    let ex_263: Vec<NewItem> = if ((ex_261).len() as i64) == 0i64 { { let __v: Vec<NewItem> = vec![]; __v } } else { let ex_264 = litedbmodel_runtime::generated::firsts::<String, String>(ex_261.clone()).map_err(BehaviorError::op_failed)?; let ex_265 = litedbmodel_runtime::generated::seconds::<String, String>(ex_261.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<NewItem>("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_264), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_265), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from("new".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_7_FIELDS, _bc_read_7).map_err(bc_leaf_failure)? };
-    let mut ex_269 = Vec::with_capacity(ex_263.len());
-    for ex_268 in ex_263.iter() {
-        ex_269.push(match (ex_268.kind).as_ref() { Some(_ex_270) => { match (ex_268.code).as_ref() { Some(_ex_271) => { Some(_bc_Pair_string_string { a: (*_ex_271).clone(), b: (*_ex_270).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
+    let newItemsKeys = litedbmodel_runtime::generated::distinct::<_bc_Pair_string_string>(newItemsParentKeys).map_err(BehaviorError::op_failed)?;
+    let newItems: Vec<NewItem> = if ((newItemsKeys).len() as i64) == 0i64 { { let __v: Vec<NewItem> = vec![]; __v } } else { let ex_5 = litedbmodel_runtime::generated::firsts::<String, String>(newItemsKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_6 = litedbmodel_runtime::generated::seconds::<String, String>(newItemsKeys.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<NewItem>("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_5), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_6), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from("new".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_NEWITEM_FIELDS, _bc_read_NewItem).map_err(bc_leaf_failure)? };
+    let mut newItemsChildKeys = Vec::with_capacity(newItems.len());
+    for p_p_r in newItems.iter() {
+        newItemsChildKeys.push(match (p_p_r.kind).as_ref() { Some(_ex_8) => { match (p_p_r.code).as_ref() { Some(_ex_9) => { Some(_bc_Pair_string_string { a: (*_ex_9).clone(), b: (*_ex_8).clone() }) }, None => { Option::<_bc_Pair_string_string>::None } } }, None => { Option::<_bc_Pair_string_string>::None } });
     }
-    let ex_274 = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(ex_261, ex_269.clone(), false).map_err(BehaviorError::op_failed)?;
-    let ex_276: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((ex_274).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_277 = litedbmodel_runtime::generated::firsts::<String, String>(ex_274.clone()).map_err(BehaviorError::op_failed)?; let ex_278 = litedbmodel_runtime::generated::seconds::<String, String>(ex_274.clone()).map_err(BehaviorError::op_failed)?; let ex_279 = litedbmodel_runtime::generated::query::<NewItemKeyCodeKind>("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_277), litedbmodel_runtime::generated::Param::from(ex_278)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_8_FIELDS, _bc_read_8).map_err(bc_leaf_failure)?; let mut ex_281 = Vec::with_capacity(ex_279.len()); for ex_280 in ex_279.into_iter() {     ex_281.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_280._lm_n, b: _bc_Pair_string_string { a: ex_280.code, b: ex_280.kind } }); } ex_281 };
-    let ex_284: Vec<_bc_Pair_N22__bc_Pair_string_string_N7_NewItem> = if ((ex_276).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N7_NewItem> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, NewItem>(ex_263.clone(), ex_269.clone(), ex_274, ex_276.clone()).map_err(BehaviorError::op_failed)? };
-    let ex_287: Vec<NewItem> = if ((ex_276).len() as i64) == 0i64 { ex_263 } else { let mut ex_289 = Vec::with_capacity(ex_284.len()); for ex_288 in ex_284.iter() {     ex_289.push(ex_288.b.clone()); } ex_289 };
-    let ex_292: Vec<Option<_bc_Pair_string_string>> = if ((ex_276).len() as i64) == 0i64 { ex_269 } else { let mut ex_294 = Vec::with_capacity(ex_284.len()); for ex_293 in ex_284.into_iter() {     ex_294.push(Some(ex_293.a)); } ex_294 };
-    let ex_297 = litedbmodel_runtime::generated::loaded_many::<Code, NewItem, _bc_Pair_string_string>(ex_254, "newItems", ex_287, ex_292).map_err(BehaviorError::op_failed)?;
-    Ok(ex_297)
+    let newItemsAsked = litedbmodel_runtime::generated::keys_to_match::<_bc_Pair_string_string>(newItemsKeys, newItemsChildKeys.clone(), false).map_err(BehaviorError::op_failed)?;
+    let newItemsEqual: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = if ((newItemsAsked).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_int_N22__bc_Pair_string_string> = vec![]; __v } } else { let ex_11 = litedbmodel_runtime::generated::firsts::<String, String>(newItemsAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_12 = litedbmodel_runtime::generated::seconds::<String, String>(newItemsAsked.clone()).map_err(BehaviorError::op_failed)?; let ex_13 = litedbmodel_runtime::generated::query::<NewItemKeyCodeKind>("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_11), litedbmodel_runtime::generated::Param::from(ex_12)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_NEWITEMKEYCODEKIND_FIELDS, _bc_read_NewItemKeyCodeKind).map_err(bc_leaf_failure)?; let mut ex_14 = Vec::with_capacity(ex_13.len()); for p_p_p_r in ex_13.into_iter() {     ex_14.push(_bc_Pair_int_N22__bc_Pair_string_string { a: p_p_p_r._lm_n, b: _bc_Pair_string_string { a: p_p_p_r.code, b: p_p_p_r.kind } }); } ex_14 };
+    let newItemsKeyed: Vec<_bc_Pair_N22__bc_Pair_string_string_N7_NewItem> = if ((newItemsEqual).len() as i64) == 0i64 { { let __v: Vec<_bc_Pair_N22__bc_Pair_string_string_N7_NewItem> = vec![]; __v } } else { litedbmodel_runtime::generated::with_equal_keys::<_bc_Pair_string_string, NewItem>(newItems.clone(), newItemsChildKeys.clone(), newItemsAsked, newItemsEqual.clone()).map_err(BehaviorError::op_failed)? };
+    let newItemsRows: Vec<NewItem> = if ((newItemsEqual).len() as i64) == 0i64 { newItems } else { let mut ex_17 = Vec::with_capacity(newItemsKeyed.len()); for p_p_p_p_r in newItemsKeyed.iter() {     ex_17.push(p_p_p_p_r.b.clone()); } ex_17 };
+    let newItemsRowKeys: Vec<Option<_bc_Pair_string_string>> = if ((newItemsEqual).len() as i64) == 0i64 { newItemsChildKeys } else { let mut ex_19 = Vec::with_capacity(newItemsKeyed.len()); for p_p_p_p_p_r in newItemsKeyed.into_iter() {     ex_19.push(Some(p_p_p_p_p_r.a)); } ex_19 };
+    let codesWithNewItems = litedbmodel_runtime::generated::loaded_many::<Code, NewItem, _bc_Pair_string_string>(codes, "newItems", newItemsRows, newItemsRowKeys).map_err(BehaviorError::op_failed)?;
+    Ok(codesWithNewItems)
 }
 
 #[rustfmt::skip]
 pub fn byCodes(
     codes: Vec<String>,
 ) -> Result<Vec<Code>, BehaviorError> {
-    let ex_299 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_301 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes)]; __v }, "Code.find:code,kind,name,note", " AND ", 42i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_303 = Vec::with_capacity(ex_301.len());
-    for ex_302 in ex_301.into_iter() {
-        ex_303.push(Code { code: ex_302.code, kind: ex_302.kind, name: ex_302.name, note: ex_302.note, _row: ex_299.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(codes)]; __v }, "Code.find:code,kind,name,note", " AND ", 42i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_CODE_FIELDS, _bc_read__data_Code).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Code { code: r.code, kind: r.kind, name: r.name, note: r.note, _row: none.clone() });
     }
-    let ex_305 = litedbmodel_runtime::generated::joined::<Code>(ex_303, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
-    Ok(ex_305)
+    let rows = litedbmodel_runtime::generated::joined::<Code>(ex_1, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn byKinds(
     kinds: Vec<String>,
 ) -> Result<Vec<Code>, BehaviorError> {
-    let ex_307 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_309 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(kinds)]; __v }, "Code.find:code,kind,name,note", " AND ", 42i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_311 = Vec::with_capacity(ex_309.len());
-    for ex_310 in ex_309.into_iter() {
-        ex_311.push(Code { code: ex_310.code, kind: ex_310.kind, name: ex_310.name, note: ex_310.note, _row: ex_307.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(kinds)]; __v }, "Code.find:code,kind,name,note", " AND ", 42i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_CODE_FIELDS, _bc_read__data_Code).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Code { code: r.code, kind: r.kind, name: r.name, note: r.note, _row: none.clone() });
     }
-    let ex_313 = litedbmodel_runtime::generated::joined::<Code>(ex_311, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
-    Ok(ex_313)
+    let rows = litedbmodel_runtime::generated::joined::<Code>(ex_1, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn add(
     rows: Vec<NewCode>,
 ) -> Result<(), BehaviorError> {
-    let mut ex_316 = Vec::with_capacity(rows.len());
-    for ex_315 in rows.iter() {
-        ex_316.push(ex_315.code.clone());
-    }
-    let mut ex_320 = Vec::with_capacity(rows.len());
-    for ex_319 in rows.iter() {
-        ex_320.push(ex_319.kind.clone());
-    }
-    let mut ex_324 = Vec::with_capacity(rows.len());
-    for ex_323 in rows.iter() {
-        ex_324.push(ex_323.name.clone());
-    }
-    let mut ex_328 = Vec::with_capacity(rows.len());
-    for ex_327 in rows.iter() {
-        ex_328.push(ex_327.note.clone());
+    let ex_0 = rows.len();
+    let mut rows_code = Vec::with_capacity(ex_0);
+    let mut rows_kind = Vec::with_capacity(ex_0);
+    let mut rows_name = Vec::with_capacity(ex_0);
+    let mut rows_note = Vec::with_capacity(ex_0);
+    for r in rows {
+        rows_code.push(r.code);
+        rows_kind.push(r.kind);
+        rows_name.push(r.name);
+        rows_note.push(r.note);
     }
     litedbmodel_runtime::generated::writable("Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_316), litedbmodel_runtime::generated::Param::from(ex_320), litedbmodel_runtime::generated::Param::from(ex_324), litedbmodel_runtime::generated::Param::from(ex_328)]; __v }, "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    if !((ex_0 as i64) == 0i64) {
+        litedbmodel_runtime::generated::write_sql("INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows_code), litedbmodel_runtime::generated::Param::from(rows_kind), litedbmodel_runtime::generated::Param::from(rows_name), litedbmodel_runtime::generated::Param::from(rows_note)]; __v }, "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
     Ok(())
 }
@@ -460,21 +456,18 @@ pub fn add(
 pub fn rename(
     rows: Vec<CodeName>,
 ) -> Result<(), BehaviorError> {
-    let mut ex_332 = Vec::with_capacity(rows.len());
-    for ex_331 in rows.iter() {
-        ex_332.push(ex_331.code.clone());
-    }
-    let mut ex_336 = Vec::with_capacity(rows.len());
-    for ex_335 in rows.iter() {
-        ex_336.push(ex_335.kind.clone());
-    }
-    let mut ex_340 = Vec::with_capacity(rows.len());
-    for ex_339 in rows.iter() {
-        ex_340.push(ex_339.name.clone());
+    let ex_0 = rows.len();
+    let mut rows_code = Vec::with_capacity(ex_0);
+    let mut rows_kind = Vec::with_capacity(ex_0);
+    let mut rows_name = Vec::with_capacity(ex_0);
+    for r in rows {
+        rows_code.push(r.code);
+        rows_kind.push(r.kind);
+        rows_name.push(r.name);
     }
     litedbmodel_runtime::generated::writable("Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_332), litedbmodel_runtime::generated::Param::from(ex_336), litedbmodel_runtime::generated::Param::from(ex_340)]; __v }, "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", 271i64, 3i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    if !((ex_0 as i64) == 0i64) {
+        litedbmodel_runtime::generated::write_sql("UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows_code), litedbmodel_runtime::generated::Param::from(rows_kind), litedbmodel_runtime::generated::Param::from(rows_name)]; __v }, "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", 271i64, 3i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
     Ok(())
 }
@@ -483,17 +476,16 @@ pub fn rename(
 pub fn setKinds(
     rows: Vec<CodeKind>,
 ) -> Result<(), BehaviorError> {
-    let mut ex_344 = Vec::with_capacity(rows.len());
-    for ex_343 in rows.iter() {
-        ex_344.push(ex_343.code.clone());
-    }
-    let mut ex_348 = Vec::with_capacity(rows.len());
-    for ex_347 in rows.iter() {
-        ex_348.push(ex_347.kind.clone());
+    let ex_0 = rows.len();
+    let mut rows_code = Vec::with_capacity(ex_0);
+    let mut rows_kind = Vec::with_capacity(ex_0);
+    for r in rows {
+        rows_code.push(r.code);
+        rows_kind.push(r.kind);
     }
     litedbmodel_runtime::generated::writable("Code.updateMany:code,kind,name,note;code!0,kind=1", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_344), litedbmodel_runtime::generated::Param::from(ex_348)]; __v }, "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", 193i64, 2i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    if !((ex_0 as i64) == 0i64) {
+        litedbmodel_runtime::generated::write_sql("UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows_code), litedbmodel_runtime::generated::Param::from(rows_kind)]; __v }, "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", 193i64, 2i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
     Ok(())
 }
@@ -505,17 +497,16 @@ pub fn addDocs(
     rows: Vec<NewDoc>,
 ) -> Result<(), BehaviorError> {
     litedbmodel_runtime::generated::write_sql("INSERT INTO tk_docs (doc, id) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(doc), litedbmodel_runtime::generated::Param::from(id)]; __v }, "Doc.create:id,doc;doc=0,id=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let mut ex_352 = Vec::with_capacity(rows.len());
-    for ex_351 in rows.iter() {
-        ex_352.push(ex_351.id);
-    }
-    let mut ex_356 = Vec::with_capacity(rows.len());
-    for ex_355 in rows.iter() {
-        ex_356.push(ex_355.doc.clone());
+    let ex_0 = rows.len();
+    let mut rows_id = Vec::with_capacity(ex_0);
+    let mut rows_doc = Vec::with_capacity(ex_0);
+    for r in rows {
+        rows_id.push(r.id);
+        rows_doc.push(r.doc);
     }
     litedbmodel_runtime::generated::writable("Doc.createMany:id,doc;id=1,doc=0", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_356), litedbmodel_runtime::generated::Param::from(ex_352)]; __v }, "Doc.createMany:id,doc;id=1,doc=0", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    if !((ex_0 as i64) == 0i64) {
+        litedbmodel_runtime::generated::write_sql("INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows_doc), litedbmodel_runtime::generated::Param::from(rows_id)]; __v }, "Doc.createMany:id,doc;id=1,doc=0", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
     Ok(())
 }
@@ -523,8 +514,8 @@ pub fn addDocs(
 #[rustfmt::skip]
 pub fn tagsAsText(
 ) -> Result<Vec<Tagged>, BehaviorError> {
-    let ex_359 = litedbmodel_runtime::generated::query::<Tagged>("SELECT id, tags FROM tk_tagged", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "Tagged.find:id,tags", " WHERE ", 30i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_9_FIELDS, _bc_read_9).map_err(bc_leaf_failure)?;
-    Ok(ex_359)
+    let rows = litedbmodel_runtime::generated::query::<Tagged>("SELECT id, tags FROM tk_tagged", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "Tagged.find:id,tags", " WHERE ", 30i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_TAGGED_FIELDS, _bc_read_Tagged).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
@@ -532,14 +523,14 @@ pub fn numbered(
     name: String,
     note: String,
 ) -> Result<Vec<Code>, BehaviorError> {
-    let ex_361 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_363 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(name), litedbmodel_runtime::generated::Param::from(note)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_365 = Vec::with_capacity(ex_363.len());
-    for ex_364 in ex_363.into_iter() {
-        ex_365.push(Code { code: ex_364.code, kind: ex_364.kind, name: ex_364.name, note: ex_364.note, _row: ex_361.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Code>("SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(name), litedbmodel_runtime::generated::Param::from(note)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_CODE_FIELDS, _bc_read__data_Code).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Code { code: r.code, kind: r.kind, name: r.name, note: r.note, _row: none.clone() });
     }
-    let ex_367 = litedbmodel_runtime::generated::joined::<Code>(ex_365, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
-    Ok(ex_367)
+    let rows = litedbmodel_runtime::generated::joined::<Code>(ex_1, "code,kind,name,note").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
@@ -555,165 +546,161 @@ pub fn renumber(
 pub fn _codeByCode(
     keys: Vec<String>,
 ) -> Result<Vec<Item>, BehaviorError> {
-    let ex_369 = litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_369)
+    let rows = litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeByCodeEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_370 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_2_FIELDS, _bc_read_2).map_err(bc_leaf_failure)?;
-    let mut ex_372 = Vec::with_capacity(ex_370.len());
-    for ex_371 in ex_370.into_iter() {
-        ex_372.push(_bc_Pair_int_string { a: ex_371._lm_n, b: ex_371.code });
+    let ex_0 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYCODE_FIELDS, _bc_read_ItemKeyCode).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(_bc_Pair_int_string { a: r._lm_n, b: r.code });
     }
-    Ok(ex_372)
+    Ok(ex_1)
 }
 
 #[rustfmt::skip]
 pub fn _codeByKind(
     keys: Vec<String>,
 ) -> Result<Vec<Item>, BehaviorError> {
-    let ex_375 = litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_375)
+    let rows = litedbmodel_runtime::generated::query::<Item>("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeByKindEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_376 = litedbmodel_runtime::generated::query::<ItemKeyKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_3_FIELDS, _bc_read_3).map_err(bc_leaf_failure)?;
-    let mut ex_378 = Vec::with_capacity(ex_376.len());
-    for ex_377 in ex_376.into_iter() {
-        ex_378.push(_bc_Pair_int_string { a: ex_377._lm_n, b: ex_377.kind });
+    let ex_0 = litedbmodel_runtime::generated::query::<ItemKeyKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYKIND_FIELDS, _bc_read_ItemKeyKind).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(_bc_Pair_int_string { a: r._lm_n, b: r.kind });
     }
-    Ok(ex_378)
+    Ok(ex_1)
 }
 
 #[rustfmt::skip]
 pub fn _codeByBoth(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<Item>, BehaviorError> {
-    let ex_381 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_382 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_383 = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_381), litedbmodel_runtime::generated::Param::from(ex_382)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_383)
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let rows = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeByBothEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_384 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_385 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_386 = litedbmodel_runtime::generated::query::<ItemKeyCodeKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_384), litedbmodel_runtime::generated::Param::from(ex_385)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_4_FIELDS, _bc_read_4).map_err(bc_leaf_failure)?;
-    let mut ex_388 = Vec::with_capacity(ex_386.len());
-    for ex_387 in ex_386.into_iter() {
-        ex_388.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_387._lm_n, b: _bc_Pair_string_string { a: ex_387.code, b: ex_387.kind } });
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_2 = litedbmodel_runtime::generated::query::<ItemKeyCodeKind>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYCODEKIND_FIELDS, _bc_read_ItemKeyCodeKind).map_err(bc_leaf_failure)?;
+    let mut ex_3 = Vec::with_capacity(ex_2.len());
+    for r in ex_2.into_iter() {
+        ex_3.push(_bc_Pair_int_N22__bc_Pair_string_string { a: r._lm_n, b: _bc_Pair_string_string { a: r.code, b: r.kind } });
     }
-    Ok(ex_388)
+    Ok(ex_3)
 }
 
 #[rustfmt::skip]
 pub fn _codeByText(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<Item>, BehaviorError> {
-    let ex_391 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_392 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_393 = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_391), litedbmodel_runtime::generated::Param::from(ex_392)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_393)
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let rows = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeByTextEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_394 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_395 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_396 = litedbmodel_runtime::generated::query::<ItemKeyNameNote>("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_394), litedbmodel_runtime::generated::Param::from(ex_395)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_5_FIELDS, _bc_read_5).map_err(bc_leaf_failure)?;
-    let mut ex_398 = Vec::with_capacity(ex_396.len());
-    for ex_397 in ex_396.into_iter() {
-        ex_398.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_397._lm_n, b: _bc_Pair_string_string { a: ex_397.name, b: ex_397.note } });
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_2 = litedbmodel_runtime::generated::query::<ItemKeyNameNote>("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYNAMENOTE_FIELDS, _bc_read_ItemKeyNameNote).map_err(bc_leaf_failure)?;
+    let mut ex_3 = Vec::with_capacity(ex_2.len());
+    for r in ex_2.into_iter() {
+        ex_3.push(_bc_Pair_int_N22__bc_Pair_string_string { a: r._lm_n, b: _bc_Pair_string_string { a: r.name, b: r.note } });
     }
-    Ok(ex_398)
+    Ok(ex_3)
 }
 
 #[rustfmt::skip]
 pub fn _codeFirst(
     keys: Vec<String>,
 ) -> Result<Vec<Item>, BehaviorError> {
-    let ex_401 = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_401)
+    let rows = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeFirstEqual(
     keys: Vec<String>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, String>>, BehaviorError> {
-    let ex_402 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_2_FIELDS, _bc_read_2).map_err(bc_leaf_failure)?;
-    let mut ex_404 = Vec::with_capacity(ex_402.len());
-    for ex_403 in ex_402.into_iter() {
-        ex_404.push(_bc_Pair_int_string { a: ex_403._lm_n, b: ex_403.code });
+    let ex_0 = litedbmodel_runtime::generated::query::<ItemKeyCode>("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYCODE_FIELDS, _bc_read_ItemKeyCode).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(_bc_Pair_int_string { a: r._lm_n, b: r.code });
     }
-    Ok(ex_404)
+    Ok(ex_1)
 }
 
 #[rustfmt::skip]
 pub fn _codeFirstOfBoth(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<Item>, BehaviorError> {
-    let ex_407 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_408 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_409 = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_407), litedbmodel_runtime::generated::Param::from(ex_408)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    Ok(ex_409)
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let rows = litedbmodel_runtime::generated::query::<Item>("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEM_FIELDS, _bc_read_Item).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeFirstOfBothEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_410 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_411 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_412 = litedbmodel_runtime::generated::query::<ItemKeyKindName>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_410), litedbmodel_runtime::generated::Param::from(ex_411)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_6_FIELDS, _bc_read_6).map_err(bc_leaf_failure)?;
-    let mut ex_414 = Vec::with_capacity(ex_412.len());
-    for ex_413 in ex_412.into_iter() {
-        ex_414.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_413._lm_n, b: _bc_Pair_string_string { a: ex_413.kind, b: ex_413.name } });
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_2 = litedbmodel_runtime::generated::query::<ItemKeyKindName>("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_ITEMKEYKINDNAME_FIELDS, _bc_read_ItemKeyKindName).map_err(bc_leaf_failure)?;
+    let mut ex_3 = Vec::with_capacity(ex_2.len());
+    for r in ex_2.into_iter() {
+        ex_3.push(_bc_Pair_int_N22__bc_Pair_string_string { a: r._lm_n, b: _bc_Pair_string_string { a: r.kind, b: r.name } });
     }
-    Ok(ex_414)
+    Ok(ex_3)
 }
 
 #[rustfmt::skip]
 pub fn _codeNewItems(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<NewItem>, BehaviorError> {
-    let ex_417 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_418 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_419 = litedbmodel_runtime::generated::query::<NewItem>("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_417), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_418), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from("new".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_7_FIELDS, _bc_read_7).map_err(bc_leaf_failure)?;
-    Ok(ex_419)
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let rows = litedbmodel_runtime::generated::query::<NewItem>("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_1), litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from("new".to_string())]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_NEWITEM_FIELDS, _bc_read_NewItem).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _codeNewItemsEqual(
     keys: Vec<litedbmodel_runtime::generated::_Pair<String, String>>,
 ) -> Result<Vec<litedbmodel_runtime::generated::_Pair<i64, litedbmodel_runtime::generated::_Pair<String, String>>>, BehaviorError> {
-    let ex_420 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_421 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_422 = litedbmodel_runtime::generated::query::<NewItemKeyCodeKind>("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_420), litedbmodel_runtime::generated::Param::from(ex_421)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_8_FIELDS, _bc_read_8).map_err(bc_leaf_failure)?;
-    let mut ex_424 = Vec::with_capacity(ex_422.len());
-    for ex_423 in ex_422.into_iter() {
-        ex_424.push(_bc_Pair_int_N22__bc_Pair_string_string { a: ex_423._lm_n, b: _bc_Pair_string_string { a: ex_423.code, b: ex_423.kind } });
+    let ex_0 = litedbmodel_runtime::generated::firsts::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<String, String>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_2 = litedbmodel_runtime::generated::query::<NewItemKeyCodeKind>("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from("new".to_string()), litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_NEWITEMKEYCODEKIND_FIELDS, _bc_read_NewItemKeyCodeKind).map_err(bc_leaf_failure)?;
+    let mut ex_3 = Vec::with_capacity(ex_2.len());
+    for r in ex_2.into_iter() {
+        ex_3.push(_bc_Pair_int_N22__bc_Pair_string_string { a: r._lm_n, b: _bc_Pair_string_string { a: r.code, b: r.kind } });
     }
-    Ok(ex_424)
+    Ok(ex_3)
 }
 
 #[rustfmt::skip]
-fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String), external: bool) -> BehaviorError {
-    let message = if external && expected == "int" && actual == "number" {
-        format!("{field}: expected int, got a number outside ±(2^53-1) or with a fraction")
-    } else {
-        format!("{field}: expected {expected}, got {actual}")
-    };
+fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String)) -> BehaviorError {
+    let message = format!("{field}: expected {expected}, got {actual}");
     let mut err = BehaviorError::new("TYPE_MISMATCH", format!("{model}: {message}"));
     err.detail = Some(Box::new(ErrorDetail {
         kind: Some(ErrorKind::TypeMismatch), model: Some(model.into()), field: Some(field.into()), expected_type: Some(expected.into()),

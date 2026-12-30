@@ -23,40 +23,6 @@ _bc_len = len
 
 
 @_bc_dataclass(slots=True)
-class _CastColumns:
-    bool: list[str] | None = None
-    passthrough: list[str] | None = None
-    text: list[str] | None = None
-
-@_bc_dataclass(slots=True)
-class _CapGuard:
-    limit: int
-    relation: str
-    model: str | None = None
-
-@_bc_dataclass(slots=True)
-class _PartItem:
-    params: list[object | None]
-    skipped: bool
-    sql: str
-
-@_bc_dataclass(slots=True)
-class _StatementPart:
-    items: list[_PartItem]
-    join: str
-    lead: str
-    needed: bool
-    tail: str
-    tailParams: list[object | None]
-
-@_bc_dataclass(slots=True)
-class _ExecOptions:
-    cast: _CastColumns | None = None
-    db: str | None = None
-    guard: _CapGuard | None = None
-    parts: list[_StatementPart] | None = None
-
-@_bc_dataclass(slots=True)
 class _Pair[A, B]:
     a: A
     b: B
@@ -64,22 +30,6 @@ class _Pair[A, B]:
 @_bc_dataclass(slots=True)
 class _UserKey:
     id: int
-
-@_bc_dataclass(slots=True)
-class _KeyRead:
-    params: list[object | None]
-    sql: str
-    tail: str
-
-@_bc_dataclass(slots=True)
-class _WrittenKeys:
-    anchorSql: str
-    counted: bool
-    idColumn: str
-    skipsDuplicate: bool
-    after: _KeyRead | None = None
-    before: _KeyRead | None = None
-    duplicates: _KeyRead | None = None
 
 @_bc_dataclass(slots=True)
 class UserPkeyResult:
@@ -154,10 +104,16 @@ def _bc_read_error(e):
     return _bc_builtins.all(_bc_builtins.isinstance(d.get(k), _bc_builtins.str) for k in keys)
 
 
-_bc_read0_fields = {"model": "User", "columns": (("id", "int",), ("email", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},),)}
-def _bc_read0(rows, pos):
+_bc_read__behaviors_mysql_rows_User_fields = {"model": "User", "columns": (("id", "int",), ("email", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_mysql_rows_User(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("User", "id", "int", v0)
+            out.append(_behaviors_mysql_rows.User(id=v0, email=v1, name=v2))
+        return out
     if p0 is None: raise _bc_missing("User", "id", "int")
     out = []
     for row in rows:
@@ -176,10 +132,16 @@ def _bc_read0(rows, pos):
     return out
 
 
-_bc_read1_fields = {"model": "Post", "columns": (("id", "int",), ("title", {"nullable": "string", "optional": False},), ("content", {"nullable": "string", "optional": False},), ("published", {"nullable": "int", "optional": False},), ("author_id", {"nullable": "int", "optional": False},), ("created_at", {"nullable": "string", "optional": False},),)}
-def _bc_read1(rows, pos):
+_bc_read__behaviors_mysql_rows_Post_fields = {"model": "Post", "columns": (("id", "int",), ("title", {"nullable": "string", "optional": False},), ("content", {"nullable": "string", "optional": False},), ("published", {"nullable": "int", "optional": False},), ("author_id", {"nullable": "int", "optional": False},), ("created_at", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_mysql_rows_Post(rows, pos):
     if not rows: return []
     p0, p1, p2, p3, p4, p5, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and p3 == 3 and p4 == 4 and p5 == 5 and _bc_len(rows[0]) == 6:
+        out = []
+        for v0, v1, v2, v3, v4, v5 in rows:
+            if v0 is None: raise _bc_mismatch("Post", "id", "int", v0)
+            out.append(_behaviors_mysql_rows.Post(id=v0, title=v1, content=v2, published=v3, author_id=v4, created_at=v5))
+        return out
     if p0 is None: raise _bc_missing("Post", "id", "int")
     out = []
     for row in rows:
@@ -204,10 +166,16 @@ def _bc_read1(rows, pos):
     return out
 
 
-_bc_read2_fields = {"model": "Comment", "columns": (("id", "int",), ("body", {"nullable": "string", "optional": False},), ("post_id", {"nullable": "int", "optional": False},),)}
-def _bc_read2(rows, pos):
+_bc_read__behaviors_mysql_rows_Comment_fields = {"model": "Comment", "columns": (("id", "int",), ("body", {"nullable": "string", "optional": False},), ("post_id", {"nullable": "int", "optional": False},),)}
+def _bc_read__behaviors_mysql_rows_Comment(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("Comment", "id", "int", v0)
+            out.append(_behaviors_mysql_rows.Comment(id=v0, body=v1, post_id=v2))
+        return out
     if p0 is None: raise _bc_missing("Comment", "id", "int")
     out = []
     for row in rows:
@@ -226,10 +194,17 @@ def _bc_read2(rows, pos):
     return out
 
 
-_bc_read3_fields = {"model": "TenantUser", "columns": (("tenant_id", "int",), ("user_id", "int",), ("name", {"nullable": "string", "optional": False},),)}
-def _bc_read3(rows, pos):
+_bc_read__behaviors_mysql_rows_TenantUser_fields = {"model": "TenantUser", "columns": (("tenant_id", "int",), ("user_id", "int",), ("name", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_mysql_rows_TenantUser(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("TenantUser", "tenant_id", "int", v0)
+            if v1 is None: raise _bc_mismatch("TenantUser", "user_id", "int", v1)
+            out.append(_behaviors_mysql_rows.TenantUser(tenant_id=v0, user_id=v1, name=v2))
+        return out
     if p0 is None: raise _bc_missing("TenantUser", "tenant_id", "int")
     if p1 is None: raise _bc_missing("TenantUser", "user_id", "int")
     out = []
@@ -251,10 +226,17 @@ def _bc_read3(rows, pos):
     return out
 
 
-_bc_read4_fields = {"model": "TenantPost", "columns": (("tenant_id", "int",), ("post_id", "int",), ("user_id", {"nullable": "int", "optional": False},), ("title", {"nullable": "string", "optional": False},),)}
-def _bc_read4(rows, pos):
+_bc_read__behaviors_mysql_rows_TenantPost_fields = {"model": "TenantPost", "columns": (("tenant_id", "int",), ("post_id", "int",), ("user_id", {"nullable": "int", "optional": False},), ("title", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_mysql_rows_TenantPost(rows, pos):
     if not rows: return []
     p0, p1, p2, p3, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and p3 == 3 and _bc_len(rows[0]) == 4:
+        out = []
+        for v0, v1, v2, v3 in rows:
+            if v0 is None: raise _bc_mismatch("TenantPost", "tenant_id", "int", v0)
+            if v1 is None: raise _bc_mismatch("TenantPost", "post_id", "int", v1)
+            out.append(_behaviors_mysql_rows.TenantPost(tenant_id=v0, post_id=v1, user_id=v2, title=v3))
+        return out
     if p0 is None: raise _bc_missing("TenantPost", "tenant_id", "int")
     if p1 is None: raise _bc_missing("TenantPost", "post_id", "int")
     out = []
@@ -278,10 +260,17 @@ def _bc_read4(rows, pos):
     return out
 
 
-_bc_read5_fields = {"model": "TenantComment", "columns": (("tenant_id", "int",), ("comment_id", "int",), ("post_id", {"nullable": "int", "optional": False},), ("body", {"nullable": "string", "optional": False},),)}
-def _bc_read5(rows, pos):
+_bc_read__behaviors_mysql_rows_TenantComment_fields = {"model": "TenantComment", "columns": (("tenant_id", "int",), ("comment_id", "int",), ("post_id", {"nullable": "int", "optional": False},), ("body", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_mysql_rows_TenantComment(rows, pos):
     if not rows: return []
     p0, p1, p2, p3, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and p3 == 3 and _bc_len(rows[0]) == 4:
+        out = []
+        for v0, v1, v2, v3 in rows:
+            if v0 is None: raise _bc_mismatch("TenantComment", "tenant_id", "int", v0)
+            if v1 is None: raise _bc_mismatch("TenantComment", "comment_id", "int", v1)
+            out.append(_behaviors_mysql_rows.TenantComment(tenant_id=v0, comment_id=v1, post_id=v2, body=v3))
+        return out
     if p0 is None: raise _bc_missing("TenantComment", "tenant_id", "int")
     if p1 is None: raise _bc_missing("TenantComment", "comment_id", "int")
     out = []
@@ -305,10 +294,16 @@ def _bc_read5(rows, pos):
     return out
 
 
-_bc_read6_fields = {"model": "_UserKey", "columns": (("id", "int",),)}
-def _bc_read6(rows, pos):
+_bc_read_UserKey_fields = {"model": "_UserKey", "columns": (("id", "int",),)}
+def _bc_read_UserKey(rows, pos):
     if not rows: return []
     p0, = pos
+    if p0 == 0 and _bc_len(rows[0]) == 1:
+        out = []
+        for v0, in rows:
+            if v0 is None: raise _bc_mismatch("_UserKey", "id", "int", v0)
+            out.append(_UserKey(v0))
+        return out
     if p0 is None: raise _bc_missing("_UserKey", "id", "int")
     out = []
     for row in rows:
@@ -325,364 +320,329 @@ def _bc_read6(rows, pos):
 
 def find_all() -> list[_behaviors_mysql_rows.User]:
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "User.find:id,email,name", " WHERE ", 29, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query_rows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "User.find:id,email,name", " WHERE ", 29, 0, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 def filter_paginate_sort(published: int) -> list[_behaviors_mysql_rows.Post]:
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [published], "Post.find:id,title,content,published,author_id,created_at", " AND ", 49, 1, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query_rows("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [published], "Post.find:id,title,content,published,author_id,created_at", " AND ", 49, 1, None, _bc_read__behaviors_mysql_rows_Post_fields, _bc_read__behaviors_mysql_rows_Post)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 def find_first(name: str) -> _behaviors_mysql_rows.User | None:
-    # const rowList → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "User.findOne:id,email,name", " AND ", 47, 1, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rowList = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "User.findOne:id,email,name", " AND ", 47, 1, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
     try:
-        _bc_v4 = _bc_leaf_first(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    return _bc_v4
+        row = _bc_leaf_first(rowList)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return row
 
 
 def find_unique(email: str) -> _behaviors_mysql_rows.User | None:
-    # const rowList → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "User.findOne:id,email,name", " AND ", 45, 1, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rowList = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "User.findOne:id,email,name", " AND ", 45, 1, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
     try:
-        _bc_v4 = _bc_leaf_first(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    return _bc_v4
+        row = _bc_leaf_first(rowList)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return row
 
 
 def nested_find_all(parents: int) -> list[_behaviors_mysql_rows.User]:
-    # const users → _bc_v3
     try:
-        _bc_v1 = _bc_leaf_page_count("LIMIT", parents)
+        _bc_v0 = _bc_leaf_page_count("LIMIT", parents)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    try:
+        users = _bc_leaf_query_rows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [_bc_v0], "User.find:id,email,name", " WHERE ", 29, 0, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
     except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    try:
-        _bc_v3 = _bc_leaf_query_rows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [_bc_v1], "User.find:id,email,name", " WHERE ", 29, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
+        if _bc_read_error(_bc_v2):
+            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    # const postsParentKeys → _bc_v7
-    _bc_v7 = []
-    for _bc_v6 in _bc_v3:
-        _bc_v7.append(_bc_v6.id)
-    # const postsKeys → _bc_v9
+            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
+        raise _bc_op_failed(_bc_v2) from _bc_v2
+    postsParentKeys = []
+    for r in users:
+        postsParentKeys.append(r.id)
     try:
-        _bc_v9 = _bc_leaf_distinct(_bc_v7)
-    except Exception as _bc_v10:
-        raise _bc_op_failed(_bc_v10) from _bc_v10
-    # const posts → _bc_v11
-    _bc_v12 = _bc_len(_bc_v9)
-    if (_bc_v12 == 0):
-        _bc_v13 = []
+        postsKeys = _bc_leaf_distinct(postsParentKeys)
+    except Exception as _bc_v3:
+        raise _bc_op_failed(_bc_v3) from _bc_v3
+    _bc_v4 = _bc_len(postsKeys)
+    if (_bc_v4 == 0):
+        posts = []
     else:
         try:
-            _bc_v15 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [_bc_v9], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v16:
-            if _bc_read_error(_bc_v16):
-                if _bc_builtins.isinstance(_bc_v16, BehaviorError):
+            _bc_v6 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [postsKeys], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Post_fields, _bc_read__behaviors_mysql_rows_Post)
+        except Exception as _bc_v7:
+            if _bc_read_error(_bc_v7):
+                if _bc_builtins.isinstance(_bc_v7, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v16.code, _bc_builtins.str(_bc_v16), _bc_v16.detail) from _bc_v16
-            raise _bc_op_failed(_bc_v16) from _bc_v16
-        _bc_v13 = _bc_v15
-    _bc_v11 = _bc_v13
-    _bc_v19 = []
-    for _bc_v18 in _bc_v11:
-        _bc_v19.append(_bc_v18.author_id)
+                raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
+            raise _bc_op_failed(_bc_v7) from _bc_v7
+        posts = _bc_v6
+    _bc_v8 = []
+    for p_r in posts:
+        _bc_v8.append(p_r.author_id)
     try:
-        _bc_v20 = _bc_leaf_loaded_many_keyed(_bc_v3, "posts", _bc_v11, _bc_v19, _bc_v9)
-    except Exception as _bc_v21:
-        raise _bc_op_failed(_bc_v21) from _bc_v21
-    return _bc_v20
+        usersWithPosts = _bc_leaf_loaded_many_keyed(users, "posts", posts, _bc_v8, postsKeys)
+    except Exception as _bc_v9:
+        raise _bc_op_failed(_bc_v9) from _bc_v9
+    return usersWithPosts
 
 
 def nested_find_first(name: str) -> _behaviors_mysql_rows.User | None:
-    # const userList → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "User.findOne:id,email,name", " AND ", 47, 1, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        userList = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "User.findOne:id,email,name", " AND ", 47, 1, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const userRow → _bc_v4
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
     try:
-        _bc_v4 = _bc_leaf_first(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    # const posts → _bc_v6
-    if (_bc_v4 is None):
-        _bc_v7 = []
+        userRow = _bc_leaf_first(userList)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    if (userRow is None):
+        posts = []
     else:
         try:
-            _bc_v8 = _bc_leaf_query_rows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [_bc_v4.id], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v9:
-            if _bc_read_error(_bc_v9):
-                if _bc_builtins.isinstance(_bc_v9, BehaviorError):
+            _bc_v2 = _bc_leaf_query_rows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [userRow.id], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Post_fields, _bc_read__behaviors_mysql_rows_Post)
+        except Exception as _bc_v3:
+            if _bc_read_error(_bc_v3):
+                if _bc_builtins.isinstance(_bc_v3, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v9.code, _bc_builtins.str(_bc_v9), _bc_v9.detail) from _bc_v9
-            raise _bc_op_failed(_bc_v9) from _bc_v9
-        _bc_v7 = _bc_v8
-    _bc_v6 = _bc_v7
-    if (_bc_v4 is None):
-        _bc_v11 = None
+                raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
+            raise _bc_op_failed(_bc_v3) from _bc_v3
+        posts = _bc_v2
+    if (userRow is None):
+        userRowLoaded = None
     else:
         try:
-            _bc_v12 = _bc_leaf_loaded_one_keyed(_bc_v4, "posts", _bc_v6, _bc_v4.id)
-        except Exception as _bc_v13:
-            raise _bc_op_failed(_bc_v13) from _bc_v13
-        _bc_v11 = _bc_v12
-    return _bc_v11
+            _bc_v4 = _bc_leaf_loaded_one_keyed(userRow, "posts", posts, userRow.id)
+        except Exception as _bc_v5:
+            raise _bc_op_failed(_bc_v5) from _bc_v5
+        userRowLoaded = _bc_v4
+    return userRowLoaded
 
 
 def nested_find_unique(email: str) -> _behaviors_mysql_rows.User | None:
-    # const userList → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "User.findOne:id,email,name", " AND ", 45, 1, None, _bc_read0_fields, _bc_read0)
+        userList = _bc_leaf_query_rows("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "User.findOne:id,email,name", " AND ", 45, 1, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
+                raise
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    try:
+        userRow = _bc_leaf_first(userList)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    if (userRow is None):
+        posts = []
+    else:
+        try:
+            _bc_v2 = _bc_leaf_query_rows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [userRow.id], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Post_fields, _bc_read__behaviors_mysql_rows_Post)
+        except Exception as _bc_v3:
+            if _bc_read_error(_bc_v3):
+                if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
+            raise _bc_op_failed(_bc_v3) from _bc_v3
+        posts = _bc_v2
+    if (userRow is None):
+        userRowLoaded = None
+    else:
+        try:
+            _bc_v4 = _bc_leaf_loaded_one_keyed(userRow, "posts", posts, userRow.id)
+        except Exception as _bc_v5:
+            raise _bc_op_failed(_bc_v5) from _bc_v5
+        userRowLoaded = _bc_v4
+    return userRowLoaded
+
+
+def nested_relations(parents: int) -> list[_behaviors_mysql_rows.User]:
+    try:
+        _bc_v0 = _bc_leaf_page_count("LIMIT", parents)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    try:
+        users = _bc_leaf_query_rows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [_bc_v0], "User.find:id,email,name", " WHERE ", 29, 0, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
                 raise
             raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const userRow → _bc_v4
+    postsParentKeys = []
+    for r in users:
+        postsParentKeys.append(r.id)
     try:
-        _bc_v4 = _bc_leaf_first(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    # const posts → _bc_v6
-    if (_bc_v4 is None):
-        _bc_v7 = []
+        postsKeys = _bc_leaf_distinct(postsParentKeys)
+    except Exception as _bc_v3:
+        raise _bc_op_failed(_bc_v3) from _bc_v3
+    _bc_v4 = _bc_len(postsKeys)
+    if (_bc_v4 == 0):
+        posts = []
     else:
         try:
-            _bc_v8 = _bc_leaf_query_rows("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [_bc_v4.id], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v9:
-            if _bc_read_error(_bc_v9):
-                if _bc_builtins.isinstance(_bc_v9, BehaviorError):
+            _bc_v6 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [postsKeys], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Post_fields, _bc_read__behaviors_mysql_rows_Post)
+        except Exception as _bc_v7:
+            if _bc_read_error(_bc_v7):
+                if _bc_builtins.isinstance(_bc_v7, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v9.code, _bc_builtins.str(_bc_v9), _bc_v9.detail) from _bc_v9
-            raise _bc_op_failed(_bc_v9) from _bc_v9
-        _bc_v7 = _bc_v8
-    _bc_v6 = _bc_v7
-    if (_bc_v4 is None):
-        _bc_v11 = None
+                raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
+            raise _bc_op_failed(_bc_v7) from _bc_v7
+        posts = _bc_v6
+    commentsParentKeys = []
+    for p_r in posts:
+        commentsParentKeys.append(p_r.id)
+    try:
+        commentsKeys = _bc_leaf_distinct(commentsParentKeys)
+    except Exception as _bc_v8:
+        raise _bc_op_failed(_bc_v8) from _bc_v8
+    _bc_v9 = _bc_len(commentsKeys)
+    if (_bc_v9 == 0):
+        comments = []
     else:
         try:
-            _bc_v12 = _bc_leaf_loaded_one_keyed(_bc_v4, "posts", _bc_v6, _bc_v4.id)
-        except Exception as _bc_v13:
-            raise _bc_op_failed(_bc_v13) from _bc_v13
-        _bc_v11 = _bc_v12
-    return _bc_v11
-
-
-def nested_relations(parents: int) -> list[_behaviors_mysql_rows.User]:
-    # const users → _bc_v3
-    try:
-        _bc_v1 = _bc_leaf_page_count("LIMIT", parents)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    try:
-        _bc_v3 = _bc_leaf_query_rows("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", [_bc_v1], "User.find:id,email,name", " WHERE ", 29, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
-                raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    # const postsParentKeys → _bc_v7
-    _bc_v7 = []
-    for _bc_v6 in _bc_v3:
-        _bc_v7.append(_bc_v6.id)
-    # const postsKeys → _bc_v9
-    try:
-        _bc_v9 = _bc_leaf_distinct(_bc_v7)
-    except Exception as _bc_v10:
-        raise _bc_op_failed(_bc_v10) from _bc_v10
-    # const posts → _bc_v11
-    _bc_v12 = _bc_len(_bc_v9)
-    if (_bc_v12 == 0):
-        _bc_v13 = []
-    else:
-        try:
-            _bc_v15 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [_bc_v9], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v16:
-            if _bc_read_error(_bc_v16):
-                if _bc_builtins.isinstance(_bc_v16, BehaviorError):
+            _bc_v11 = _bc_leaf_query("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [commentsKeys], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Comment_fields, _bc_read__behaviors_mysql_rows_Comment)
+        except Exception as _bc_v12:
+            if _bc_read_error(_bc_v12):
+                if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v16.code, _bc_builtins.str(_bc_v16), _bc_v16.detail) from _bc_v16
-            raise _bc_op_failed(_bc_v16) from _bc_v16
-        _bc_v13 = _bc_v15
-    _bc_v11 = _bc_v13
-    # const commentsParentKeys → _bc_v19
-    _bc_v19 = []
-    for _bc_v18 in _bc_v11:
-        _bc_v19.append(_bc_v18.id)
-    # const commentsKeys → _bc_v21
+                raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+            raise _bc_op_failed(_bc_v12) from _bc_v12
+        comments = _bc_v11
+    _bc_v13 = []
+    for p_p_r in comments:
+        _bc_v13.append(p_p_r.post_id)
     try:
-        _bc_v21 = _bc_leaf_distinct(_bc_v19)
-    except Exception as _bc_v22:
-        raise _bc_op_failed(_bc_v22) from _bc_v22
-    # const comments → _bc_v23
-    _bc_v24 = _bc_len(_bc_v21)
-    if (_bc_v24 == 0):
-        _bc_v25 = []
-    else:
-        try:
-            _bc_v27 = _bc_leaf_query("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [_bc_v21], "", "", 0, 0, None, _bc_read2_fields, _bc_read2)
-        except Exception as _bc_v28:
-            if _bc_read_error(_bc_v28):
-                if _bc_builtins.isinstance(_bc_v28, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v28.code, _bc_builtins.str(_bc_v28), _bc_v28.detail) from _bc_v28
-            raise _bc_op_failed(_bc_v28) from _bc_v28
-        _bc_v25 = _bc_v27
-    _bc_v23 = _bc_v25
-    # const postsWithComments → _bc_v32
-    _bc_v31 = []
-    for _bc_v30 in _bc_v23:
-        _bc_v31.append(_bc_v30.post_id)
+        postsWithComments = _bc_leaf_loaded_many_keyed(posts, "comments", comments, _bc_v13, commentsKeys)
+    except Exception as _bc_v14:
+        raise _bc_op_failed(_bc_v14) from _bc_v14
+    _bc_v15 = []
+    for p_p_p_r in postsWithComments:
+        _bc_v15.append(p_p_p_r.author_id)
     try:
-        _bc_v32 = _bc_leaf_loaded_many_keyed(_bc_v11, "comments", _bc_v23, _bc_v31, _bc_v21)
-    except Exception as _bc_v33:
-        raise _bc_op_failed(_bc_v33) from _bc_v33
-    _bc_v36 = []
-    for _bc_v35 in _bc_v32:
-        _bc_v36.append(_bc_v35.author_id)
-    try:
-        _bc_v37 = _bc_leaf_loaded_many_keyed(_bc_v3, "posts", _bc_v32, _bc_v36, _bc_v9)
-    except Exception as _bc_v38:
-        raise _bc_op_failed(_bc_v38) from _bc_v38
-    return _bc_v37
+        usersWithPosts = _bc_leaf_loaded_many_keyed(users, "posts", postsWithComments, _bc_v15, postsKeys)
+    except Exception as _bc_v16:
+        raise _bc_op_failed(_bc_v16) from _bc_v16
+    return usersWithPosts
 
 
 def composite_relations(parents: int) -> list[_behaviors_mysql_rows.TenantUser]:
-    # const users → _bc_v3
     try:
-        _bc_v1 = _bc_leaf_page_count("LIMIT", parents)
+        _bc_v0 = _bc_leaf_page_count("LIMIT", parents)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    try:
+        users = _bc_leaf_query_rows("SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", [_bc_v0], "TenantUser.find:tenant_id,user_id,name", " WHERE ", 36, 0, None, _bc_read__behaviors_mysql_rows_TenantUser_fields, _bc_read__behaviors_mysql_rows_TenantUser)
     except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    try:
-        _bc_v3 = _bc_leaf_query_rows("SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", [_bc_v1], "TenantUser.find:tenant_id,user_id,name", " WHERE ", 36, 0, None, _bc_read3_fields, _bc_read3)
-    except Exception as _bc_v4:
-        if _bc_read_error(_bc_v4):
-            if _bc_builtins.isinstance(_bc_v4, BehaviorError):
+        if _bc_read_error(_bc_v2):
+            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v4.code, _bc_builtins.str(_bc_v4), _bc_v4.detail) from _bc_v4
-        raise _bc_op_failed(_bc_v4) from _bc_v4
-    # const postsParentKeys → _bc_v7
-    _bc_v7 = []
-    for _bc_v6 in _bc_v3:
-        _bc_v7.append(_Pair(_bc_v6.tenant_id, _bc_v6.user_id))
-    # const postsKeys → _bc_v9
+            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
+        raise _bc_op_failed(_bc_v2) from _bc_v2
+    postsParentKeys = []
+    for r in users:
+        postsParentKeys.append(_Pair(r.tenant_id, r.user_id))
     try:
-        _bc_v9 = _bc_leaf_distinct(_bc_v7)
-    except Exception as _bc_v10:
-        raise _bc_op_failed(_bc_v10) from _bc_v10
-    # const posts → _bc_v11
-    _bc_v12 = _bc_len(_bc_v9)
-    if (_bc_v12 == 0):
-        _bc_v13 = []
+        postsKeys = _bc_leaf_distinct(postsParentKeys)
+    except Exception as _bc_v3:
+        raise _bc_op_failed(_bc_v3) from _bc_v3
+    _bc_v4 = _bc_len(postsKeys)
+    if (_bc_v4 == 0):
+        posts = []
     else:
         try:
-            _bc_v14 = _bc_leaf_firsts(_bc_v9)
-        except Exception as _bc_v15:
-            raise _bc_op_failed(_bc_v15) from _bc_v15
+            _bc_v5 = _bc_leaf_firsts(postsKeys)
+        except Exception as _bc_v6:
+            raise _bc_op_failed(_bc_v6) from _bc_v6
         try:
-            _bc_v17 = _bc_leaf_seconds(_bc_v9)
-        except Exception as _bc_v18:
-            raise _bc_op_failed(_bc_v18) from _bc_v18
+            _bc_v8 = _bc_leaf_seconds(postsKeys)
+        except Exception as _bc_v9:
+            raise _bc_op_failed(_bc_v9) from _bc_v9
         try:
-            _bc_v20 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", [_bc_v14, _bc_v17], "", "", 0, 0, None, _bc_read4_fields, _bc_read4)
-        except Exception as _bc_v21:
-            if _bc_read_error(_bc_v21):
-                if _bc_builtins.isinstance(_bc_v21, BehaviorError):
+            _bc_v11 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", [_bc_v5, _bc_v8], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_TenantPost_fields, _bc_read__behaviors_mysql_rows_TenantPost)
+        except Exception as _bc_v12:
+            if _bc_read_error(_bc_v12):
+                if _bc_builtins.isinstance(_bc_v12, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v21.code, _bc_builtins.str(_bc_v21), _bc_v21.detail) from _bc_v21
-            raise _bc_op_failed(_bc_v21) from _bc_v21
-        _bc_v13 = _bc_v20
-    _bc_v11 = _bc_v13
-    # const commentsParentKeys → _bc_v24
-    _bc_v24 = []
-    for _bc_v23 in _bc_v11:
-        _bc_v24.append(_Pair(_bc_v23.tenant_id, _bc_v23.post_id))
-    # const commentsKeys → _bc_v26
+                raise BehaviorError(_bc_v12.code, _bc_builtins.str(_bc_v12), _bc_v12.detail) from _bc_v12
+            raise _bc_op_failed(_bc_v12) from _bc_v12
+        posts = _bc_v11
+    commentsParentKeys = []
+    for p_r in posts:
+        commentsParentKeys.append(_Pair(p_r.tenant_id, p_r.post_id))
     try:
-        _bc_v26 = _bc_leaf_distinct(_bc_v24)
-    except Exception as _bc_v27:
-        raise _bc_op_failed(_bc_v27) from _bc_v27
-    # const comments → _bc_v28
-    _bc_v29 = _bc_len(_bc_v26)
-    if (_bc_v29 == 0):
-        _bc_v30 = []
+        commentsKeys = _bc_leaf_distinct(commentsParentKeys)
+    except Exception as _bc_v13:
+        raise _bc_op_failed(_bc_v13) from _bc_v13
+    _bc_v14 = _bc_len(commentsKeys)
+    if (_bc_v14 == 0):
+        comments = []
     else:
         try:
-            _bc_v31 = _bc_leaf_firsts(_bc_v26)
-        except Exception as _bc_v32:
-            raise _bc_op_failed(_bc_v32) from _bc_v32
+            _bc_v15 = _bc_leaf_firsts(commentsKeys)
+        except Exception as _bc_v16:
+            raise _bc_op_failed(_bc_v16) from _bc_v16
         try:
-            _bc_v34 = _bc_leaf_seconds(_bc_v26)
-        except Exception as _bc_v35:
-            raise _bc_op_failed(_bc_v35) from _bc_v35
+            _bc_v18 = _bc_leaf_seconds(commentsKeys)
+        except Exception as _bc_v19:
+            raise _bc_op_failed(_bc_v19) from _bc_v19
         try:
-            _bc_v37 = _bc_leaf_query("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", [_bc_v31, _bc_v34], "", "", 0, 0, None, _bc_read5_fields, _bc_read5)
-        except Exception as _bc_v38:
-            if _bc_read_error(_bc_v38):
-                if _bc_builtins.isinstance(_bc_v38, BehaviorError):
+            _bc_v21 = _bc_leaf_query("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", [_bc_v15, _bc_v18], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_TenantComment_fields, _bc_read__behaviors_mysql_rows_TenantComment)
+        except Exception as _bc_v22:
+            if _bc_read_error(_bc_v22):
+                if _bc_builtins.isinstance(_bc_v22, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v38.code, _bc_builtins.str(_bc_v38), _bc_v38.detail) from _bc_v38
-            raise _bc_op_failed(_bc_v38) from _bc_v38
-        _bc_v30 = _bc_v37
-    _bc_v28 = _bc_v30
-    # const postsWithComments → _bc_v43
-    _bc_v41 = []
-    for _bc_v40 in _bc_v28:
-        _bc_v41.append((None if (_bc_v40.post_id is None) else _Pair(_bc_v40.tenant_id, _bc_v40.post_id)))
+                raise BehaviorError(_bc_v22.code, _bc_builtins.str(_bc_v22), _bc_v22.detail) from _bc_v22
+            raise _bc_op_failed(_bc_v22) from _bc_v22
+        comments = _bc_v21
+    _bc_v23 = []
+    for p_p_r in comments:
+        _bc_v23.append((None if (p_p_r.post_id is None) else _Pair(p_p_r.tenant_id, p_p_r.post_id)))
     try:
-        _bc_v43 = _bc_leaf_loaded_many_keyed(_bc_v11, "comments", _bc_v28, _bc_v41, _bc_v26)
-    except Exception as _bc_v44:
-        raise _bc_op_failed(_bc_v44) from _bc_v44
-    _bc_v47 = []
-    for _bc_v46 in _bc_v43:
-        _bc_v47.append((None if (_bc_v46.user_id is None) else _Pair(_bc_v46.tenant_id, _bc_v46.user_id)))
+        postsWithComments = _bc_leaf_loaded_many_keyed(posts, "comments", comments, _bc_v23, commentsKeys)
+    except Exception as _bc_v25:
+        raise _bc_op_failed(_bc_v25) from _bc_v25
+    _bc_v26 = []
+    for p_p_p_r in postsWithComments:
+        _bc_v26.append((None if (p_p_p_r.user_id is None) else _Pair(p_p_p_r.tenant_id, p_p_p_r.user_id)))
     try:
-        _bc_v49 = _bc_leaf_loaded_many_keyed(_bc_v3, "posts", _bc_v43, _bc_v47, _bc_v9)
-    except Exception as _bc_v50:
-        raise _bc_op_failed(_bc_v50) from _bc_v50
-    return _bc_v49
+        usersWithPosts = _bc_leaf_loaded_many_keyed(users, "posts", postsWithComments, _bc_v26, postsKeys)
+    except Exception as _bc_v28:
+        raise _bc_op_failed(_bc_v28) from _bc_v28
+    return usersWithPosts
 
 
 def create(email: str, name: str) -> None:
@@ -702,19 +662,18 @@ def update(id: int, name: str) -> None:
 
 
 def upsert(email: str, name: str) -> UserPkeyResult:
-    # const written → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email, name], {"idColumn": "", "before": None, "after": {"sql": "SELECT id FROM benchmark_users WHERE email = ?", "params": [email], "tail": " ORDER BY id"}, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email!0,name=1", "", 0, 0, None, _bc_read6_fields, _bc_read6)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        written = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email, name], {"idColumn": "", "before": None, "after": {"sql": "SELECT id FROM benchmark_users WHERE email = ?", "params": [email], "tail": " ORDER BY id"}, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email!0,name=1", "", 0, 0, None, _bc_read_UserKey_fields, _bc_read_UserKey)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    _bc_v4 = []
-    for _bc_v3 in _bc_v1:
-        _bc_v4.append([_bc_v3.id])
-    return UserPkeyResult(["id"], _bc_v4)
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    _bc_v1 = []
+    for r in written:
+        _bc_v1.append([r.id])
+    return UserPkeyResult(["id"], _bc_v1)
 
 
 def create_many(rows: list[NewUser]) -> None:
@@ -760,53 +719,49 @@ def update_many(rows: list[UserName]) -> None:
 
 
 def nested_create(email: str, name: str, title: str) -> UserPkeyResult:
-    # const created → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email, name], {"idColumn": "id", "before": None, "after": None, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email=0,name=1", "", 0, 0, None, _bc_read6_fields, _bc_read6)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        created = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email, name], {"idColumn": "id", "before": None, "after": None, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email=0,name=1", "", 0, 0, None, _bc_read_UserKey_fields, _bc_read_UserKey)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    try:
+        createdRow = _bc_leaf_one(created)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    try:
+        _bc_leaf_write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [createdRow.id, title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, None)
+    except Exception as _bc_v2:
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const createdRow → _bc_v4
-    try:
-        _bc_v4 = _bc_leaf_one(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    try:
-        _bc_leaf_write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [_bc_v4.id, title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, None)
-    except Exception as _bc_v6:
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    _bc_v8 = []
-    for _bc_v7 in _bc_v1:
-        _bc_v8.append([_bc_v7.id])
-    return UserPkeyResult(["id"], _bc_v8)
+    _bc_v3 = []
+    for r in created:
+        _bc_v3.append([r.id])
+    return UserPkeyResult(["id"], _bc_v3)
 
 
 def nested_upsert(email: str, name: str, title: str) -> UserPkeyResult:
-    # const upserted → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email, name], {"idColumn": "", "before": None, "after": {"sql": "SELECT id FROM benchmark_users WHERE email = ?", "params": [email], "tail": " ORDER BY id"}, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email!0,name=1", "", 0, 0, None, _bc_read6_fields, _bc_read6)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        upserted = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email, name], {"idColumn": "", "before": None, "after": {"sql": "SELECT id FROM benchmark_users WHERE email = ?", "params": [email], "tail": " ORDER BY id"}, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email!0,name=1", "", 0, 0, None, _bc_read_UserKey_fields, _bc_read_UserKey)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    try:
+        upsertedRow = _bc_leaf_one(upserted)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    try:
+        _bc_leaf_write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [upsertedRow.id, title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, None)
+    except Exception as _bc_v2:
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const upsertedRow → _bc_v4
-    try:
-        _bc_v4 = _bc_leaf_one(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    try:
-        _bc_leaf_write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [_bc_v4.id, title], "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0, 0, None)
-    except Exception as _bc_v6:
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    _bc_v8 = []
-    for _bc_v7 in _bc_v1:
-        _bc_v8.append([_bc_v7.id])
-    return UserPkeyResult(["id"], _bc_v8)
+    _bc_v3 = []
+    for r in upserted:
+        _bc_v3.append([r.id])
+    return UserPkeyResult(["id"], _bc_v3)
 
 
 def nested_update(id: int, name: str, title: str) -> None:
@@ -822,104 +777,102 @@ def nested_update(id: int, name: str, title: str) -> None:
 
 
 def delete(email: str, name: str) -> UserPkeyResult:
-    # const created → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email, name], {"idColumn": "id", "before": None, "after": None, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email=0,name=1", "", 0, 0, None, _bc_read6_fields, _bc_read6)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        created = _bc_leaf_write_returning("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email, name], {"idColumn": "id", "before": None, "after": None, "anchorSql": "", "counted": False, "skipsDuplicate": False, "duplicates": None}, "User.create:id,email,name;email=0,name=1", "", 0, 0, None, _bc_read_UserKey_fields, _bc_read_UserKey)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    try:
+        createdRow = _bc_leaf_one(created)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    try:
+        _bc_leaf_write_sql("DELETE FROM benchmark_users WHERE id = ?", [createdRow.id], "User.delete:id,email,name", " AND ", 40, 1, None)
+    except Exception as _bc_v2:
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const createdRow → _bc_v4
-    try:
-        _bc_v4 = _bc_leaf_one(_bc_v1)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
-    try:
-        _bc_leaf_write_sql("DELETE FROM benchmark_users WHERE id = ?", [_bc_v4.id], "User.delete:id,email,name", " AND ", 40, 1, None)
-    except Exception as _bc_v6:
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    _bc_v8 = []
-    for _bc_v7 in _bc_v1:
-        _bc_v8.append([_bc_v7.id])
-    return UserPkeyResult(["id"], _bc_v8)
+    _bc_v3 = []
+    for r in created:
+        _bc_v3.append([r.id])
+    return UserPkeyResult(["id"], _bc_v3)
 
 
 def _user_posts(keys: list[int]) -> list[_behaviors_mysql_rows.Post]:
     try:
-        _bc_v2 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Post_fields, _bc_read__behaviors_mysql_rows_Post)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def _post_author(keys: list[int]) -> list[_behaviors_mysql_rows.User]:
     try:
-        _bc_v2 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_users WHERE id IN (/*[*/?/*]*/)", [keys], "", "", 0, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_users WHERE id IN (/*[*/?/*]*/)", [keys], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_User_fields, _bc_read__behaviors_mysql_rows_User)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def _post_comments(keys: list[int]) -> list[_behaviors_mysql_rows.Comment]:
     try:
-        _bc_v2 = _bc_leaf_query("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read2_fields, _bc_read2)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_Comment_fields, _bc_read__behaviors_mysql_rows_Comment)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def _tenant_user_posts(keys: list[_Pair[int, int]]) -> list[_behaviors_mysql_rows.TenantPost]:
     try:
-        _bc_v1 = _bc_leaf_firsts(keys)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_leaf_firsts(keys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
     try:
-        _bc_v4 = _bc_leaf_seconds(keys)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
+        _bc_v3 = _bc_leaf_seconds(keys)
+    except Exception as _bc_v4:
+        raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v7 = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", [_bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read4_fields, _bc_read4)
-    except Exception as _bc_v8:
-        if _bc_read_error(_bc_v8):
-            if _bc_builtins.isinstance(_bc_v8, BehaviorError):
+        rows = _bc_leaf_query_rows("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_TenantPost_fields, _bc_read__behaviors_mysql_rows_TenantPost)
+    except Exception as _bc_v6:
+        if _bc_read_error(_bc_v6):
+            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v8.code, _bc_builtins.str(_bc_v8), _bc_v8.detail) from _bc_v8
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    return _bc_v7
+            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    return rows
 
 
 def _tenant_post_comments(keys: list[_Pair[int, int]]) -> list[_behaviors_mysql_rows.TenantComment]:
     try:
-        _bc_v1 = _bc_leaf_firsts(keys)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_leaf_firsts(keys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
     try:
-        _bc_v4 = _bc_leaf_seconds(keys)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
+        _bc_v3 = _bc_leaf_seconds(keys)
+    except Exception as _bc_v4:
+        raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v7 = _bc_leaf_query("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", [_bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read5_fields, _bc_read5)
-    except Exception as _bc_v8:
-        if _bc_read_error(_bc_v8):
-            if _bc_builtins.isinstance(_bc_v8, BehaviorError):
+        rows = _bc_leaf_query("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read__behaviors_mysql_rows_TenantComment_fields, _bc_read__behaviors_mysql_rows_TenantComment)
+    except Exception as _bc_v6:
+        if _bc_read_error(_bc_v6):
+            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v8.code, _bc_builtins.str(_bc_v8), _bc_v8.detail) from _bc_v8
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    return _bc_v7
+            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    return rows
 
 
 # The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>).

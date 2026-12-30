@@ -49,27 +49,27 @@ fn bc_leaf_failure(mut error: BehaviorError) -> BehaviorError {
 }
 
 #[rustfmt::skip]
-const _BC_READ_0_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "email", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_USER_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "email", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_0(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<User, BehaviorError> {
-    Ok(User { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("User", "id", "int")), _ => bc_read_failure(bc_json_mismatch("User", "id", "int", r.describe(0), false)) })?, email: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "email", "string", r.describe(1), false))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "name", "string", r.describe(2), false))) } })
+fn _bc_read_User(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<User, BehaviorError> {
+    Ok(User { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("User", "id", "int")), _ => bc_read_failure(bc_json_mismatch("User", "id", "int", r.describe(0))) })?, email: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "email", "string", r.describe(1)))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "name", "string", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
 pub fn findUnique(
     email: String,
 ) -> Result<Option<User>, BehaviorError> {
-    let ex_1 = litedbmodel_runtime::generated::query::<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email)]; __v }, "User.findOne:id,email,name", " AND ", 45i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let ex_3 = litedbmodel_runtime::generated::first::<User>(ex_1).map_err(BehaviorError::op_failed)?;
-    Ok(ex_3)
+    let rowList = litedbmodel_runtime::generated::query::<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email)]; __v }, "User.findOne:id,email,name", " AND ", 45i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_USER_FIELDS, _bc_read_User).map_err(bc_leaf_failure)?;
+    let row = litedbmodel_runtime::generated::first::<User>(rowList).map_err(BehaviorError::op_failed)?;
+    Ok(row)
 }
 
 #[rustfmt::skip]
 pub fn findAll(
 ) -> Result<Vec<User>, BehaviorError> {
-    let ex_5 = litedbmodel_runtime::generated::query::<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    Ok(ex_5)
+    let rows = litedbmodel_runtime::generated::query::<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_USER_FIELDS, _bc_read_User).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
@@ -85,28 +85,23 @@ pub fn create(
 pub fn createMany(
     rows: Vec<NewUser>,
 ) -> Result<(), BehaviorError> {
-    let mut ex_8 = Vec::with_capacity(rows.len());
-    for ex_7 in rows.iter() {
-        ex_8.push(ex_7.email.clone());
-    }
-    let mut ex_12 = Vec::with_capacity(rows.len());
-    for ex_11 in rows.iter() {
-        ex_12.push(ex_11.name.clone());
+    let ex_0 = rows.len();
+    let mut rows_email = Vec::with_capacity(ex_0);
+    let mut rows_name = Vec::with_capacity(ex_0);
+    for r in rows {
+        rows_email.push(r.email);
+        rows_name.push(r.name);
     }
     litedbmodel_runtime::generated::writable("User.createMany:id,email,name;email=0,name=1", (Option::<String>::None).as_deref()).map_err(BehaviorError::op_failed)?;
-    if !(((rows).len() as i64) == 0i64) {
-        litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_8), litedbmodel_runtime::generated::Param::from(ex_12)]; __v }, "User.createMany:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    if !((ex_0 as i64) == 0i64) {
+        litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(rows_email), litedbmodel_runtime::generated::Param::from(rows_name)]; __v }, "User.createMany:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     }
     Ok(())
 }
 
 #[rustfmt::skip]
-fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String), external: bool) -> BehaviorError {
-    let message = if external && expected == "int" && actual == "number" {
-        format!("{field}: expected int, got a number outside ±(2^53-1) or with a fraction")
-    } else {
-        format!("{field}: expected {expected}, got {actual}")
-    };
+fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String)) -> BehaviorError {
+    let message = format!("{field}: expected {expected}, got {actual}");
     let mut err = BehaviorError::new("TYPE_MISMATCH", format!("{model}: {message}"));
     err.detail = Some(Box::new(ErrorDetail {
         kind: Some(ErrorKind::TypeMismatch), model: Some(model.into()), field: Some(field.into()), expected_type: Some(expected.into()),
