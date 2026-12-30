@@ -386,9 +386,9 @@ pub(crate) fn prepared<'s>(
     params: Vec<WireValue>,
     intent: &StatementIntent,
 ) -> Result<(FinalSql<'s>, Vec<Value>), SqlFailure> {
-    let mut values: Vec<Value> = params.into_iter().map(Value::from).collect();
+    let values: Vec<Value> = params.into_iter().map(Value::from).collect();
     let dialect = ctx.dialect(intent);
-    let rendered = final_sql(sql, dialect, &mut values);
+    let rendered = final_sql(sql, dialect, &values);
     Ok((rendered, values))
 }
 

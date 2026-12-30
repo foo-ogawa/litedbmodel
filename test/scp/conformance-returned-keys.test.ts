@@ -24,7 +24,7 @@ it.each(['sqlite', 'postgres'])('returned primary keys [%s]', (dialect) => {
     const statements = v.expectedStatements.map((s) => s.sql);
     expect(statements.length, name).toBeGreaterThan(0);
     for (const sql of statements) {
-      expect(sql, name).not.toMatch(/\bRETURNING\b|\bLAST_INSERT_ID\s*\(|\bLAST_INSERT_ROWID\s*\(|^\s*SELECT\b/i);
+      expect(sql, name).not.toMatch(/\bRETURNING\b|\bLAST_INSERT_ROWID\s*\(|^\s*SELECT\b/i);
     }
   }
 

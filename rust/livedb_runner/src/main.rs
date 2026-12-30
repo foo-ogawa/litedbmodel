@@ -1123,7 +1123,7 @@ mod imp {
     /// statements match; it only stops a param's JSON key ORDER from mattering). This is the go leg's
     /// `normalizeJSONParam` twin: the module bc generates writes a record in the order of its
     /// declared type (id,label,post_id) whereas the TS reference the corpus was captured from
-    /// keeps the order of the input (id,post_id,label) — the SAME logical param (JSON_TABLE extracts by
+    /// keeps the order of the input (id,post_id,label) — the SAME logical param (SQLite extracts by
     /// `$.name`, never by position). A wrong value, a missing/extra key, or a non-JSON param still fails.
     // @implements GEN-2, GEN-15
     fn normalize_json_param(p: J) -> J {
@@ -1150,7 +1150,7 @@ mod imp {
         }
     }
 
-    /// An element of a list, a tuple of keys, or a record of a batch: JSON_TABLE reads `true` and `1` as one value of a column.
+    /// An element of a list, a tuple of keys, or a record of a batch: SQLite reads `true` and `1` as one value of a column.
     // @implements GEN-2
     fn bits(v: J) -> J {
         let bit = |x: J| match x {

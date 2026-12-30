@@ -75,7 +75,6 @@ export default defineConfig({
       {
         files: [
           '.github/workflows/publish.yml',
-          '.github/workflows/publish-pypi.yml',
           '.github/workflows/publish-crates.yml',
           '.github/workflows/release.yml',
         ],

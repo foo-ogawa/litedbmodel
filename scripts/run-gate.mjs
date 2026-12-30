@@ -103,8 +103,7 @@ export const UNREACHABLE = {
  * It is
  * reported apart from a real signal so a hang can never be read as a verdict.
  *
- * `stdout: 'inherit'` is for the runners whose machine-readable output goes to a FILE (pytest's
- * `--junitxml`, phpunit's `--log-junit`, vitest's `--outputFile`): their console output is progress,
+ * `stdout: "inherit"` shows progress when vitest writes its report to a file,
  * and swallowing it would leave a CI log with nothing in it for the minutes the suite takes. `'pipe'`
  * is for the ones whose stdout IS the data (`go test -json`, libtest). stderr is always inherited.
  */
@@ -159,37 +158,6 @@ export function exitProblem(run, label, problems) {
       `\`${label}\` exited ${run.exit} while everything this gate reads reported success — something failed that this check does not model. Do not read that as green.`,
     );
   }
-}
-
-/**
- * The `<testcase>` elements of a JUnit report, with the outcome each one carries — the format BOTH
- * pytest (`--junitxml`) and phpunit (`--log-junit`) write, so it is read in ONE place. Two copies of
- * this parse are free to disagree about what counts as a skip, and the one that is wrong is the one
- * nobody looks at.
- *
- * A regex over MACHINE-WRITTEN XML, which is a different risk from a regex over hand-written source
- * (#222 A): the writers are `_pytest.junitxml` and PHPUnit's JunitXmlLogger, every attribute is
- * double-quoted and every `<`/`&`/`"` inside one is escaped, so a test NAME cannot forge a tag.
- *
- * The verdict is the child element, and its ABSENCE is a pass — so a testcase carrying an element
- * neither of these writers emits would be read as a pass. That is why every caller also checks the
- * runner's own exit code ({@link exitProblem}): unmodelled ⇒ red.
- */
-// @implements CI-1
-export function junitTestcases(xml) {
-  const cases = [];
-  for (const [, attrs, , inner = ''] of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const attributes = Object.fromEntries([...attrs.matchAll(/\b([\w:-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
-    const outcome = /<skipped\b/.test(inner)
-      ? 'skipped'
-      : /<failure\b/.test(inner)
-        ? 'failed'
-        : /<error\b/.test(inner)
-          ? 'error'
-          : 'passed';
-    cases.push({ attributes, outcome });
-  }
-  return cases;
 }
 
 /** Every problem, NAMED, then exit 1 — or the green line, which is printed only when there are none. */

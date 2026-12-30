@@ -465,7 +465,7 @@ if (forceAdded.length > 0) {
     `${forceAdded.length} tracked file(s) are matched by this repository's own \`.gitignore\` — they can only have been added with \`git add -f\`:\n` +
       forceAdded.map((p) => `      ${JSON.stringify(p)}`).join('\n') +
       `\n\n      .gitignore is where this repository says what is not source: a build directory\n` +
-      `      (\`dist/\`, \`docs-check/\`, \`__pycache__/\`), a log, a coverage report. \`git rm --cached\`\n` +
+      `      (\`dist/\`, \`docs-check/\`), a log, a coverage report. \`git rm --cached\`\n` +
       `      it — while it is tracked, the ignore rule that names it does nothing.`,
   );
 }

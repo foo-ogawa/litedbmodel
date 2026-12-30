@@ -83,7 +83,7 @@ export interface ColumnMeta {
   serialize?: SerializeFn;
   primaryKey?: boolean;
   /**
-   * The column's value is assigned by the SERVER (`AUTO_INCREMENT` / `SERIAL` / `IDENTITY`), so a
+   * The column's value is assigned by the SERVER (`SERIAL` / `IDENTITY`), so a
    * write does not supply it and cannot know it until the statement has run.
    *
    * This is a schema fact the model must STATE, not one the library can infer: "absent from the
@@ -350,7 +350,7 @@ export interface ColumnOptions {
   /** Mark this column as part of the primary key */
   primaryKey?: boolean;
   /**
-   * The SERVER assigns this column's value (`AUTO_INCREMENT` / `SERIAL` / `IDENTITY`) — a write does
+   * The SERVER assigns this column's value (`SERIAL` / `IDENTITY`) — a write does
    * not supply it. Declare it on an auto-increment primary key so a `RETURNING` write can recover
    * the rows it wrote on a dialect that has no native `RETURNING`. See {@link ColumnMeta.autoIncrement}.
    */

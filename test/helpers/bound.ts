@@ -26,7 +26,7 @@ export type Method = (...args: unknown[]) => Promise<unknown>;
 export function statementShape(sql: string): string {
   const [, verb, written] = /^\s*(INSERT(?: OR IGNORE| IGNORE)? INTO|UPDATE|DELETE FROM)\s+([\w."`]+)/i.exec(sql) ?? [];
   if (verb !== undefined) return `${verb.split(' ')[0].toUpperCase()} ${written}`;
-  // A list of keys is read beside the table, from a function (`unnest(…)`, `JSON_TABLE(…)`) that is no table of the read.
+  // A list of keys is read beside the table, from a function (`unnest(…)`, `json_each(…)`) that is no table of the read.
   return `SELECT ${/\b(?:FROM|JOIN|STRAIGHT_JOIN)\s+([\w."`]+)(?![\w."`]|\s*\()/i.exec(sql)?.[1] ?? sql}`;
 }
 

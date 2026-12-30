@@ -14,7 +14,7 @@
  * byte-identical to v1 (`= ANY(?::t[])` / `UNNEST` / LATERAL). The array surfaces of SQLite and
  * the batch surfaces of SQLite INTENTIONALLY DEVIATE from v1 (epic #43/#45): instead of v1's
  * N-placeholder `IN (?, …)` / multi-VALUES / `VALUES ROW` / `CASE WHEN`, they emit a
- * SINGLE JSON param expanded server-side (`JSON_TABLE` / `json_each`; see
+ * SINGLE JSON param expanded server-side (`json_each`; see
  * `json-array.ts` / `json-batch.ts`). Everything else stays v1 byte-match.
  */
 

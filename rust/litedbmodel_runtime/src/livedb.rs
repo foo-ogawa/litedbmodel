@@ -2119,7 +2119,7 @@ mod tests {
             ("ROLLBACK WORK TO SAVEPOINT x", None),
             ("COMMIT RELEASE", None),
             ("SAVEPOINT x", None),
-            ("SET NAMES utf8mb4", None),
+            ("SET NAMES UTF8", None),
         ] {
             assert_eq!(tx_effect(sql), open, "{sql}");
         }

@@ -53,8 +53,7 @@ var dollarPlaceholder = regexp.MustCompile(`\$\d+`)
 // canonicalPlaceholders restores the `?` the authored SQL declares. `?`→`$N` is the RUNTIME's final
 // one-pass over the fixed SQL (it cannot happen earlier: a SKIP fragment changes the shape, so the
 // numbering is only knowable once the statement is assembled), and the seam sits after it. The artifact
-// must carry the canonical form so each cell renders for its own driver — psycopg binds `%s`, PDO binds
-// `?`, pg and pgx bind `$N`.
+// contains the canonical form so each cell can render placeholders for its own driver.
 // @implements BENCH-1
 func canonicalPlaceholders(sql string) string {
 	if benchDialect != "postgres" {

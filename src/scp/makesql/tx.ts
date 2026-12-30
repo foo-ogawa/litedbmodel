@@ -178,7 +178,7 @@ function returningTail(ports: Record<string, unknown>): string {
 }
 
 /**
- * The upsert `ON CONFLICT` / `ON DUPLICATE KEY` tail of an `Insert`, from the `onConflict` (the
+ * The upsert `ON CONFLICT` tail of an `Insert`, from the `onConflict` (the
  * conflict-target column list) + `onConflictAction` (`'update'` default / `'ignore'`) + `onConflictUpdate` (the
  * columns to update; absent ⇒ every inserted one) ports. Absent
  * `onConflict` ⇒ a plain INSERT (no tail). The DO-UPDATE sets
@@ -383,7 +383,7 @@ export function compileWriteNode(node: WriteNodeLike, dialect: MakeSQLDialect = 
       if (setCols.length === 0) throw new Error(`compileWriteNode: Update requires at least one 'set.<field>' port`);
       // E3 (#118) BATCH update (updateMany): `batch:'true'` — the `key.<col>` family names the match
       // key(s) (parallel arrays), the `set.<col>` family the columns to set (parallel arrays). Reuse
-      // the EXISTING json_each/JSON_TABLE batch UPDATE (`sqliteUpdateManyJson`): its text depends only
+      // the EXISTING json_each batch UPDATE (`sqliteUpdateManyJson`): its text depends only
       // on the key + update columns, so it's FIXED and bakeable. It binds the ONE records-JSON to
       // MULTIPLE `?` (one per SET clause + the WHERE) — each is the SAME `__batchRows` marker, so the
       // codegen seam builds the SAME JSON per `?`. ONE statement for N rows.

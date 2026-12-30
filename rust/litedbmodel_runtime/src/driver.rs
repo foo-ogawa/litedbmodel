@@ -10,7 +10,7 @@
 //! eagerly. The in-proc [`SqliteDriver`] is genuinely synchronous (rusqlite, in-process, no I/O
 //! wait). The LIVE PostgreSQL drivers ([`crate::livedb`], `livedb` feature) implement this
 //! SAME trait but are backed by ASYNC connection POOLS — `tokio-postgres` + `deadpool-postgres`
-//! (PG) and `sqlx` (SQLite) on a shared tokio runtime, restoring the old `litedbmodel.rs`
+//! on a shared tokio runtime, restoring the old `litedbmodel.rs`
 //! execution model. Each pooled driver is `Send + Sync` (the pool is `Clone`-cheap and internally
 //! synchronized), so the facade's `all()`/`run()` block-on the pooled future while DISTINCT threads
 //! checking out DISTINCT pooled connections run REAL parallel DB I/O. That is what lets the plan's

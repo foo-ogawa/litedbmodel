@@ -262,7 +262,7 @@ export function listColumnJson(dialect: Dialect, list: unknown): string {
  * the composite relation batch):
  *
  *  - a bc `int` arrives as a `BigInt`, which `JSON.stringify` cannot emit → coerced to a JSON number
- *    (`json_each` / `JSON_TABLE` compare numerically);
+ *    (`json_each` compares numerically);
  *    SQLite's `json_each` coerces JSON booleans natively, so it keeps them as-is.
  */
 // @implements SQL-2

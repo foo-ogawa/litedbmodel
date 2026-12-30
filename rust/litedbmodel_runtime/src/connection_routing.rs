@@ -12,7 +12,7 @@
 //! The TS reference's pool abstraction is `AsyncConnectionPool` (`acquire`/`release`). In the rust
 //! runtime the [`Driver`] trait IS the pool: each live [`Driver`](crate::driver::Driver)
 //! ([`PostgresDriver`](crate::livedb::PostgresDriver))
-//! owns its OWN internal async connection pool (`deadpool-postgres` / `deadpool` of `sqlx`
+//! owns its OWN internal async connection pool (`deadpool-postgres`
 //! connections), and the synchronous `prepare(sql).all()/run()` facade checks out one pooled
 //! connection per call. So a
 //! [`ReaderWriterPools`] here is a pair of `Arc<dyn Driver + Sync>` and a [`ConnectionRegistry`] is a

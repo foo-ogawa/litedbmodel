@@ -138,7 +138,7 @@ it('the generated code of the other languages’ examples is what the generator 
   mkdirSync(join(root, 'go'));
   writeFileSync(join(root, 'go/go.mod'), readFileSync(join(ROOT, 'go/go.mod'), 'utf8'));
   const filesOf = (base: string, dir: string): string[] => readdirSync(join(base, dir), { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile() && !e.parentPath.includes('__pycache__'))
+    .filter((e) => e.isFile())
     .map((e) => join(e.parentPath, e.name).slice(base.length + 1))
     .sort();
   for (const [lang, dialect, out] of README_MODULES) {

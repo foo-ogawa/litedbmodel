@@ -56,8 +56,8 @@ enum P {
     S(String),
     /// An ARRAY param the statement casts (`?::int[]` / `?::text[]`) — the key columns of PostgreSQL's relation
     /// reads and its batch `UNNEST` form. rust's `postgres` crate maps types strictly, so this must be
-    /// bound as a real array rather than as the array literal PDO / psycopg get away with sending as text.
-    /// The other two drivers never see it: their statements take a JSON param instead.
+    /// bound as a PostgreSQL array.
+    /// SQLite takes a JSON parameter instead.
     #[cfg_attr(not(feature = "livedb"), allow(dead_code))]
     Ints(Vec<i64>),
     #[cfg_attr(not(feature = "livedb"), allow(dead_code))]
@@ -445,7 +445,7 @@ fn reseed(db: &mut impl Db, setup: &Setup) {
 }
 
 /// One relation level's key set as the params the captured statement expects: on PostgreSQL an array per key
-/// column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on SQLite one JSON array (`JSON_TABLE(?)` /
+/// column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on SQLite one JSON array (
 /// `json_each(?)`), of tuples for a composite key; never N placeholders. The array cast in the statement says which.
 // @implements BENCH-1
 fn key_params<const N: usize>(sql: &str, tuples: &[[i64; N]]) -> Vec<P> {

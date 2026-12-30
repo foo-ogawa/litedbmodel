@@ -367,7 +367,7 @@ pub trait TxConnection {
     /// RELEASE the owned connection (drop it — back to the pool). `poison` ⇒ the connection is in an
     /// unknown state (a ROLLBACK failed, or the tx errored non-cleanly) and must be DESTROYED, never
     /// returned clean. Runs NO SQL — the COMMIT/ROLLBACK was already seam-issued. Consumes the handle.
-    /// (For a pooled driver whose connection Drop needs its runtime context — sqlx — the drop happens
+    /// (For a pooled driver whose connection Drop needs its runtime context, the drop happens
     /// inside that context here.)
     // @implements TX-10, TX-5
     fn release(self: Box<Self>, poison: bool) -> Result<(), SqlFailure>;

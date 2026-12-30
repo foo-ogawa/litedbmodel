@@ -45,7 +45,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
       const Admin = DBModel.createDBBase(config(pgConfig.database));
       await Middleware.run(async () => {
         for (const name of [READER, WRITER]) {
-          await Admin.execute(`DROP DATABASE IF EXISTS ${name}${kind === 'postgres' ? ' WITH (FORCE)' : ''}`);
+          await Admin.execute(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
           await Admin.execute(`CREATE DATABASE ${name}`);
         }
       });
@@ -87,8 +87,8 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
   if (kind !== 'sqlite') it('a connection that broke before the BEGIN is replaced, also without retries; one that breaks later is not', async () => {
     await Middleware.run(async () => {
       const breaks = async (): Promise<void> => {
-        const id = String(Object.values((await DBModel.execute(kind === 'postgres' ? 'SELECT pg_backend_pid()' : 'SELECT CONNECTION_ID()')).rows[0])[0]);
-        await Middleware.run(() => Outside.execute(kind === 'postgres' ? `SELECT pg_terminate_backend(${id}, 5000)` : `KILL ${id}`));
+        const id = String(Object.values((await DBModel.execute('SELECT pg_backend_pid()')).rows[0])[0]);
+        await Middleware.run(() => Outside.execute(`SELECT pg_terminate_backend(${id}, 5000)`));
         await new Promise((done) => setTimeout(done, 100));
       };
       await breaks();
@@ -720,7 +720,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
   if (kind !== 'sqlite') {
     // @verifies FR-033-01, FR-033-02, FR-033-03
     it('the connection an application gives a transaction is not given back, closed or replaced', async () => {
-      const [session, end] = kind === 'postgres' ? ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)'] : ['SELECT CONNECTION_ID() AS s', 'KILL %'];
+      const [session, end] = ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)'];
       const id = async (): Promise<string> => String((await DBModel.execute(session)).rows[0].s);
       DBModel.setConfig({ ...config(WRITER), max: 1, timeout: 1 });
       await request(async () => {
@@ -745,7 +745,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
     // @verifies TX-7, FR-033-03
     it.each([false, true])('a connection an application gives a transaction is not the one that took its place (a middleware: %s)', async (hooked) => {
       if (hooked) statements();
-      const [session, end] = kind === 'postgres' ? ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)'] : ['SELECT CONNECTION_ID() AS s', 'KILL %'];
+      const [session, end] = ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)'];
       const breaks = async (): Promise<void> => {
         const id = String((await DBModel.execute(session)).rows[0].s);
         await Middleware.run(() => Outside.execute(end.replace('%', id)));
@@ -784,7 +784,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
     it('statements started together run one after the other', async () => {
       const ends: string[] = [];
       const run = (name: string, sql: string): Promise<unknown> => DBModel.execute(sql).then(() => ends.push(name));
-      await request(() => Promise.all([run('slow', kind === 'postgres' ? 'SELECT pg_sleep(0.1)' : 'SELECT SLEEP(0.1)'), run('fast', 'SELECT 1 AS one')]));
+      await request(() => Promise.all([run('slow', 'SELECT pg_sleep(0.1)'), run('fast', 'SELECT 1 AS one')]));
       expect(ends).toEqual(['slow', 'fast']);
     });
 
@@ -843,9 +843,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
 
     // @verifies FR-032-01
     it('a write whose connection is lost is not sent again', async () => {
-      const [session, end, sleep] = kind === 'postgres'
-        ? ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)', 'pg_sleep(1)']
-        : ['SELECT CONNECTION_ID() AS s', 'KILL %', '(SELECT SLEEP(1)) AS s'];
+      const [session, end, sleep] = ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)', 'pg_sleep(1)'];
       await request(async () => {
         const id = String((await DBModel.execute(session)).rows[0].s);
         const write = expect(DBModel.execute(`INSERT INTO conf_tags (id, post_id, label) SELECT 900, 10, 'w' FROM ${sleep}`)).rejects.toThrow();
@@ -858,7 +856,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
 
     // @verifies FR-032-03
     it('a failure of the COMMIT, or after it, is not tried again', async () => {
-      const [session, end] = kind === 'postgres' ? ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)'] : ['SELECT CONNECTION_ID() AS s', 'KILL %'];
+      const [session, end] = ['SELECT pg_backend_pid() AS s', 'SELECT pg_terminate_backend(%, 5000)'];
       const failures: Record<string, (id: string, commit: () => Promise<unknown>) => Promise<unknown>> = {
         'the connection is lost': async (id, commit) => { await see(end.replace('%', id)); return commit(); },
         'a hook fails after it': async (_id, commit) => { await commit(); throw new Error('deadlock detected'); },
@@ -884,9 +882,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
 
     // @verifies FR-005-01, FR-005-02
     it('the relations, the transactions and the raw SQL of a request use one connection', async () => {
-      const [session, sessions] = kind === 'postgres'
-        ? ['SELECT pg_backend_pid() AS s', `SELECT pid FROM pg_stat_activity WHERE datname = '${WRITER}' AND pid <> pg_backend_pid()`]
-        : ['SELECT CONNECTION_ID() AS s', `SELECT id FROM information_schema.processlist WHERE db = '${WRITER}' AND id <> CONNECTION_ID()`];
+      const [session, sessions] = ['SELECT pg_backend_pid() AS s', `SELECT pid FROM pg_stat_activity WHERE datname = '${WRITER}' AND pid <> pg_backend_pid()`];
       await Middleware.run(async () => {
         const used: number[] = [];
         const note = async (): Promise<void> => {
@@ -927,9 +923,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
 
     // @verifies FR-022-03
     it('the statement a hook and the logger are given is the one the database gets', async () => {
-      const last = kind === 'postgres'
-        ? `SELECT query FROM pg_stat_activity WHERE datname = '${WRITER}' AND pid <> pg_backend_pid()`
-        : `SELECT h.sql_text FROM performance_schema.events_statements_history h JOIN performance_schema.threads t USING (thread_id) WHERE t.processlist_db = '${WRITER}' AND t.processlist_id <> CONNECTION_ID() AND h.sql_text IS NOT NULL`;
+      const last = `SELECT query FROM pg_stat_activity WHERE datname = '${WRITER}' AND pid <> pg_backend_pid()`;
       const logged: unknown[][] = [];
       const logger: Logger = { debug: (...line) => { logged.push(line); }, info() {}, warn() {}, error() {} };
       DBModel.setConfig(config(WRITER), { logger });
@@ -940,7 +934,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
           await call();
           const [sql, params] = hooked.at(-1)!;
           expect(params).toHaveLength(1);
-          const run = kind === 'postgres' ? sql.replace('?', '$1') : sql;
+          const run = sql.replace('?', '$1');
           expect(await see(last)).toContain(run);
           expect(logged).toContainEqual([`SQL: ${run}`, params]);
         }
@@ -950,9 +944,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
     // @verifies FR-036-04
     it('a SELECT with INTO reaches the writer', async () => {
       DBModel.setConfig(config(READER), { writerConfig: config(WRITER) });
-      const [into, kept] = kind === 'postgres'
-        ? ['SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1', 'SELECT n FROM own_into']
-        : ['SELECT name INTO @own_into FROM conf_users WHERE id = 1', 'SELECT @own_into AS n'];
+      const [into, kept] = ['SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1', 'SELECT n FROM own_into'];
       await Middleware.run(async () => {
         await DBModel.execute(into);
         expect((await DBModel.execute(kept)).rows).toEqual([{ n: 'writer' }]);

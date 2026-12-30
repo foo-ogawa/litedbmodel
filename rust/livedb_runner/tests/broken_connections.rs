@@ -17,7 +17,7 @@ use own_database::{int, ok, Database};
 fn session(kind: ConfigDialect) -> i64 {
     let sql = match kind {
         ConfigDialect::Postgres => "SELECT pg_backend_pid()::bigint AS s",
-        _ => "SELECT @@pseudo_thread_id AS s", // it calls no function, so it is sent again
+        ConfigDialect::Sqlite => unreachable!("SQLite has no server session"),
     };
     int(&ok(DBModel::query(sql, &[]))[0], "s")
 }
@@ -52,11 +52,7 @@ fn a_connection_is_used_again_after_a_statement_over_its_time_failed(kind: Confi
     let db = Database::open(kind, "scp_broken_connections_rust", Some(1));
     let (slow, said) = match kind {
         ConfigDialect::Postgres => ("SELECT pg_sleep(20)::text AS v", "57014"),
-        _ => (
-            "SELECT COUNT(*) AS n FROM information_schema.COLLATIONS a, information_schema.COLLATIONS b, information_schema.COLLATIONS c \
-             WHERE SHA2(CONCAT(a.ID, b.ID, c.ID, RAND()), 256) > ''",
-            "maximum statement execution time exceeded",
-        ),
+        ConfigDialect::Sqlite => unreachable!("SQLite has no server timeout"),
     };
     Middleware::run(|| {
         let (used, from) = (session(kind), Instant::now());
@@ -86,10 +82,7 @@ fn kill(db: &Database, kind: ConfigDialect, id: i64) {
             format!("SELECT CASE WHEN pg_terminate_backend({id}) THEN 1 ELSE 0 END::bigint AS v"),
             format!("SELECT pid::bigint AS v FROM pg_stat_activity WHERE pid = {id}"),
         ),
-        _ => (
-            format!("KILL {id}"),
-            format!("SELECT id AS v FROM information_schema.processlist WHERE id = {id}"),
-        ),
+        ConfigDialect::Sqlite => unreachable!("SQLite has no server session"),
     };
     db.see(&kill);
     let until = Instant::now() + Duration::from_secs(5);

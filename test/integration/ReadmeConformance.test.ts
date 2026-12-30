@@ -1074,7 +1074,7 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
 
     // ---------------------------------------------------------------- Connection setup (setConfig)
     // @verifies CONF-10
-    it('setConfig — a configured connection carries the session values (SHOW VARIABLES / SHOW / PRAGMA)', async () => {
+    it('setConfig — a configured connection carries the session values (SHOW / PRAGMA)', async () => {
       const valueOf = async (base: typeof DBModel, statement: string): Promise<string> => {
         const { rows } = await base.execute(statement);
         expect(rows.length).toBe(1);

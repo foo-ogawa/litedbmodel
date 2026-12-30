@@ -399,8 +399,8 @@ const ALL_OPS = Object.keys(golden.ops).filter((op) => !BY_DBMODEL.includes(op))
 // A v2 SQLite statement is in the "bundled JSON" form (the owner-authoritative
 // deviation) iff it carries the server-side JSON-expansion marker. Detected structurally
 // (not by hardcoded op/index) so a new bundling site can't silently escape the check.
-function isBundledJson(dialect: 'sqlite', sql: string): boolean {
-  return dialect === 'sqlite' ? sql.includes('json_each(?)') : sql.includes('JSON_TABLE(?');
+function isBundledJson(sql: string): boolean {
+  return sql.includes('json_each(?)');
 }
 /** The count of `?` placeholders in a rendered SQL (sqlite keep `?`). */
 function placeholderCount(sql: string): number {
@@ -464,7 +464,7 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
           const want = goldenStmts(op, dialect);
           expect(got.length, `stmt count for "${op}"`).toBe(want.length);
           for (let i = 0; i < got.length; i++) {
-            if (isBundledJson(dialect, got[i].sql)) {
+            if (isBundledJson(got[i].sql)) {
               // Assert
               // THAT shape — do NOT byte-match the golden's tuple/IN placeholder expansion.
               //  - every bound param is a JSON string (no scalar-per-id explosion);
@@ -477,11 +477,7 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
                 expect(typeof p, `${op} stmt#${i} param#${k}: JSON string`).toBe('string');
                 expect(Array.isArray(JSON.parse(p as string)), `${op} stmt#${i} param#${k}: JSON array`).toBe(true);
               }
-              // Placeholder count == number of bundled JSON handles (one `?` per json_each /
-              // JSON_TABLE occurrence), NOT the golden's per-id expansion.
-              const handles = dialect === 'sqlite'
-                ? (got[i].sql.match(/json_each\(\?\)/g) ?? []).length
-                : (got[i].sql.match(/JSON_TABLE\(\?/g) ?? []).length;
+              const handles = (got[i].sql.match(/json_each\(\?\)/g) ?? []).length;
               expect(placeholderCount(got[i].sql), `${op} stmt#${i}: one ? per JSON handle`).toBe(handles);
               // Guard the DEVIATION is real: v1's golden for this statement uses MORE placeholders
               // (its per-id tuple/IN expansion) whenever the bundle holds >1 id.

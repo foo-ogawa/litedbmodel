@@ -845,7 +845,7 @@ const OFFLINE_TESTS = [
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §Type-Safe Conditions — tuple / sql`` operators (>, BETWEEN, LIKE, IN (?), IS NULL) run live",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §Upsert — onConflictIgnore, onConflictUpdate, and composite unique key",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §findById — single, multiple, and composite PK",
-  "test/integration/ReadmeConformance.test.ts › README conformance — sqlite setConfig — a configured connection carries the session values (SHOW VARIABLES / SHOW / PRAGMA)",
+  "test/integration/ReadmeConformance.test.ts › README conformance — sqlite setConfig — a configured connection carries the session values (SHOW / PRAGMA)",
   "test/integration/RelationKeys.test.ts › a relation of a text that is written in another way sqlite: any number of rows with one key is one row of the statement that asks for it",
   "test/integration/RelationKeys.test.ts › relation columns and table names sqlite a model that names its table with an alias or a schema loads relations",
   "test/integration/RelationKeys.test.ts › relation columns and table names sqlite a key two parents have, in one as a number and in the other as a bigint, reads its children once",

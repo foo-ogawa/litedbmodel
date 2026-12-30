@@ -553,7 +553,6 @@ Applies to: ts, go, rust · postgresql, sqlite
 
 Verified by:
 
-- `rust/litedbmodel_runtime/src/sql_render.rs`
 - `test/integration/ColumnConditions.test.ts`
 - `test/integration/JoinedColumns.test.ts`
 - `test/integration/ListsInOr.test.ts`

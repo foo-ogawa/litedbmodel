@@ -794,14 +794,14 @@ func stmtsToAny(ss []stmtT) any {
 	return out
 }
 
-// normalizeJSONParam parses a param that is a JSON-DOCUMENT string (a `?`-bound json_each / JSON_TABLE
+// normalizeJSONParam parses a param that is a JSON-DOCUMENT string (a `?`-bound json_each
 // payload — the batch-record and IN-list array param SQLite binds as ONE JSON text) into its structural
 // value, so canon compares it by CONTENT with its object keys sorted — exactly as canon already
 // compares every result/db-state object. It runs on BOTH the observed and the expected side (both flow
 // through this function), so it never changes WHICH statements match; it only stops a param's JSON key
 // ORDER from mattering. The module bc generates writes a record in the order of its declared type
 // (id,label,post_id) whereas the TS reference the corpus was captured from keeps the order of the
-// input (id,post_id,label); the JSON object those two produce is the SAME logical param (JSON_TABLE
+// input (id,post_id,label); the JSON object those two produce is the SAME logical param (SQLite
 // extracts by `$.name`, never by position), so a byte compare of the serialization would flag a
 // non-contract detail. A wrong value, a missing/extra key, or a non-JSON param still fails (only order
 // is neutralized). A scalar param (number/plain string) is left untouched.
@@ -825,7 +825,7 @@ func normalizeJSONParam(p any) any {
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
 		return p
 	}
-	// JSON_TABLE reads `true` and `1` as one value of a column, in an element of a list, in a tuple of keys and in a
+	// SQLite reads `true` and `1` as one value of a column, in an element of a list, in a tuple of keys and in a
 	// record of a batch.
 	bit := func(v any) any {
 		if v == true {

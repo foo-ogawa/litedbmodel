@@ -115,7 +115,7 @@ describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connectio
   const config: DBConfig = pgConfig;
   /** A request of its own that keeps its connection for `seconds`; gives the number the server has for the connection. */
   const hold = (seconds: number) => request(async () => {
-    const { rows } = await DBModel.execute(kind === 'postgres' ? `SELECT pg_backend_pid() AS id, pg_sleep(${seconds})` : `SELECT CONNECTION_ID() AS id, SLEEP(${seconds})`);
+    const { rows } = await DBModel.execute(`SELECT pg_backend_pid() AS id, pg_sleep(${seconds})`);
     return Number(rows[0].id);
   });
   afterEach(() => closeAllPools());
@@ -147,16 +147,14 @@ describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connectio
 
   // @verifies CONF-8
   it('of the writer under a middleware take the queryTimeout of writerConfig, and that of the main configuration for 0', async () => {
-    const statement = kind === 'postgres'
-      ? "SELECT current_setting('statement_timeout') AS time"
-      : 'SELECT CAST(@@SESSION.max_execution_time AS CHAR) AS time';
+    const statement = "SELECT current_setting('statement_timeout') AS time";
     const seen = async (queryTimeout: number) => {
       DBModel.setConfig({ ...config, queryTimeout: 7 }, { writerConfig: { database: config.database, queryTimeout } });
       return request(() => DBModel.transaction(async () => (await DBModel.execute(statement)).rows[0].time));
     };
     const remove = DBModel.use(class extends Middleware {});
     try {
-      expect([await seen(3), await seen(0)]).toEqual(kind === 'postgres' ? ['3s', '7s'] : ['3000', '7000']);
+      expect([await seen(3), await seen(0)]).toEqual(['3s', '7s']);
     } finally {
       remove();
     }
@@ -171,9 +169,9 @@ describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connectio
   }, 20000);
 
   // @verifies CONF-8
-  it.each(HOW)(`are ${kind === 'postgres' ? 'ten' : 'as many as are needed'} for a max of 0%s`, (_how, middleware) => under(middleware, async () => {
+  it.each(HOW)(`are ten for a max of 0%s`, (_how, middleware) => under(middleware, async () => {
     DBModel.setConfig({ ...config, max: 0 });
-    expect(new Set(await Promise.all(Array.from({ length: 12 }, () => hold(0.3)))).size).toBe(kind === 'postgres' ? 10 : 12);
+    expect(new Set(await Promise.all(Array.from({ length: 12 }, () => hold(0.3)))).size).toBe(10);
   }), 20000);
 
   // @verifies FR-041-06
@@ -185,7 +183,7 @@ describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connectio
       await closeAllPools();
       DBModel.setConfig({ ...config, max: 1, timeout: 1 });
       const start = Date.now();
-      const run = () => DBModel.transaction(() => DBModel.execute(kind === 'postgres' ? 'SELECT pg_sleep(1.6)' : 'SELECT SLEEP(1.6)'))
+      const run = () => DBModel.transaction(() => DBModel.execute('SELECT pg_sleep(1.6)'))
         .catch(() => { waited.push(Date.now() - start); });
       await Promise.all([1, 2, 3, 4].map(run));
     });
@@ -213,12 +211,12 @@ describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connectio
   it('are all closed by closeAllPools', async () => {
     DBModel.setConfig({ ...config, max: 3 });
     const Other = DBModel.createDBBase({ ...config, max: 2 });
-    const id = kind === 'postgres' ? 'SELECT pg_backend_pid() AS id' : 'SELECT CONNECTION_ID() AS id';
+    const id = 'SELECT pg_backend_pid() AS id';
     const ids = [...await Promise.all([1, 2, 3].map(() => hold(0.1))), Number((await request(() => Other.execute(id))).rows[0].id)];
     expect(new Set(ids).size).toBe(4);
     await closeAllPools();
     DBModel.setConfig({ ...config, max: 1 });
-    const open = kind === 'postgres' ? 'SELECT pid FROM pg_stat_activity WHERE pid' : 'SELECT id FROM information_schema.processlist WHERE id';
+    const open = 'SELECT pid FROM pg_stat_activity WHERE pid';
     // The server ends a session a moment after its connection is closed.
     await expect.poll(async () => (await request(() => DBModel.execute(`${open} IN (${ids.join(', ')})`))).rows, { timeout: 3000 }).toEqual([]);
   }, 20000);

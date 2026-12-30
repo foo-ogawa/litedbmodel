@@ -1,5 +1,4 @@
-//! Layer 2: the generated functions on the runtime's PostgreSQL drivers, and the `postgres` and `sqlx` crates,
-//! connected to servers that answer from memory.
+//! Layer 2 runs generated functions and the postgres client against in-memory responses.
 
 #[path = "../../src/gen/postgres.rs"]
 #[allow(clippy::all)] // generated; linted as in src/gen/mod.rs

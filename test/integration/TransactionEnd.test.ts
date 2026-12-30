@@ -31,7 +31,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('the
     if (kind !== 'sqlite') {
       const Admin = DBModel.createDBBase(config(pgConfig.database));
       await request(async () => {
-        await Admin.execute(`DROP DATABASE IF EXISTS ${DATABASE}${kind === 'postgres' ? ' WITH (FORCE)' : ''}`);
+        await Admin.execute(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`);
         await Admin.execute(`CREATE DATABASE ${DATABASE}`);
       });
     }
@@ -80,7 +80,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('the
   if (kind !== 'sqlite') {
     // @verifies FR-039-01
     it('a transaction with a statement that has not finished fails, and saves nothing', async () => {
-      const slow = kind === 'postgres' ? 'INSERT INTO t SELECT 2 FROM pg_sleep(0.3)' : 'INSERT INTO t SELECT 2 + SLEEP(0.3)';
+      const slow = 'INSERT INTO t SELECT 2 FROM pg_sleep(0.3)';
       const unfinished = request(() => DBModel.transaction(async () => {
         await insert(1);
         void DBModel.execute(slow);

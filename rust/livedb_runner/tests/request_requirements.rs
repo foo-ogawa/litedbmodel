@@ -305,18 +305,10 @@ fn other_request<R: Send>(
 
 /// End the session the statements of the request run on, from outside.
 fn breaks(db: &Database, kind: ConfigDialect) -> Done {
-    let postgres = kind == ConfigDialect::Postgres;
-    let ask = if postgres {
-        "SELECT pg_backend_pid() AS id"
-    } else {
-        "SELECT CONNECTION_ID() AS id"
-    };
+    assert_eq!(kind, ConfigDialect::Postgres);
+    let ask = "SELECT pg_backend_pid() AS id";
     let id = text(DBModel::execute(ask, &[])?.rows[0].get("id").unwrap());
-    let end = if postgres {
-        format!("SELECT pg_terminate_backend({id}, 5000)::text AS v")
-    } else {
-        format!("KILL {id}")
-    };
+    let end = format!("SELECT pg_terminate_backend({id}, 5000)::text AS v");
     apart(&db.writer, vec![end]);
     std::thread::sleep(Duration::from_millis(100));
     Ok(())
@@ -686,10 +678,7 @@ fn the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connectio
     kind: ConfigDialect,
 ) {
     let db = Database::open(kind);
-    let session = match kind {
-        ConfigDialect::Postgres => "SELECT pg_backend_pid() AS s",
-        _ => "SELECT CONNECTION_ID() AS s",
-    };
+    let session = "SELECT pg_backend_pid() AS s";
     // A second connection would wait for the only one of the pool, and fail.
     let one = DBConfig {
         max: Some(1),
@@ -725,19 +714,8 @@ fn the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connectio
 fn a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given(kind: ConfigDialect) {
     let db = Database::open(kind);
     // PostgreSQL raises the failure of a deadlock by a statement.
-    let (statements, said) = match kind {
-        ConfigDialect::Postgres => (
-            vec!["DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$"],
-            "40P01",
-        ),
-        _ => (
-            vec![
-                "SET SESSION innodb_lock_wait_timeout = 1",
-                "UPDATE conf_posts SET title = 'mine' WHERE id = 10",
-            ],
-            "1205",
-        ),
-    };
+    let statements = ["DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$"];
+    let said = "40P01";
     let (held, is_held) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let config = db.writer.clone();
@@ -809,13 +787,7 @@ impl LogReceiver for Log {
 
 fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(kind: ConfigDialect) {
     let db = Database::open(kind);
-    let got = match kind {
-        ConfigDialect::Postgres => format!("SELECT query AS v FROM pg_stat_activity WHERE datname = '{WRITER}' AND pid <> pg_backend_pid()"),
-        _ => format!(
-            "SELECT p.sql_text AS v FROM performance_schema.prepared_statements_instances p JOIN performance_schema.threads t ON t.thread_id = p.owner_thread_id \
-             WHERE t.processlist_db = '{WRITER}' AND t.processlist_id <> CONNECTION_ID()"
-        ),
-    };
+    let got = format!("SELECT query AS v FROM pg_stat_activity WHERE datname = '{WRITER}' AND pid <> pg_backend_pid()");
     let log = Arc::new(Log::default());
     let options = DBConfigOptions {
         logger: Some(log.clone()),
@@ -1024,12 +996,10 @@ fn two_requests_at_the_same_time_are_apart_postgres() {
 
 /// The statement that gives the session of a request, and the one that ends the session `id` from another connection.
 fn session_of(kind: ConfigDialect) -> (&'static str, fn(&str) -> String) {
-    match kind {
-        ConfigDialect::Postgres => ("SELECT pg_backend_pid() AS s", |id| {
-            format!("SELECT pg_terminate_backend({id}, 5000)::text AS v")
-        }),
-        _ => ("SELECT CONNECTION_ID() AS s", |id| format!("KILL {id}")),
-    }
+    assert_eq!(kind, ConfigDialect::Postgres);
+    ("SELECT pg_backend_pid() AS s", |id| {
+        format!("SELECT pg_terminate_backend({id}, 5000)::text AS v")
+    })
 }
 
 fn session(ask: &str) -> String {
@@ -1039,10 +1009,7 @@ fn session(ask: &str) -> String {
 fn a_write_whose_connection_is_lost_is_not_sent_again(kind: ConfigDialect) {
     let db = Database::open(kind);
     let (ask, end) = session_of(kind);
-    let sleep = match kind {
-        ConfigDialect::Postgres => "pg_sleep(1)",
-        _ => "(SELECT SLEEP(1)) AS s",
-    };
+    let sleep = "pg_sleep(1)";
     let write =
         format!("INSERT INTO conf_tags (id, post_id, label) SELECT 900, 10, 'w' FROM {sleep}");
     let failed = Middleware::run(|| {
@@ -1415,16 +1382,10 @@ fn raw_sql_reaches_the_reader_when_it_has_the_form_of_a_read_and_the_writer_when
 
 fn a_select_with_into_reaches_the_writer(kind: ConfigDialect) {
     let _db = open_with_writer(kind);
-    let (into, kept) = match kind {
-        ConfigDialect::Postgres => (
-            "SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1",
-            "SELECT n FROM own_into",
-        ),
-        _ => (
-            "SELECT name INTO @own_into FROM conf_users WHERE id = 1",
-            "SELECT @own_into AS n",
-        ),
-    };
+    let (into, kept) = (
+        "SELECT name AS n INTO TEMP own_into FROM conf_users WHERE id = 1",
+        "SELECT n FROM own_into",
+    );
     let rows = Middleware::run(|| {
         ok(DBModel::execute(into, &[]));
         ok(DBModel::query(kept, &[]))

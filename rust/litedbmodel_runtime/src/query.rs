@@ -556,8 +556,8 @@ fn run_query(
         ..ReadSpec::default()
     });
     let rows = if opts.parts.is_none() {
-        let mut values: Vec<Value> = params.into_iter().map(|p| p.0).collect();
-        let sql = final_sql(sql, ctx.dialect(&intent), &mut values);
+        let values: Vec<Value> = params.into_iter().map(|p| p.0).collect();
+        let sql = final_sql(sql, ctx.dialect(&intent), &values);
         seam::execute(ctx, &sql, &values, &intent)
     } else {
         let Some((sql, params)) = leaves::statement(sql, cells_of(params), opts.parts) else {

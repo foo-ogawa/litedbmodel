@@ -338,7 +338,7 @@ fn input_of(setup: &Setup, op: &str, it: u64) -> Input {
 
 /// `new_users` / `user_names` map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the
 /// axis SSoT) onto the record types the generated signatures take — the only thing this harness
-/// contributes. bc boxes them to the json_each/JSON_TABLE/UNNEST batch param at the leaf boundary.
+/// contributes. bc boxes them to the json_each/UNNEST batch param at the leaf boundary.
 // @implements BENCH-1
 fn new_users(inp: &serde_json::Value) -> Vec<bg::NewUser> {
     records(inp)

@@ -548,7 +548,7 @@ func rowsIn(result any) (n int64) {
 }
 
 // keyParams encodes one relation level's key set as the params the captured SQL expects: on PostgreSQL an array per
-// key column (= ANY(?::t[]) / unnest(?::t[], ?::t[])), on SQLite one JSON array (JSON_TABLE(?) / json_each(?)),
+// key column (= ANY(?::t[]) / unnest(?::t[], ?::t[])), on SQLite one JSON array (json_each(?)),
 // of tuples for a composite key; never N placeholders.
 // @implements BENCH-1
 func keyParams[T any](sqlText string, rows []T, key func(*T) key2, columns int) []any {
@@ -557,7 +557,7 @@ func keyParams[T any](sqlText string, rows []T, key func(*T) key2, columns int) 
 		return []any{key(&rows[0]).a}
 	}
 	// The statement says which encoding it wants: an array cast (`?::int[]`) takes PostgreSQL array literals, the
-	// json_each and JSON_TABLE of SQLite take JSON.
+	// SQLite json_each takes JSON.
 	if strings.Contains(sqlText, "[]") {
 		params := []any{intArray(rows, func(row *T) int64 { return key(row).a })}
 		if columns == 2 {

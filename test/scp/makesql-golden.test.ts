@@ -498,11 +498,10 @@ describe('B. createMany DBToken(NOW()) → v1 builder FALLBACK (not JSON form), 
       const components = compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records });
       expect(components.length).toBe(1);
       const got = render(components[0], dialect);
-      // Byte-identical to v1 (NOW() inlined, id/name as ? — NOT a JSON_TABLE/json_each form).
+      // Byte-identical to v1 (NOW() inlined, id/name as ? — NOT a json_each form).
       expect(got.sql).toBe(renderPlaceholders(golden.sql, dialect));
       expect(got.params).toEqual(golden.params);
       expect(got.sql).toContain('VALUES (NOW(),');
-      expect(got.sql).not.toContain('JSON_TABLE');
       expect(got.sql).not.toContain('json_each');
     });
   }

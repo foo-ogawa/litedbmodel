@@ -1,5 +1,5 @@
 //! The generated functions and the transactions on a connection the application opened with a client of its own, on each kind of
-//! database: rusqlite, tokio-postgres and sqlx, each behind a [`UserConnection`]. The databases are this file's own. Gated
+//! database: rusqlite and tokio-postgres, each behind a [`UserConnection`]. The databases are this file's own. Gated
 //! like the other live suites:
 //!   LITEDBMODEL_LIVEDB=1 cargo test -p litedbmodel_runtime --features livedb --test user_connection
 
