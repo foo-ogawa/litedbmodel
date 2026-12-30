@@ -4,9 +4,9 @@
  *
  * A test that skips itself unless an environment variable is set is only as real as the CI that sets
  * it, and a language whose test runner CI never invokes is not tested at all. Both holes were open
- * here at once: no workflow named a single `LITEDBMODEL_*` gate, and no workflow ran pytest, phpunit,
+ * here at once: no workflow named a single `LITEDBMODEL_*` gate, and no workflow ran
  * go test or cargo test — so the tx isolation, tx boundary, connection routing and middleware suites
- * in four languages reported green while never executing.
+ * reported green while never executing.
  *
  * The invariant, in five clauses:
  *
@@ -30,7 +30,7 @@
  * no shell would ever run, or by a command whose failure nothing was watching. Six, each measured on
  * the version that preceded it:
  *
- *   - matched against the whole workflow file: a step titled `Python — pytest` satisfied it after
+ *   - matched against the whole workflow file: a step titled `Go — go test` satisfied it after
  *     the command under that title was deleted;
  *   - matched against `run:` bodies but taking `npm run go:test` at its NAME: rebinding `go:test`
  *     to a bare `cd go && go test ./...` printed `✅ 5 test gates declared and loaded` while the go
@@ -58,8 +58,8 @@
  *   - counting a command as INVOKED without asking whether the shell would let its failure fail the
  *     step. Measured on the rust step, one spelling at a time, ALL ✅ exit 0: `… || true`, `… || :`,
  *     `… || echo skipped`, `… | tee rust.log`, `… &`, a `set +e` above it, `continue-on-error: true`
- *     on the step (written above the `run:`, and below it), the same on the job, `shell: python` on
- *     the step, a workflow-level `defaults: run: shell: python`, the runner inside
+ *     on the step (written above the `run:`, and below it), the same on the job, `shell: pwsh` on
+ *     the step, a workflow-level `defaults: run: shell: pwsh`, the runner inside
  *     `if [ -n "$RUN_RUST" ]; then … fi`, inside `test -f rust/SKIP || { cd rust; cargo test …; }`,
  *     inside `{ cd rust; cargo test …; } || true`, and as the right-hand side of
  *     `test -f rust/SKIP || cargo test …`. Fifteen ways to write "the rust suite did not have to
@@ -90,7 +90,7 @@
  * merge proceeds looks identical here to one that gates.
  *
  * Nor does it claim the suites then ran or passed: it reads workflows and `package.json`, nothing
- * else. That second half is each language's run gate — `scripts/check-{ts,python,php,go,rust}-test-skips.mjs`
+ * else. That second half is each language's run gate — `scripts/check-{ts,go,rust}-test-skips.mjs`
  * — which runs the suite with the gates asserted open and checks the result against the tree, and which
  * this script requires the workflow to invoke.
  *
@@ -107,9 +107,9 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const WORKFLOWS = join(ROOT, '.github', 'workflows');
 /** Where a language's tests live. A gate read here is a gate CI must be able to open. */
 // @implements CI-1
-const TEST_DIRS = ['python/tests', 'php/tests', 'go', 'rust/litedbmodel_runtime/tests', 'test', 'conformance'];
+const TEST_DIRS = ['go', 'rust/litedbmodel_runtime/tests', 'test', 'conformance'];
 // @implements CI-1
-const TEST_FILE = /\.(py|php|go|rs|ts|mts)$/;
+const TEST_FILE = /\.(go|rs|ts|mts)$/;
 /**
  * The repository's default branch — the base every merge goes through, so a `pull_request` narrowed
  * to it still gates every change. Also written in `release.yml`'s `push: branches:` trigger.
@@ -133,25 +133,22 @@ const PR_TYPES = ['opened', 'synchronize', 'reopened'];
  *     go test        counts a skipped test as a success, serves a whole CACHED run without starting
  *                    the binary, says nothing when the test set SHRANK, and reports a package that
  *                    failed to BUILD only inside its -json stream (#219)
- *     pytest         153 passed, 25 SKIPPED, exit 0 (#220)
- *     phpunit        `OK, but some tests were skipped!  Tests: 152, Skipped: 45`, exit 0 (#220)
  *     cargo test     71 passed and three binaries of `0 tests` when `--features livedb` is dropped —
  *                    the six live tests are not compiled, so there is nothing to skip (#220)
  *     vitest         `success: true` with tests pending, and nothing read the count (#220)
  *
  * That is also why this table no longer tries to REJECT a narrowed invocation, which is what it used
  * to do for TypeScript alone (`vitest run` with every remaining argument a flag) while its own
- * comment claimed that "`pytest`, `phpunit` and `cargo test` already mean everything when invoked
+ * comment claimed that "`cargo test` already mean everything when invoked
  * bare" — a claim no code here made, and a claim that was FALSE for the rust command this repository
  * actually runs, `cargo test -p litedbmodel_runtime --features livedb`. Measured green on the version
- * before this one: `python3 -m pytest -q tests/test_dialect.py`, `phpunit --filter NothingMatchesThis`,
+ * before this one:
  * `cargo test --lib nothing_matches_this`, `npx vitest run --config=…`.
  *
  * A run gate owns the runner's argv in tracked source, so the narrowing cannot come from a workflow
  * at all, and each gate then requires a verdict for every test the TREE declares — which catches the
- * narrowings an argv predicate structurally cannot see: an ambient `GOFLAGS=-run=…`/`PYTEST_ADDOPTS`,
- * a `testpaths` narrowed in pyproject.toml, a `<directory>` narrowed in phpunit.xml, a class renamed
- * so the runner stops collecting it, a build tag, a `#![cfg(feature = …)]`. For rust it is what makes
+ * narrowings an argv predicate structurally cannot see: an ambient `GOFLAGS=-run=…`,
+ * a build tag, a `#![cfg(feature = …)]`. For rust it is what makes
  * the invariant EXPRESSIBLE: the gate derives the package and target set from `cargo metadata`, so
  * `-p litedbmodel_runtime` is no longer a narrowing anyone has to permit or forbid by hand.
  *
@@ -181,7 +178,7 @@ const runGate = (script) => (a) =>
  *   npm-audit-remediate  in four workflows, one of them a pull_request.
  *
  * Both are gone, and the steps with them: a DB-less duplicate of a suite conformance.yml already runs
- * through the run gates against a real PG + MySQL adds no coverage, and its green says something untrue.
+ * through the run gates against a real PostgreSQL adds no coverage, and its green says something untrue.
  */
 // @implements CI-1
 const RUNNERS = [
@@ -190,18 +187,6 @@ const RUNNERS = [
     'node scripts/check-ts-test-skips.mjs   (what `npm run ts:test` must bind to)',
     runGate('check-ts-test-skips.mjs'),
     (a) => a[0] === 'vitest',
-  ],
-  [
-    'Python',
-    'node scripts/check-python-test-skips.mjs   (what `npm run py:test` must bind to)',
-    runGate('check-python-test-skips.mjs'),
-    (a) => /(?:^|\/)pytest$/.test(a[0] ?? '') || (/(?:^|\/)python[0-9.]*$/.test(a[0] ?? '') && a[1] === '-m' && a[2] === 'pytest'),
-  ],
-  [
-    'PHP',
-    'node scripts/check-php-test-skips.mjs   (what `npm run php:test` must bind to)',
-    runGate('check-php-test-skips.mjs'),
-    (a) => /(?:^|\/)phpunit$/.test(a[0] ?? ''),
   ],
   [
     'Go',
@@ -310,7 +295,7 @@ const unresolved = new Set();
  *                       an expression is not evaluated here, so it counts as swallowing (RED).
  *   shell:              GitHub hands a `run:` body to `bash -e` or `sh -e`, and nothing else gets
  *                       the `-e` — under any other shell a failing command need not end the script,
- *                       and a `python`/`pwsh` body is not a list of shell commands at all.
+ *                       and a `pwsh` body is not a list of shell commands at all.
  *   defaults:           the same `shell:`, set once for every step of a job or of a whole workflow.
  */
 // @implements CI-1
@@ -336,7 +321,7 @@ function notGatingKey(key, value) {
  * are held until the step ends, a job's until the JOB ends, a workflow's until the file ends.
  * Deciding a job at step-flush time meant a job-level `if: false` written after `steps:` gated only
  * the steps that happened to come after it — with one dummy step appended it gated nothing at all,
- * and a wholly disabled job reported all five runners green. `continue-on-error: true` lives in the
+ * and a wholly disabled job reported all three runners green. `continue-on-error: true` lives in the
  * same mapping and has exactly the same property: it gates its step written above or below `run:`.
  *
  * Read by indentation rather than through a YAML parser, because the grammar needed is small and
@@ -898,7 +883,7 @@ for (const [lang, how, isRunner] of RUNNERS) {
     problems.push(
       `no pull_request workflow EXECUTES the ${lang} RUN GATE — that language's suite is not known to run on a PR.\n` +
         `      Expected, as a command in a \`run:\` step with npm aliases expanded: ${how}\n` +
-        `      (The bare runner does NOT count. \`go test\`, \`pytest\`, \`phpunit\`, \`cargo test\` and\n` +
+        `      (The bare runner does NOT count. \`go test\`, \`cargo test\` and\n` +
         `      \`vitest run\` each report a suite that skipped, shrank or was never compiled as a\n` +
         `      success — see RUNNERS for the measured line from each. Nor is a step title, an \`env:\`\n` +
         `      value, a \`#\` comment or anything inside quotes a command. Nor does a command count\n` +
@@ -911,7 +896,7 @@ for (const [lang, how, isRunner] of RUNNERS) {
     );
   }
 }
-// Clause D: NO workflow, on ANY trigger, invokes a bare runner. Each of the five reports a suite that
+// Clause D: NO workflow, on ANY trigger, invokes a bare runner. Each of the three reports a suite that
 // skipped, shrank or was never compiled as a success, so a step that runs one is a step whose green
 // means nothing — and this is asked of every workflow because the two that were doing it gated a
 // crates.io PUBLISH and a pull_request, neither of which any other clause here looks at.
@@ -932,8 +917,8 @@ for (const w of workflows) {
       `${w.name} invokes the BARE ${runner[0]} runner, whose green does not mean the suite ran:\n` +
         `      ${cmd.trim()}\n\n` +
         `      Run the gate instead: ${runner[1]}\n` +
-        `      (\`go test\` calls a skipped test a success and replays a cached run; \`pytest\` and\n` +
-        `      \`phpunit\` report skips beside "passed"/"OK"; \`cargo test\` without \`--features livedb\`\n` +
+        `      (\`go test\` calls a skipped test a success and replays a cached run.\n` +
+        `      \`cargo test\` without \`--features livedb\`\n` +
         `      compiles the live tests to NOTHING and exits 0; \`vitest\` reports \`success: true\` with\n` +
         `      tests pending. If this invocation is not a suite run at all, add its exact argv to\n` +
         `      NOT_A_SUITE_RUN with the reason.)`,

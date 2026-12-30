@@ -23,14 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"modernc.org/sqlite"
@@ -562,19 +560,12 @@ func columnTypes(rows *sql.Rows) ([]columnType, error) {
 }
 
 // readSpec is how a connection reads the rows of one statement besides the statement itself ([statementIntent.Read]),
-// carried by its last argument: on MySQL, which has no RETURNING, the plan that gives the primary keys of the rows a
-// write writes (returning, [mysqlKeys]), and the passthrough columns, whose bytes are read as their base64 text
-// (binary). A statement may carry both. mysql: the statement runs on MySQL, whose driver gives every text and time as
-// bytes too ([readSpec.scanColumns]). numbers: the declared fields of the rows of a statement on MySQL or PostgreSQL,
-// whose numbers and booleans may be BIT columns ([numberCell]). each reads the rows itself, of a statement that has none of these
-// ([queryEach]): the connection then yields none.
+// including the passthrough columns, numeric fields and optional row callback.
 // @implements GEN-12, CRUD-4-1
 type readSpec struct {
-	each      func(*sql.Rows) error
-	returning *mysqlKeys
-	binary    []wire.WireValue
-	mysql     bool
-	numbers   []Field
+	each    func(*sql.Rows) error
+	binary  []wire.WireValue
+	numbers []Field
 }
 
 // passthroughSpec is the spec of a statement whose cast names passthrough columns, nil when it names none. The statement
@@ -582,24 +573,9 @@ type readSpec struct {
 // @implements GEN-12, CRUD-4-1
 func passthroughSpec(cast wire.WireValue, bound leafBinding, db string) *readSpec {
 	if columns := cast.Get("passthrough").Items; len(columns) > 0 {
-		return &readSpec{binary: columns, mysql: bound.dialectOf(db) == "mysql"}
+		return &readSpec{binary: columns}
 	}
 	return nil
-}
-
-// returningSpec is the spec of a write whose rows give their primary keys by `keys` (built by [writtenKeysOf]), with
-// the passthrough columns of `read` (nil ⇒ none). The spec and its plan are one allocation.
-// @implements GEN-12, CRUD-4-1
-func returningSpec(keys mysqlKeys, read *readSpec) *readSpec {
-	spec := &struct {
-		readSpec
-		plan mysqlKeys
-	}{plan: keys}
-	spec.returning = &spec.plan
-	if read != nil {
-		spec.binary, spec.mysql, spec.numbers = read.binary, read.mysql, read.numbers
-	}
-	return &spec.readSpec
 }
 
 // scan is how the rows of the statement are read: [scanRows], or, with columns that have a scan target of their own,
@@ -614,15 +590,12 @@ func (s *readSpec) scan() func(*sql.Rows, bool) ([]wire.WireValue, error) {
 
 // queryRows runs a SELECT/RETURNING statement and returns the rows as wire rows (column order
 // preserved), or a mapped SqlFailure. A [cachedSQLDB] reuses the statement it prepared. The last argument may be the
-// [readSpec] of the statement: a write that gives the primary keys of its rows returns them ([mysqlReturning]), and
+// [readSpec] of the statement. The
 // passthrough columns are read as text ([readSpec.scanColumns]).
 // @implements GEN-12, PERF-1
 func queryRows(db SQLDB, query string, args []any) ([]wire.WireValue, error) {
 	if n := len(args); n > 0 {
 		if spec, ok := args[n-1].(*readSpec); ok {
-			if spec.returning != nil {
-				return mysqlReturning(db, query, args[:n-1], spec)
-			}
 			if spec.each != nil {
 				return queryWith(db, query, args[:n-1], func(rows *sql.Rows, _ bool) ([]wire.WireValue, error) {
 					defer rows.Close()
@@ -675,7 +648,7 @@ func notPostgres(db txDatabase) bool {
 		return false
 	}
 	switch sqlDB.Driver().(type) {
-	case scpMysqlDriver, *gomysql.MySQLDriver, *sqlite.Driver:
+	case *sqlite.Driver:
 		return true
 	}
 	return false
@@ -697,8 +670,6 @@ func scanRows(rows *sql.Rows, bytea bool) ([]wire.WireValue, error) {
 // scanColumns is [scanRows] of a statement with columns that have a scan target of their own: a number or a boolean on
 // MySQL ([numberCell]), and a passthrough column, a cell of which that is bytes — on PostgreSQL a BYTEA, on SQLite a
 // BLOB value (row by row) — is read as their base64 text, and then each passthrough cell is text ([passthroughText]).
-// On MySQL, whose driver gives every text and time as bytes too, only a column it scans as bytes (a binary type,
-// [bytesType]) is.
 // @implements GEN-12, CRUD-4-1
 func (s *readSpec) scanColumns(rows *sql.Rows, bytea bool) ([]wire.WireValue, error) {
 	defer rows.Close()
@@ -706,15 +677,9 @@ func (s *readSpec) scanColumns(rows *sql.Rows, bytea bool) ([]wire.WireValue, er
 	if err != nil {
 		return nil, mapSqliteError(err)
 	}
-	var types []*sql.ColumnType
-	if s.mysql && len(s.binary) > 0 {
-		if types, err = rows.ColumnTypes(); err != nil {
-			return nil, mapSqliteError(err)
-		}
-	}
 	raw, ptrs := scanTargets(len(cols))
 	for _, f := range s.numbers {
-		if len(f.Children) == 1 && (f.Children[0].Kind == "int" || f.Children[0].Kind == "bool") && !s.mysql {
+		if len(f.Children) == 1 && (f.Children[0].Kind == "int" || f.Children[0].Kind == "bool") {
 			if err := noBitList(rows, cols, f.Name); err != nil {
 				return nil, err
 			}
@@ -731,11 +696,11 @@ func (s *readSpec) scanColumns(rows *sql.Rows, bytea bool) ([]wire.WireValue, er
 	for _, column := range s.binary {
 		for i, c := range cols {
 			if c == column.AsString() {
-				ptrs[i] = binaryCell{cell: &raw[i], text: s.mysql && types[i].ScanType() != bytesType}
+				ptrs[i] = binaryCell{cell: &raw[i]}
 			}
 		}
 	}
-	out, err := scanInto(rows, cols, raw, ptrs, bytea && !s.mysql)
+	out, err := scanInto(rows, cols, raw, ptrs, bytea)
 	if err != nil {
 		return nil, err
 	}
@@ -759,10 +724,6 @@ func noBitList(rows *sql.Rows, cols []string, name string) error {
 	}
 	return nil
 }
-
-// bytesType is the scan type go-sql-driver/mysql gives a column of a binary type.
-// @implements GEN-12, CRUD-4-1
-var bytesType = reflect.TypeOf([]byte(nil))
 
 // numberCell is the scan target of a column declared a number or a boolean: its bytes on MySQL and its text on PostgreSQL,
 // which are those of a BIT column or of a value of another type, are told apart by the column's type ([typedCell]).
@@ -794,23 +755,17 @@ type numberText struct {
 	flag bool
 }
 
-// binaryCell is the scan target of a passthrough cell ([readSpec.scanColumns]): bytes as their base64 text (as a
-// string, when the driver gives the column's text as bytes — MySQL, [readSpec.scanColumns]), any other value as the driver
-// gives it.
+// binaryCell encodes bytes as base64 and preserves all other values.
 // @implements GEN-12, CRUD-4-1
 type binaryCell struct {
 	cell *any
-	text bool
 }
 
 // @implements GEN-12, CRUD-4-1
 func (c binaryCell) Scan(src any) error {
-	switch b, isBytes := src.([]byte); {
-	case isBytes && c.text:
-		*c.cell = string(b)
-	case isBytes:
+	if b, ok := src.([]byte); ok {
 		*c.cell = base64.StdEncoding.EncodeToString(b)
-	default:
+	} else {
 		*c.cell = src
 	}
 	return nil

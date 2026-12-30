@@ -17,7 +17,7 @@ const guard = vectorsIn('guard') as ExpectErrorVector[];
 /** The vectors of a case: one per database. */
 function onEach<V extends ExecVector | ExpectErrorVector>(vectors: readonly V[], name: string): V[] {
   const found = vectors.filter((v) => v.case === name);
-  expect(found.map((v) => v.dialect).sort(), name).toEqual(['mysql', 'postgres', 'sqlite']);
+  expect(found.map((v) => v.dialect).sort(), name).toEqual(['postgres', 'sqlite']);
   return found;
 }
 
@@ -116,7 +116,7 @@ describe('conformance corpus: or(), order, limit and offset', () => {
   // README.md@a93f47ca lines 671-677: `or()` is one condition beside the other, and `desc()` the order. Posts 11 and 12 are above
   // 10; one is of author 1 and the other `live`
   gives('eitherPage: or() in one parenthesis, descending', [{ id: 12n }, { id: 11n }]);
-  // Mysql.test.ts@a93f47ca lines 419-431: `offset` leaves out the first rows, and `limit` ends the page
+  // `offset` leaves out the first rows, and `limit` ends the page
   gives('eitherPage: limit and offset', [{ id: 11n }]);
 });
 

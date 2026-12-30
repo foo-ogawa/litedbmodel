@@ -72,7 +72,6 @@ func TestATransactionWithAStatementThatHasNotFinishedFailsAndSavesNothing(t *tes
 	onOwnDatabases(t, servers, func(t *testing.T, ctx context.Context, db ownDatabase) {
 		slow := map[string]string{
 			"postgres": "INSERT INTO conf_tags (id, post_id, label) SELECT 901, 10, 'new' FROM pg_sleep(0.5)",
-			"mysql":    "INSERT INTO conf_tags (id, post_id, label) SELECT 901 + SLEEP(0.5), 10, 'new'",
 		}[db.kind]
 		inRequest(t, ctx, func(ctx context.Context) error {
 			return failureOf(rt.WithMiddlewareScope(ctx, func(ctx context.Context) (struct{}, error) {
@@ -106,7 +105,7 @@ func onLimited(t *testing.T, run func(t *testing.T, ctx context.Context, db ownD
 		ownSetConfig(t, config, rt.DBConfigOptions{})
 		run(t, ctx, db, func(ctx context.Context) string {
 			t.Helper()
-			rows, err := rt.DBModel.Query(ctx, map[string]string{"postgres": "SELECT pg_backend_pid() AS s", "mysql": "SELECT CONNECTION_ID() AS s"}[db.kind], nil)
+			rows, err := rt.DBModel.Query(ctx, map[string]string{"postgres": "SELECT pg_backend_pid() AS s"}[db.kind], nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,11 +117,8 @@ func onLimited(t *testing.T, run func(t *testing.T, ctx context.Context, db ownD
 // @verifies FR-040-02, FR-040-03
 func TestAConnectionIsUsedAgainAfterAStatementOverItsTimeFailed(t *testing.T) {
 	onLimited(t, func(t *testing.T, ctx context.Context, db ownDatabase, session func(context.Context) string) {
-		// The limit of MySQL is not one of SLEEP().
 		slow := map[string][2]string{
 			"postgres": {"SELECT pg_sleep(20)", "statement timeout"},
-			"mysql": {"SELECT COUNT(*) AS n FROM information_schema.COLLATIONS a, information_schema.COLLATIONS b, information_schema.COLLATIONS c" +
-				" WHERE SHA2(CONCAT(a.ID, b.ID, c.ID, RAND()), 256) > ''", "maximum statement execution time exceeded"},
 		}[db.kind]
 		inRequest(t, ctx, func(ctx context.Context) error {
 			used := session(ctx)
@@ -148,9 +144,9 @@ func TestAConnectionIsUsedAgainAfterAStatementOverItsTimeFailed(t *testing.T) {
 // killSession ends the session `id` from outside.
 func (db ownDatabase) killSession(t *testing.T, id string) {
 	t.Helper()
-	kill := map[string]string{"postgres": "SELECT pg_terminate_backend(%s)", "mysql": "KILL %s"}[db.kind]
+	kill := map[string]string{"postgres": "SELECT pg_terminate_backend(%s)"}[db.kind]
 	alive := map[string]string{
-		"postgres": "SELECT pid FROM pg_stat_activity WHERE pid = %s", "mysql": "SELECT id FROM information_schema.processlist WHERE id = %s",
+		"postgres": "SELECT pid FROM pg_stat_activity WHERE pid = %s",
 	}[db.kind]
 	ownExec(t, db.outside, fmt.Sprintf(kill, id))
 	for until := time.Now().Add(5 * time.Second); len(db.see(t, fmt.Sprintf(alive, id))) != 0; {

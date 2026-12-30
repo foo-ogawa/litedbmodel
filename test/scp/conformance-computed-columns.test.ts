@@ -33,6 +33,6 @@ const expected: Record<string, ExecVector['expectedResult']> = {
 
 it.each(Object.keys(expected))('%s', (name) => {
   const found = vectors.filter((v) => v.case === name);
-  expect(found.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);
+  expect(found.map((v) => v.dialect).sort()).toEqual(['postgres', 'sqlite']);
   for (const v of found) expect(v.expectedResult).toStrictEqual(expected[name]);
 });

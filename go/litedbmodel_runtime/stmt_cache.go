@@ -21,13 +21,7 @@ import (
 )
 
 // cacheableStmt reports whether a rendered statement may be prepared+cached. A statement carrying
-// RETURNING is EXCLUDED: the live MySQL path emulates RETURNING at the DRIVER-CONNECTION layer
-// (scpMysqlConn.QueryContext strips RETURNING, runs the write, re-selects — see livedb.go), and a
-// prepared *sql.Stmt executes via the driver's STATEMENT path (StmtQueryContext), which BYPASSES that
-// conn-level interception. Caching a RETURNING statement would thus send raw `… RETURNING …` to MySQL
-// (Error). RETURNING writes also run at most once per tx (negligible cache benefit). Excluding them
-// keeps the cache dialect-agnostic AND byte-identical (pg/sqlite RETURNING still runs the exact SQL,
-// just un-prepared). The hot path — read SELECTs + non-RETURNING writes — is still cached.
+// RETURNING statements run unprepared. Reads and other writes use the statement cache.
 // @implements PERF-1
 func cacheableStmt(query string) bool {
 	// A cheap case-insensitive substring scan for the RETURNING keyword (bounded by a leading space to
@@ -82,7 +76,7 @@ func keepsStatements(db txDatabase, conn *sql.Conn) bool {
 		return false
 	}
 	switch sqlDB.Driver().(type) {
-	case *stdlib.Driver, scpMysqlDriver:
+	case *stdlib.Driver:
 		return true
 	case *sqlite.Driver: // of a database this runtime opened, not of one the application did
 		keeps := false
@@ -92,8 +86,7 @@ func keepsStatements(db txDatabase, conn *sql.Conn) bool {
 	return false
 }
 
-// maxConnStmts is how many prepared statements a connection keeps: pgx's default for PostgreSQL. A MySQL server counts
-// those of every connection against its max_prepared_stmt_count.
+// maxConnStmts matches the default pgx statement cache size.
 // @implements PERF-1
 const maxConnStmts = 512
 

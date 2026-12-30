@@ -5,7 +5,7 @@
 import type { Dialect } from '../run-values';
 import type { PlaceName } from '../values';
 
-const ALL: readonly Dialect[] = ['sqlite', 'postgres', 'mysql'];
+const ALL: readonly Dialect[] = ['sqlite', 'postgres'];
 
 export const CHANGED: readonly { readonly on: readonly Dialect[]; readonly cells: Readonly<Record<string, string>>; readonly why: string }[] = [
   {

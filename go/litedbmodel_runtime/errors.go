@@ -10,9 +10,7 @@ package litedbmodel_runtime
 import (
 	"errors"
 	"fmt"
-	"strconv"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
 
 	sqlite "modernc.org/sqlite"
@@ -188,8 +186,8 @@ func sqliteCodeString(err error) string {
 }
 
 // driverCode is the number the database gave err, with the database it comes from: "sqlite:SQLITE_…"
-// (modernc sqlite, [sqliteCodeString]), "postgres:<SQLSTATE>" (*pgconn.PgError), "mysql:<errno>"
-// (*mysql.MySQLError); errors.As reaches it through a mapped [SqlFailure]. "" for an error that carries
+// (modernc sqlite, [sqliteCodeString]), "postgres:<SQLSTATE>" (*pgconn.PgError)
+// errors.As reaches it through a mapped [SqlFailure]. "" for an error that carries
 // none (a lost connection, an error of database/sql or of the library). The kind of a failure
 // ([mapSqliteError]), whether a transaction may run again ([isRetryableTxError]) and whether the
 // connection is lost ([IsConnectionError]) are all read from it.
@@ -201,10 +199,6 @@ func driverCode(err error) string {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		return "postgres:" + pg.Code
-	}
-	var my *gomysql.MySQLError
-	if errors.As(err, &my) {
-		return "mysql:" + strconv.Itoa(int(my.Number))
 	}
 	return ""
 }
@@ -224,16 +218,6 @@ var byCode = map[string]SqlFailureKind{
 	"postgres:40001": KindRetryable,           // serialization_failure
 	"postgres:40P01": KindRetryable,           // deadlock_detected
 	"postgres:57P01": codeConnection,          // admin_shutdown: the server ended the connection
-	"mysql:4031":     codeConnection,          // ER_CLIENT_INTERACTION_TIMEOUT: the server ended the connection, which nobody used
-	"mysql:1048":     KindConstraintViolation, // ER_BAD_NULL_ERROR
-	"mysql:1062":     KindConstraintViolation, // ER_DUP_ENTRY
-	"mysql:3819":     KindConstraintViolation, // ER_CHECK_CONSTRAINT_VIOLATED
-	"mysql:1216":     KindForeignKeyViolation, // ER_NO_REFERENCED_ROW
-	"mysql:1217":     KindForeignKeyViolation, // ER_ROW_IS_REFERENCED
-	"mysql:1451":     KindForeignKeyViolation, // ER_ROW_IS_REFERENCED_2
-	"mysql:1452":     KindForeignKeyViolation, // ER_NO_REFERENCED_ROW_2
-	"mysql:1205":     KindRetryable,           // ER_LOCK_WAIT_TIMEOUT
-	"mysql:1213":     KindRetryable,           // ER_LOCK_DEADLOCK
 }
 
 // failureOfCode is what the number code ([driverCode]) of a PostgreSQL / MySQL failure says: a kind,

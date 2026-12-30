@@ -12,7 +12,7 @@
 // like `path = "../litedbmodel_runtime"`, a package `exports` self-reference) is fine; only paths
 // that ESCAPE the repo root are flagged.
 //
-// Only the npm package depends on behavior-contracts, from its PUBLISHED coordinate. The Go, Rust, Python and PHP runtimes
+// Only the npm package depends on behavior-contracts, from its PUBLISHED coordinate. The Go and Rust runtimes
 // do not: the modules generated for them are runtime-free.
 //
 // Runs as a CI gate and a git pre-push hook. To intentionally keep a local sibling link during
@@ -122,25 +122,6 @@ for (const toml of globSync('rust/**/Cargo.toml', { cwd: ROOT }).filter((p) => !
   }
 }
 
-// ── composer: a `repositories` path entry that escapes the repo ─────────────
-// @implements DEP-2
-{
-  const rel = 'php/composer.json';
-  const abs = join(ROOT, rel);
-  if (existsSync(abs)) {
-    const raw = readFileSync(abs, 'utf8');
-    const composer = JSON.parse(raw);
-    for (const r of composer.repositories ?? []) {
-      if (r && r.type === 'path' && typeof r.url === 'string' && escapesRepo(join(ROOT, 'php'), r.url)) {
-        flag(rel, lineOf(raw, r.url), `repository path "${r.url}"`, 'composer path repository escapes the repo');
-      }
-    }
-  }
-}
-
-// ── python + CI workflows: local editable / file installs ──────────────────
-// @implements DEP-2
-scanRegexEscaping('python/pyproject.toml', join(ROOT, 'python'), /@\s*file:\/\/(\S+)|path\s*=\s*"([^"]+)"/);
 for (const wf of globSync('.github/workflows/*.yml', { cwd: ROOT })) {
   scanRegexEscaping(wf, ROOT, /pip install[^\n]*?\s(?:-e\s+)?((?:\.\.?)\/\S+|file:\/\/\S+)/);
 }

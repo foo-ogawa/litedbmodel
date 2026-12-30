@@ -32,11 +32,11 @@
 // # ONE interface, not sync/async-bifurcated (contract flag)
 //
 // The TS reference bifurcates into ExecutionContext/execute (better-sqlite3, sync) and
-// AsyncExecutionContext/executeAsync (pg/mysql2, async) because that split is TS-runtime specific.
+// AsyncExecutionContext/executeAsync (pg, async) because that split is TS-runtime specific.
 // Per the #77 contract flags the Go port **collapses to ONE interface**: Go's database/sql surface
 // is a single blocking API over a goroutine-safe connection pool (a *sql.DB) — there is exactly ONE
 // [ExecutionContext] / one [seamExecute] / one [seamRun]. There is likewise **no executeSafeIntegers** —
-// that is a better-sqlite3 #59 BIGINT toggle; Go / PG / MySQL return BIGINT natively (int64 / string
+// that is a better-sqlite3 #59 BIGINT toggle; Go / PG return BIGINT natively (int64 / string
 // via scanCell), so the read seam is a plain execute.
 //
 // # Per-execution connection ownership (§3) — the concurrent-tx fix
@@ -80,8 +80,7 @@ type statementIntent struct {
 	Write bool
 	// DB is the named-DB routing key (multi-DB, Phase B). "" ⇒ the primary DB.
 	DB string
-	// Read is how the connection reads the statement's rows besides the statement ([readSpec]): on MySQL, which has no
-	// RETURNING, the plan of the primary keys of the rows a write writes, and the passthrough columns. nil ⇒ none.
+	// Read describes the result columns of this statement.
 	Read *readSpec
 	// Postgres says the statement runs on PostgreSQL, whose args [pgArgs] binds.
 	Postgres bool
@@ -904,7 +903,6 @@ type settleGuardConnection struct {
 	saved      bool        // what the body wrote was saved before its end: it is not run again
 	losing     bool        // PostgreSQL answers the COMMIT of the body that is sent now with a ROLLBACK and no error
 	lost       bool        // it did so
-	mysql      bool
 }
 
 var (
@@ -916,9 +914,6 @@ var (
 	// commentRe is a comment: what is asked of a statement is its first words.
 	commentRe = regexp.MustCompile(`--.*|#.*|/\*(?s:.*?)\*/`)
 	wordRe    = regexp.MustCompile(`\w+`)
-	// commitsFirstRe is the statements before which MySQL commits by itself.
-	commitsFirstRe = regexp.MustCompile(`(?i)^\s*(?:create|alter|drop|truncate|rename|grant|revoke|lock|begin|start|analyze|optimize|repair|check|flush|reset|cache|install|uninstall)\b`)
-	temporaryRe    = regexp.MustCompile(`(?i)^\s*\w+\s+temporary\b`)
 )
 
 // noteLosing notes, before sql is sent, whether it is a COMMIT that saves nothing.
@@ -933,9 +928,7 @@ func (g *settleGuardConnection) noteLosing(sql string) {
 	g.losing = control != nil && control[1] != "" && pgInFailedTransaction(sqlConnOf(g.conn))
 }
 
-// ranByHand: the body ran sql, written by hand. MySQL saves what was written before some statements before it runs them, so also
-// of one that failed. Does it end the transaction, begin another one, or save what was written
-// before?
+// ranByHand records transaction control statements issued by the application.
 // @implements TX-1, TX-9, TX-10-4
 func (g *settleGuardConnection) ranByHand(sql string, failed bool) {
 	sql = commentRe.ReplaceAllString(sql, " ")
@@ -943,18 +936,16 @@ func (g *settleGuardConnection) ranByHand(sql string, failed bool) {
 	if control != nil && toRe.MatchString(sql) {
 		return
 	}
-	commitsFirst := g.mysql && commitsFirstRe.MatchString(sql) && !temporaryRe.MatchString(sql)
-	if control == nil && !commitsFirst {
+	if control == nil {
 		return
 	}
 	g.noted.Lock()
 	defer g.noted.Unlock()
-	if control != nil && !failed {
+	if !failed {
 		g.endedByOwn = control[1]+control[2] != "" && !chainsRe.MatchString(sql)
 		g.saved = g.saved || control[1] != "" && !g.losing
 		g.lost = g.lost || control[1] != "" && g.losing
 	}
-	g.saved = g.saved || commitsFirst
 }
 
 // ended reports whether the body ended the transaction itself, whether it saved what it wrote, and whether a COMMIT of it
@@ -1215,9 +1206,7 @@ func WithTransactionDecided[R any](ctx *ExecutionContext, body func(txCtx *Execu
 //  1. checks out ONE OWNED connection FROM THE CTX ([ExecutionContext.acquireTxConnection]: the routed
 //     WRITER pool, else the primary db's *sql.Conn; NO BEGIN yet), pins it into a tx-scoped ctx so
 //     every statement of the tx's own database (an unnamed one, or one naming that database) resolves THIS connection;
-//  2. issues the isolation-aware BEGIN ([beginStatements]: PG `BEGIN ISOLATION LEVEL …`; MySQL a
-//     preceding `SET TRANSACTION ISOLATION LEVEL …` then `BEGIN`) THROUGH the seam ([seamRun] on the
-//     pinned conn) — so a registered SQL-level middleware OBSERVES the BEGIN (+ SET);
+//  2. issues BEGIN through the seam on the pinned connection so middleware observes it.
 //  3. runs body(txCtx);
 //  4. issues COMMIT (success) / ROLLBACK (gate short-circuit or body error) THROUGH the seam ([seamRun] on
 //     the pinned conn) — middleware OBSERVES the COMMIT / ROLLBACK too;
@@ -1265,8 +1254,8 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	if err != nil {
 		return zero, err
 	}
-	// In a transaction the application began, BEGIN would commit it (MySQL) or the COMMIT would (PostgreSQL).
-	if raw := sqlConnOf(conn); begunByHand(raw) || (ctx.given != nil && dialectName == "mysql" && openOnMysql(raw)) {
+	// A COMMIT would end the transaction the application began.
+	if raw := sqlConnOf(conn); begunByHand(raw) {
 		release(false)
 		return zero, errBegunByHand
 	}
@@ -1278,13 +1267,13 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	// connection — in the ROLLBACK/COMMIT window it would run outside the transaction, after the release
 	// the connection may already serve another request. The runtime's OWN tx-control runs on
 	// the connection itself ([txControl]).
-	guard := &settleGuardConnection{conn: conn, mysql: dialectName == "mysql"}
+	guard := &settleGuardConnection{conn: conn}
 	txCtx := ctx.withTxConnection(guard)
 	control := &txControl{ctx: ctx, conn: conn, guard: guard}
 	// A connection in an unknown state is DESTROYED instead of pooled: only a COMMIT/ROLLBACK that COMPLETED on it
 	// leaves it outside the transaction (rust `TxGuard` / python `destroy = True`). Every other way out — a failed
 	// BEGIN, a failed ROLLBACK, a body that PANICKED — would otherwise hand the pool a connection still inside an open
-	// transaction, which the next request on it reads from and (MySQL) commits with its own BEGIN (#347).
+	// transaction, which the next request on it reads from (#347).
 	stays := false
 	defer func() { release(!stays && (control.open || !control.begun)) }()
 	defer guard.settle() // a panicking body settles too (runs before the release above)
@@ -1433,8 +1422,7 @@ func withTransaction[R any](ctx *ExecutionContext, body func(txCtx *ExecutionCon
 // It checks out ONE owned connection FROM THE CTX (the WRITER pool of the db that ctx names — see
 // [ExecutionContext.WithConnectionName] for a multi-DB target — else the primary db's
 // *sql.Conn), issues the isolation-aware BEGIN as REAL SQL THROUGH
-// the seam ([beginStatements]: PG `BEGIN ISOLATION LEVEL …`; MySQL a preceding `SET TRANSACTION
-// ISOLATION LEVEL …` then `BEGIN`), pins that connection into a tx-scoped [ExecutionContext], runs
+// the seam, pins that connection into a tx-scoped [ExecutionContext], runs
 // `body(txCtx)`, then COMMITs (or ROLLBACKs on a body error / options.RollbackOnly) — also THROUGH the
 // seam, so a registered middleware OBSERVES the runtime tx-control — with the #81 retry loop (deadlock
 // / serialization / connection error) wrapped around the WHOLE boundary, a FRESH owned *sql.Conn per

@@ -71,8 +71,7 @@ pub struct StatementIntent {
     pub write: bool,
     /// Named-DB routing key (multi-DB, Phase B). `None` ⇒ the primary DB.
     pub db: Option<String>,
-    /// How the connection reads the statement's rows besides the statement ([`ReadSpec`]): on MySQL, which has no
-    /// RETURNING, the plan of the primary keys of the rows a write writes, and the passthrough columns.
+    /// How the driver reads the result columns of this statement.
     /// `None` ⇒ the statement's own rows, read as the driver reads every statement's.
     pub read: Option<ReadSpec>,
 }
@@ -99,54 +98,13 @@ impl StatementIntent {
     }
 }
 
-/// A read of primary keys on MySQL (leaf-transport.ts `_KeyRead`): the statement as it is sent, and its params as
-/// the driver binds them.
-// @implements CRUD-4-1
-#[derive(Debug, Clone)]
-pub struct KeyRead {
-    pub sql: String,
-    pub params: Vec<Value>,
-}
-
-/// How a connection reads the rows of one statement besides the statement itself ([`StatementIntent::read`]): on MySQL,
-/// which has no RETURNING, the plan that gives the primary keys of the rows a write writes (`returning`), and the
-/// passthrough columns, whose bytes MySQL and SQLite read as their base64 text (`binary`; PostgreSQL reads a BYTEA so in
-/// every column). A statement may carry both. With `each`, a
-/// statement that carries neither hands its rows to it, and yields none. `numbers`: the declared columns, of which PostgreSQL
-/// may have a number or a boolean as a `BIT`.
+/// Passthrough columns, row callback and declared numeric fields.
 // @implements GEN-12, CRUD-4
 #[derive(Debug, Clone, Default)]
 pub struct ReadSpec {
-    pub returning: Option<WrittenKeys>,
     pub binary: Vec<String>,
     pub each: Option<crate::query::Each>,
     pub numbers: &'static [crate::query::Field],
-}
-
-/// What a write on MySQL, which has no RETURNING, yields the primary keys of its rows by (leaf-transport.ts
-/// `_WrittenKeys`). The write runs inside a transaction, and the reads on its connection.
-///
-///  - `before`: read, and the rows locked, first. The rows are the answer; when there is none, the write is not run.
-///  - `after`: read after the write. The rows are the answer.
-///  - neither: the answer is one row, `{ <id_column>: <insert id> }`, or one of no column when `id_column` is `""`.
-// @implements CRUD-4-1
-#[derive(Debug, Clone, Default)]
-pub struct WrittenKeys {
-    /// The column the insert id is the value of, `""` when none is.
-    pub id_column: String,
-    pub before: Option<KeyRead>,
-    pub after: Option<KeyRead>,
-    /// Run before the write, `""` when there is none. With it, `after` binds the insert id alone.
-    pub anchor_sql: String,
-    /// Fail unless the write wrote as many rows as were read.
-    pub counted: bool,
-    /// A duplicate key (error 1062) is a row that was left out: the answer is empty.
-    pub skips_duplicate: bool,
-    /// Of a list, read once a duplicate failed the write: the text of a statement over the list, the first param of the
-    /// write, or NULL. The rows of that one are its records, in order, that have the key of a row (`found`) or of another
-    /// record, by any unique index; `keys` names the keys a record has in common with others. The write and `after` have
-    /// three more params: the first and the last record they are of, and a JSON list of the numbers they leave out.
-    pub duplicates: Option<KeyRead>,
 }
 
 // ── The ONE driver contact point (§5) — a Connection ──────────────────────────
@@ -864,25 +822,17 @@ impl<'a, 't> ExecutionContext<'a, 't> {
             }
             return;
         }
-        use crate::middleware::{commits_first, transaction_control, without_comments, Control};
+        use crate::middleware::{transaction_control, without_comments, Control};
         let named = db.map(|name| self.with_connection_name(Some(name)));
         let Ok(driver) = named.as_ref().unwrap_or(self).tx_driver() else {
             return;
         };
-        let mysql = driver.dialect() == "mysql";
         let mut open = None;
         for statement in crate::sql_render::statements(sql) {
             let sql = &without_comments(statement);
             match transaction_control(sql).filter(|_| failure.is_none()) {
                 Some(Control::Begin) => open = Some(true),
                 Some(Control::Commit { chain: false } | Control::Rollback { chain: false }) => {
-                    open = Some(false);
-                }
-                // A deadlock undoes the whole transaction
-                _ if mysql
-                    && (commits_first(sql)
-                        || failure.is_some_and(|e| e.db_code().as_deref() == Some("1213"))) =>
-                {
                     open = Some(false);
                 }
                 _ => {}
@@ -1802,8 +1752,8 @@ impl WatchedTx<'_> {
             }
         }
         let unasked = self.watch.unasked.borrow_mut().take();
-        if let Some(e) = unasked {
-            let ended = self.ended(&e);
+        if unasked.is_some() {
+            let ended = self.ended();
             self.watch.undone.set(ended);
         }
         if self.watch.undone.get() {
@@ -1821,20 +1771,11 @@ impl WatchedTx<'_> {
         Ok(())
     }
 
-    /// Did the server end the whole transaction with the failure `e`? MySQL does on a deadlock, and on a lock wait
-    /// timeout where the server is set to; SQLite on ON CONFLICT ROLLBACK, RAISE(ROLLBACK) and some I/O failures.
+    /// SQLite can roll back a transaction after a failed statement.
     /// PostgreSQL does not: it refuses what follows. Asked on the connection itself, so no middleware sees it.
     // @implements TX-13
-    fn ended(&mut self, e: &SqlFailure) -> bool {
+    fn ended(&mut self) -> bool {
         match self.dialect {
-            "mysql" if e.db_code().as_deref() == Some("1213") => true,
-            "mysql" if e.db_code().as_deref() == Some("1205") => {
-                let rows = self
-                    .inner
-                    .execute("SELECT @@innodb_rollback_on_timeout AS ends", &[]);
-                matches!(rows.as_deref(), Ok([WireValue::Row(row), ..])
-                    if matches!(row.entries.first(), Some((_, WireValue::Int(1)))))
-            }
             // The driver does not tell whether a transaction is open. SQLite refuses a BEGIN inside one.
             "sqlite" => {
                 let outside = self.inner.run("BEGIN", &[]).is_ok();
@@ -1895,8 +1836,7 @@ impl TxConnection for WatchedTx<'_> {
             self.watch.lost.set(true);
             return;
         }
-        let mysql_commits = self.dialect == "mysql" && crate::middleware::commits_first(sql);
-        if commits || mysql_commits {
+        if commits {
             self.watch.saved.set(true);
         }
     }

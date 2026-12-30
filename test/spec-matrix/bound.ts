@@ -19,7 +19,6 @@ type Method = (...args: unknown[]) => Promise<unknown>;
 type Next = (...args: unknown[]) => Promise<unknown>;
 const TYPES: Record<Dialect, { readonly key: string; readonly text: string; readonly doc: string }> = {
   sqlite: { key: 'INTEGER PRIMARY KEY AUTOINCREMENT', text: 'TEXT', doc: 'TEXT' }, postgres: { key: 'BIGSERIAL PRIMARY KEY', text: 'TEXT', doc: 'JSONB' },
-  mysql: { key: 'BIGINT AUTO_INCREMENT PRIMARY KEY', text: 'VARCHAR(50)', doc: 'JSON' },
 };
 export const schema = (dialect: Dialect): readonly string[] => {
   const { key, text: t, doc } = TYPES[dialect];

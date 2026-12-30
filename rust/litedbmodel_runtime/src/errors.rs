@@ -20,16 +20,16 @@ pub struct SqlFailure {
     pub policy: String,
     pub sqlite_code: Option<String>,
     pub message: String,
-    /// The live database driver's own error this failure maps (a `tokio_postgres::Error` /
-    /// `sqlx::Error`), `None` for a failure the runtime raised itself. [`std::error::Error::source`]
+    /// The live database driver's own error this failure maps (a `tokio_postgres::Error`),
+    /// `None` for a failure the runtime raised itself. [`std::error::Error::source`]
     /// returns it, and [`SqlFailure::db_code`] reads the database's code from it.
     pub wrapped: Option<std::sync::Arc<dyn std::error::Error + Send + Sync + 'static>>,
 }
 
 // @implements TX-14
 impl SqlFailure {
-    /// The code the database gave the failure: the SQLSTATE on PostgreSQL (`"40P01"`), the error
-    /// number on MySQL (`"1213"`). `None` when the driver's error carries none (a lost connection, a
+    /// The code the database gave the failure: the SQLSTATE on PostgreSQL (`"40P01"`).
+    /// `None` when the driver's error carries none (a lost connection, a
     /// failure of the runtime itself). The kind of a failure ([`SqlFailure::of_driver`]), whether a
     /// transaction may run again and whether the connection is lost are all read from it.
     // @implements TX-14
@@ -42,12 +42,6 @@ impl SqlFailure {
             let wrapped = self.wrapped.as_deref()?;
             if let Some(e) = wrapped.downcast_ref::<tokio_postgres::Error>() {
                 return e.as_db_error().map(|db| db.code().code().to_string());
-            }
-            if let Some(e) = wrapped.downcast_ref::<sqlx::Error>() {
-                return e
-                    .as_database_error()?
-                    .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
-                    .map(|my| my.number().to_string());
             }
         }
         None
@@ -126,21 +120,19 @@ impl std::fmt::Display for Coded {
 // @implements TX-14, CONF-13
 impl std::error::Error for Coded {}
 
-/// What the number of a PostgreSQL / MySQL failure ([`SqlFailure::db_code`]) says it is: a kind, `connection`,
+/// What the number of a PostgreSQL failure ([`SqlFailure::db_code`]) says it is: a kind, `connection`,
 /// or `None` for a number not in the table.
 // @implements TX-14
 pub(crate) fn failure_of_db_code(code: &str) -> Option<&'static str> {
     match code {
-        // not_null / unique / check / exclusion violation; ER_BAD_NULL_ERROR / ER_DUP_ENTRY / ER_CHECK_CONSTRAINT_VIOLATED
-        "23502" | "23505" | "23514" | "23P01" | "1048" | "1062" | "3819" => {
-            Some("constraint_violation")
-        }
-        // foreign_key_violation; ER_NO_REFERENCED_ROW(_2) / ER_ROW_IS_REFERENCED(_2)
-        "23503" | "1216" | "1217" | "1451" | "1452" => Some("foreign_key_violation"),
-        // serialization_failure / deadlock_detected; ER_LOCK_WAIT_TIMEOUT / ER_LOCK_DEADLOCK
-        "40001" | "40P01" | "1205" | "1213" => Some("retryable"),
-        // admin_shutdown / ER_CLIENT_INTERACTION_TIMEOUT: the server ended the connection
-        "57P01" | "4031" => Some("connection"),
+        // not_null / unique / check / exclusion violation
+        "23502" | "23505" | "23514" | "23P01" => Some("constraint_violation"),
+        // foreign_key_violation
+        "23503" => Some("foreign_key_violation"),
+        // serialization_failure / deadlock_detected
+        "40001" | "40P01" => Some("retryable"),
+        // admin_shutdown
+        "57P01" => Some("connection"),
         _ => None,
     }
 }
@@ -408,19 +400,15 @@ mod tests {
         assert_eq!(failure.message, e.to_string());
     }
 
-    /// The numbers of PostgreSQL and MySQL say the kind of a failure.
+    /// The numbers of PostgreSQL say the kind of a failure.
     // @verifies TX-14
     #[test]
-    fn the_numbers_of_postgres_and_mysql_say_the_kind() {
+    fn the_numbers_of_postgres_say_the_kind() {
         for (code, kind) in [
             ("23505", Some("constraint_violation")),
-            ("1062", Some("constraint_violation")),
             ("23503", Some("foreign_key_violation")),
-            ("1452", Some("foreign_key_violation")),
             ("40P01", Some("retryable")),
-            ("1213", Some("retryable")),
             ("57P01", Some("connection")),
-            ("4031", Some("connection")),
             ("42P01", None),
         ] {
             assert_eq!(failure_of_db_code(code), kind, "{code}");

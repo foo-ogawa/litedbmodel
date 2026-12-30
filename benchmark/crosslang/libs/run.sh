@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # litedbmodel beside other libraries, in TypeScript: the operations of contract.ts, on the fixture of the other cells.
 #
-#   benchmark/crosslang/libs/run.sh <postgres|mysql|sqlite> [sets]    # the time of each call against the database
+#   benchmark/crosslang/libs/run.sh <postgres|sqlite> [sets]    # the time of each call against the database
 #   benchmark/crosslang/libs/run.sh memory [sets]                     # `pg` answers from memory: the time in the library alone
-#   benchmark/crosslang/libs/run.sh check <postgres|mysql|sqlite>     # do all give and write the same, in how many statements
-#   benchmark/crosslang/libs/run.sh texts <postgres|mysql|sqlite>     # how many texts the statements of a read have, and which stay prepared
-#   benchmark/crosslang/libs/run.sh returns <postgres|mysql|sqlite>   # what each gives its caller: classes, types, relations
+#   benchmark/crosslang/libs/run.sh check <postgres|sqlite>     # do all give and write the same, in how many statements
+#   benchmark/crosslang/libs/run.sh texts <postgres|sqlite>     # how many texts the statements of a read have, and which stay prepared
+#   benchmark/crosslang/libs/run.sh returns <postgres|sqlite>   # what each gives its caller: classes, types, relations
 #
 # A set is a process of its own and starts from the next library. The lines go to results/libs.<name>.csv, each set as it ends;
 # report.ts makes the tables. SERIES, OPS, REPS (100) and WARMUP (3000,300: calls of one row, and of many) narrow or shorten a run.
@@ -16,13 +16,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 OUT=benchmark/crosslang-build
-MODE="${1:?usage: run.sh <postgres|mysql|sqlite|memory> [sets] | check|texts|returns <postgres|mysql|sqlite>}"
+MODE="${1:?usage: run.sh <postgres|sqlite|memory> [sets] | check|texts|returns <postgres|sqlite>}"
 
 # @implements BENCH-3
 if [ -z "${BUILT:-}" ]; then
   [ -n "${CAPTURED:-}" ] || npx tsx benchmark/crosslang/emit-setup.ts 1
   # The statements the hand-written functions run are those of the generated code (run-cells.sh).
-  for dialect in postgres mysql sqlite; do
+  for dialect in postgres sqlite; do
     [ -n "${CAPTURED:-}" ] || (cd go && go run -tags "bench_$dialect" ./lm_bench/lm_orm_native/ sql > /dev/null)
     npx tsx benchmark/crosslang/derive-ops.ts "$dialect"
   done

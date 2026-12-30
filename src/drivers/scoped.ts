@@ -84,7 +84,6 @@ export function scopedConnection<P extends object>(
         void held.release(!!error);
       },
       holding: (fn) => runHolding(pool, fn),
-      commitsFirst: held.conn.commitsFirst,
       inTransaction: () => held.conn.inTransaction?.(),
       kept: held.kept,
     };

@@ -278,7 +278,7 @@ export class ConnectionTable {
       return answer;
     } catch (error) {
       broken = error instanceof Error && isConnectionError(error);
-      if (held !== undefined && !broken) await failedByHand(held.conn, sql, error);
+      if (held !== undefined && !broken) await failedByHand(held.conn, error);
       if (broken && resend?.(sql) === true) again = source.checked;
       if (again === undefined) throw error;
     } finally {

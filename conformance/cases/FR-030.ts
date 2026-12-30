@@ -44,7 +44,7 @@ export const exec: readonly ExecCase[] = [
     { id: 'payersRead: a relation of a text, read in the method', entry: 'payersRead', input: {}, verifies: ['FR-001-06'] },
     { id: 'paymentsRead: a relation of a text to one row, read in the method', entry: 'paymentsRead', input: {}, verifies: ['FR-001-06'] },
   ]
-    .map((c) => ({ ...c, differs: 'PostgreSQL and MySQL write a number and a time with the digits of the column, and SQLite with those of the value' })),
+    .map((c) => ({ ...c, differs: 'PostgreSQL writes a number and a time with the digits of the column, and SQLite with those of the value' })),
   // Of a boolean, of a float, and of both.
   // Of names that a language, or the code it calls, has for something else.
   ...['return', 'match', 'async'].flatMap((name) => each(name, 'match', [1], [1, 2], 'FR-030-07')),

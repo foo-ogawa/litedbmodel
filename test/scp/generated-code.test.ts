@@ -26,7 +26,7 @@ describe('the TypeScript of one call', () => {
   // GEN-1: "One generate call for a class of `@behavior` methods, a dialect and a language writes the generated module"
   it('compiles as strict TypeScript, for each database', async () => {
     const files: string[] = [];
-    for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) files.push(await generated('typescript', dialect, 'ts'));
+    for (const dialect of ['sqlite', 'postgres'] as const) files.push(await generated('typescript', dialect, 'ts'));
     const project = join(DIR, 'tsconfig.json');
     writeFileSync(project, JSON.stringify({ extends: join(ROOT, 'conformance/tsconfig.json'), include: [], files }));
     const { status, stdout } = spawnSync(join(ROOT, 'node_modules/.bin/tsc'), ['-p', project], { cwd: ROOT, encoding: 'utf8' });
@@ -40,7 +40,6 @@ const METHODS = [
   'tenantUsersWithPosts', 'createUser', 'renameUser', 'removeUser', 'createComments', 'retitlePosts', 'removeComments',
 ];
 const pascal = (name: string): string => name[0].toUpperCase() + name.slice(1);
-const snake = (name: string): string => name.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
 const found = (text: string, declared: RegExp): string[] => [...text.matchAll(declared)].map((m) => m[1]);
 /** What a call fails with: not a row, nor a value. */
 const FAILURES = ['BehaviorError', 'ErrorDetail'];
@@ -50,15 +49,11 @@ const allOf = (file: string): string => readdirSync(dirname(file), { recursive: 
 /** What each language declares for its application: a name that starts with `_` (in Go `F__`) is not for it. */
 const LANGUAGES: readonly [GenerateSpec['lang'], string, (method: string) => string, (text: string) => { types: string[]; methods: string[] }][] = [
   ['go', 'go', pascal, (text) => ({ types: found(text, /^type (?!F__)([A-Z]\w*)/gm), methods: found(text, /^func (?!F__)([A-Z]\w*)\(/gm) })],
-  ['python', 'py', snake, (text) => ({ types: found(text, /^class ([A-Za-z]\w*)/gm), methods: found(text, /^def ([A-Za-z]\w*)/gm) })],
-  ['php', 'php', (method) => method, (text) => ({ types: found(text, /^\s*final class ([A-Za-z]\w*)/gm), methods: found(text, /^\s*public static function ([A-Za-z]\w*)/gm) })],
   ['rust', 'rs', (method) => method, (text) => ({ types: found(text, /^pub (?:struct|type) ([A-Za-z]\w*)/gm), methods: found(text, /^pub fn ([A-Za-z]\w*)/gm) })],
 ];
 
 // @verifies(ts) GEN-7-01
 // @verifies(go) GEN-7-01
-// @verifies(python) GEN-7-01
-// @verifies(php) GEN-7-01
 // @verifies(rust) GEN-7-01
 describe('what the generated code declares', () => {
   // GEN-7: a row of all columns is its model, whatever relations a method has read for it; a returned key is `…PkeyResult`

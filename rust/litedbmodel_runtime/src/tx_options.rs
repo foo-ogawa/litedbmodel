@@ -50,7 +50,6 @@ impl IsolationLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     Postgres,
-    Mysql,
     Sqlite,
 }
 
@@ -61,7 +60,6 @@ impl Dialect {
     pub fn parse(name: &str) -> Result<Dialect, SqlFailure> {
         match name {
             "postgres" => Ok(Dialect::Postgres),
-            "mysql" => Ok(Dialect::Mysql),
             "sqlite" => Ok(Dialect::Sqlite),
             other => Err(tx_failure(&format!("scp tx: unknown dialect '{other}'"))),
         }
@@ -75,7 +73,6 @@ impl Dialect {
 /// AFTER (Postgres — the SET is valid as the first in-tx statement) that `BEGIN`.
 ///
 ///   - **postgres**: `([], ["SET TRANSACTION ISOLATION LEVEL <phrase>"])` — runs post-BEGIN.
-///   - **mysql**: `(["SET TRANSACTION ISOLATION LEVEL <phrase>"], [])` — runs pre-BEGIN.
 ///   - **sqlite** with isolation: a HARD ERROR (no per-tx level); no isolation ⇒ both empty.
 ///
 /// No isolation ⇒ `([], [])` for every dialect (the Phase A bare `BEGIN`, byte-identical).
@@ -90,7 +87,6 @@ pub fn isolation_prelude(
     let set = format!("SET TRANSACTION ISOLATION LEVEL {}", level.phrase());
     match dialect {
         Dialect::Postgres => Ok((Vec::new(), vec![set])),
-        Dialect::Mysql => Ok((vec![set], Vec::new())),
         Dialect::Sqlite => Err(tx_failure(&format!(
             "scp tx: SQLite does not support a per-transaction isolation level ('{}'). \
              SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot \
@@ -158,7 +154,6 @@ impl Default for TransactionOptions {
 ///
 /// Codes (per dialect):
 ///   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
-///   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
 ///   - **connection errors** (either dialect): a dropped/reset/refused connection is retryable
 ///     (reconnect on the next attempt) — [`is_connection_error`].
 // @implements TX-14, TX-1
@@ -208,9 +203,6 @@ pub fn is_connection_error<E: SqlError>(error: &E) -> bool {
         || m.contains("connection closed")
         || m.contains("connection was closed")
         || m.contains("pool has been closed")
-        // sqlx's I/O failure (`sqlx::Error::Io`): what the MySQL driver reports when the server's end
-        // of the connection is gone (EOF, reset, broken pipe).
-        || m.contains("error communicating with database")
 }
 
 // ── write=tx guards (mirror v1 `create`/`update`/… guard, model.rs:1045) ───────
@@ -360,13 +352,6 @@ mod tests {
             "postgres tx execute: db error: ERROR: could not serialize access due to concurrent update (SQLSTATE 40001)"
         )));
         assert!(is_retryable_tx_error(&err("deadlock detected (40P01)")));
-        // MySQL deadlock / lock-wait (errno in the message).
-        assert!(is_retryable_tx_error(&err(
-            "mysql exec: 1213 Deadlock found"
-        )));
-        assert!(is_retryable_tx_error(&err(
-            "Lock wait timeout exceeded (1205)"
-        )));
         // Connection error → retryable.
         assert!(is_retryable_tx_error(&err(
             "Connection terminated unexpectedly"

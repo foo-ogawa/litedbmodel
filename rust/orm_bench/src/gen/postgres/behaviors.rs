@@ -84,9 +84,6 @@ struct _UserKey {
 }
 
 #[rustfmt::skip]
-pub type _WrittenKeys = litedbmodel_runtime::generated::_WrittenKeys;
-
-#[rustfmt::skip]
 #[derive(Clone, Default)]
 #[allow(dead_code)]
 pub struct UserPkeyResult {
@@ -405,7 +402,7 @@ pub fn upsert(
     email: String,
     name: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let written = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Option::<_WrittenKeys>::None, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let written = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
     let mut ex_0 = Vec::with_capacity(written.len());
     for r in written.into_iter() {
         ex_0.push({ let __v: Vec<i64> = vec![r.id]; __v });
@@ -473,7 +470,7 @@ pub fn nestedCreate(
     name: String,
     title: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let created = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Option::<_WrittenKeys>::None, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let created = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
     let createdRow = litedbmodel_runtime::generated::one::<_UserKey>(created.clone()).map_err(BehaviorError::op_failed)?;
     litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(createdRow.id), litedbmodel_runtime::generated::Param::from(title)]; __v }, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     let mut ex_0 = Vec::with_capacity(created.len());
@@ -489,7 +486,7 @@ pub fn nestedUpsert(
     name: String,
     title: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let upserted = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Option::<_WrittenKeys>::None, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let upserted = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
     let upsertedRow = litedbmodel_runtime::generated::one::<_UserKey>(upserted.clone()).map_err(BehaviorError::op_failed)?;
     litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(upsertedRow.id), litedbmodel_runtime::generated::Param::from(title)]; __v }, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     let mut ex_0 = Vec::with_capacity(upserted.len());
@@ -515,7 +512,7 @@ pub fn delete(
     email: String,
     name: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let created = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Option::<_WrittenKeys>::None, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let created = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
     let createdRow = litedbmodel_runtime::generated::one::<_UserKey>(created.clone()).map_err(BehaviorError::op_failed)?;
     litedbmodel_runtime::generated::write_sql("DELETE FROM benchmark_users WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(createdRow.id)]; __v }, "User.delete:id,email,name", " AND ", 40i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
     let mut ex_0 = Vec::with_capacity(created.len());

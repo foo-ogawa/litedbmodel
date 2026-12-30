@@ -14798,7 +14798,7 @@ func CreateTagsLabelled(ctx context.Context, rows []CreateTagsLabelledRows, labe
 			label,
 			rows_id,
 			rows_post_id,
-		}, nil, "ConfTag.createMany:id,post_id,label;id=1,post_id=2", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.createMany:id,post_id,label;id=1,post_id=2", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_4 != nil {
 			if original, ok := ex_4.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -15025,7 +15025,7 @@ func RenameNotesReturning(ctx context.Context, rows []NoteBody) (ConfNotePkeyRes
 			rows_id,
 			rows_body,
 			int64(0),
-		}, nil, "ConfNote.updateMany:id,author_id,body,archived;id!0,body=1", " AND ", int64(181), int64(3), nil, bcRead_ConfNoteKeyFields, bcRead_ConfNoteKey)
+		}, "ConfNote.updateMany:id,author_id,body,archived;id!0,body=1", " AND ", int64(181), int64(3), nil, bcRead_ConfNoteKeyFields, bcRead_ConfNoteKey)
 		if ex_4 != nil {
 			if original, ok := ex_4.(*bcReadFailure); ok {
 				return ConfNotePkeyResult{}, original.BehaviorError
@@ -15085,7 +15085,7 @@ func MoveNotes(ctx context.Context, rows []NoteMove) (ConfNotePkeyResult, error)
 			rows_skip_archived,
 			rows_skip_id,
 			int64(0),
-		}, nil, "ConfNote.updateMany:id,author_id,body,archived;author_id!0,id!3,archived!1,body=2", " AND ", int64(422), int64(7), nil, bcRead_ConfNoteKeyFields, bcRead_ConfNoteKey)
+		}, "ConfNote.updateMany:id,author_id,body,archived;author_id!0,id!3,archived!1,body=2", " AND ", int64(422), int64(7), nil, bcRead_ConfNoteKeyFields, bcRead_ConfNoteKey)
 		if ex_8 != nil {
 			if original, ok := ex_8.(*bcReadFailure); ok {
 				return ConfNotePkeyResult{}, original.BehaviorError
@@ -15124,7 +15124,7 @@ func MoveTags(ctx context.Context, rows []TagMove) (ConfTagPkeyResult, error) {
 		ex_3, ex_4 := litedbmodel_runtime.WriteReturning[F__ConfTagKey](ctx, "UPDATE conf_tags AS t SET id = v.id FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_tags\").label])[1:0]), ?::bigint[]) AS v(label, id) WHERE t.label = v.label RETURNING t.id", []any{
 			rows_label,
 			rows_id,
-		}, nil, "ConfTag.updateMany:id,post_id,label;label!0,id=1", " AND ", int64(154), int64(2), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.updateMany:id,post_id,label;label!0,id=1", " AND ", int64(154), int64(2), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_4 != nil {
 			if original, ok := ex_4.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -15200,7 +15200,7 @@ func CreatePostReturning(ctx context.Context, id int64, authorId int64, title st
 		id,
 		status,
 		title,
-	}, nil, "ConfPost.create:id,author_id,title,status,created_at;author_id=0,created_at=1,id=2,status=3,title=4", "", int64(0), int64(0), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
+	}, "ConfPost.create:id,author_id,title,status,created_at;author_id=0,created_at=1,id=2,status=3,title=4", "", int64(0), int64(0), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfPostPkeyResult{}, original.BehaviorError
@@ -15221,7 +15221,7 @@ func RenamePostReturning(ctx context.Context, title string, id int64) (ConfPostP
 	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfPostKey](ctx, "UPDATE conf_posts SET title = ? WHERE id = ? RETURNING id", []any{
 		title,
 		id,
-	}, nil, "ConfPost.update:id,author_id,title,status,created_at;title=0", " AND ", int64(44), int64(2), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
+	}, "ConfPost.update:id,author_id,title,status,created_at;title=0", " AND ", int64(44), int64(2), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfPostPkeyResult{}, original.BehaviorError
@@ -15239,7 +15239,7 @@ func RenamePostReturning(ctx context.Context, title string, id int64) (ConfPostP
 }
 
 func RemovePostReturning(ctx context.Context, id int64) (ConfPostPkeyResult, error) {
-	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfPostKey](ctx, "DELETE FROM conf_posts WHERE id = ? RETURNING id", []any{id}, nil, "ConfPost.delete:id,author_id,title,status,created_at", " AND ", int64(35), int64(1), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
+	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfPostKey](ctx, "DELETE FROM conf_posts WHERE id = ? RETURNING id", []any{id}, "ConfPost.delete:id,author_id,title,status,created_at", " AND ", int64(35), int64(1), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfPostPkeyResult{}, original.BehaviorError
@@ -15260,7 +15260,7 @@ func RestatusPostsReturning(ctx context.Context, status string, authorId int64) 
 	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfPostKey](ctx, "UPDATE conf_posts SET status = ? WHERE author_id = ? RETURNING id", []any{
 		status,
 		authorId,
-	}, nil, "ConfPost.update:id,author_id,title,status,created_at;status=0", " AND ", int64(52), int64(2), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
+	}, "ConfPost.update:id,author_id,title,status,created_at;status=0", " AND ", int64(52), int64(2), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfPostPkeyResult{}, original.BehaviorError
@@ -15278,7 +15278,7 @@ func RestatusPostsReturning(ctx context.Context, status string, authorId int64) 
 }
 
 func RemovePostsByAuthorReturning(ctx context.Context, authorId int64) (ConfPostPkeyResult, error) {
-	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfPostKey](ctx, "DELETE FROM conf_posts WHERE author_id = ? RETURNING id", []any{authorId}, nil, "ConfPost.delete:id,author_id,title,status,created_at", " AND ", int64(42), int64(1), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
+	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfPostKey](ctx, "DELETE FROM conf_posts WHERE author_id = ? RETURNING id", []any{authorId}, "ConfPost.delete:id,author_id,title,status,created_at", " AND ", int64(42), int64(1), nil, bcRead_ConfPostKeyFields, bcRead_ConfPostKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfPostPkeyResult{}, original.BehaviorError
@@ -15303,7 +15303,7 @@ func CreateDoc(ctx context.Context, docId string, title *string) (ConfDocPkeyRes
 	written, ex_1 := litedbmodel_runtime.WriteReturning[F__ConfDocKey](ctx, "INSERT INTO conf_docs (doc_id, title) VALUES (?, ?) RETURNING doc_id", []any{
 		docId,
 		ex_0,
-	}, nil, "ConfDoc.create:doc_id,title;doc_id=0,title=1", "", int64(0), int64(0), nil, bcRead_ConfDocKeyFields, bcRead_ConfDocKey)
+	}, "ConfDoc.create:doc_id,title;doc_id=0,title=1", "", int64(0), int64(0), nil, bcRead_ConfDocKeyFields, bcRead_ConfDocKey)
 	if ex_1 != nil {
 		if original, ok := ex_1.(*bcReadFailure); ok {
 			return ConfDocPkeyResult{}, original.BehaviorError
@@ -15325,7 +15325,7 @@ func CreateLine(ctx context.Context, orderId int64, lineNo int64, sku string) (C
 		lineNo,
 		orderId,
 		sku,
-	}, nil, "ConfLine.create:order_id,line_no,sku;line_no=0,order_id=1,sku=2", "", int64(0), int64(0), nil, bcRead_ConfLineKeyFields, bcRead_ConfLineKey)
+	}, "ConfLine.create:order_id,line_no,sku;line_no=0,order_id=1,sku=2", "", int64(0), int64(0), nil, bcRead_ConfLineKeyFields, bcRead_ConfLineKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfLinePkeyResult{}, original.BehaviorError
@@ -15373,7 +15373,7 @@ func CreateTagsReturning(ctx context.Context, rows []TagRow) (ConfTagPkeyResult,
 			rows_id,
 			rows_label,
 			rows_post_id,
-		}, nil, "ConfTag.createMany:id,post_id,label;id=0,post_id=2,label=1", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.createMany:id,post_id,label;id=0,post_id=2,label=1", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_5 != nil {
 			if original, ok := ex_5.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -15417,7 +15417,7 @@ func CreateNewTagsReturning(ctx context.Context, rows []TagRow) (ConfTagPkeyResu
 			rows_id,
 			rows_label,
 			rows_post_id,
-		}, nil, "ConfTag.createMany:id,post_id,label;id=0,post_id=2,label=1", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.createMany:id,post_id,label;id=0,post_id=2,label=1", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_5 != nil {
 			if original, ok := ex_5.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -15456,7 +15456,7 @@ func RelabelTagsReturning(ctx context.Context, rows []TagLabel) (ConfTagPkeyResu
 		ex_3, ex_4 := litedbmodel_runtime.WriteReturning[F__ConfTagKey](ctx, "UPDATE conf_tags AS t SET label = v.label FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_tags\").label])[1:0])) AS v(id, label) WHERE t.id = v.id RETURNING t.id", []any{
 			rows_id,
 			rows_label,
-		}, nil, "ConfTag.updateMany:id,post_id,label;id!0,label=1", " AND ", int64(154), int64(2), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.updateMany:id,post_id,label;id!0,label=1", " AND ", int64(154), int64(2), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_4 != nil {
 			if original, ok := ex_4.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -15476,7 +15476,7 @@ func RelabelTagsReturning(ctx context.Context, rows []TagLabel) (ConfTagPkeyResu
 }
 
 func RemoveTagsReturning(ctx context.Context, ids []int64) (ConfTagPkeyResult, error) {
-	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfTagKey](ctx, "DELETE FROM conf_tags WHERE id = ANY(?) RETURNING id", []any{ids}, nil, "ConfTag.delete:id,post_id,label", " AND ", int64(39), int64(1), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+	written, ex_0 := litedbmodel_runtime.WriteReturning[F__ConfTagKey](ctx, "DELETE FROM conf_tags WHERE id = ANY(?) RETURNING id", []any{ids}, "ConfTag.delete:id,post_id,label", " AND ", int64(39), int64(1), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfTagPkeyResult{}, original.BehaviorError
@@ -16056,7 +16056,7 @@ func NoteBlobsReturning(ctx context.Context, rows []NoteBlobsReturningRows) (Con
 			rows_data,
 			rows_part,
 			rows_note,
-		}, nil, "ConfBlob.updateMany:data,part,note;data!0,part!1,note=2", " AND ", int64(213), int64(3), &ex_6, bcReadConfBlobKeyFields, bcReadConfBlobKey)
+		}, "ConfBlob.updateMany:data,part,note;data!0,part!1,note=2", " AND ", int64(213), int64(3), &ex_6, bcReadConfBlobKeyFields, bcReadConfBlobKey)
 		if ex_8 != nil {
 			if original, ok := ex_8.(*bcReadFailure); ok {
 				return ConfBlobPkeyResult{}, original.BehaviorError
@@ -16759,7 +16759,7 @@ func RelabelTagsGiven(ctx context.Context, rows []TagChange) (ConfTagPkeyResult,
 			rows_id,
 			rows_label,
 			rows_skip_label,
-		}, nil, "ConfTag.updateMany:id,post_id,label;id!0,label!1", " AND ", int64(227), int64(3), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.updateMany:id,post_id,label;id!0,label!1", " AND ", int64(227), int64(3), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_12 != nil {
 			if original, ok := ex_12.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -17567,7 +17567,7 @@ func SaveAccountReturning(ctx context.Context, id int64, email string, name stri
 		id,
 		name,
 		email,
-	}, nil, "ConfAccount.create:account_id,mail_addr,display_name,constructor;account_id=0,display_name=1,mail_addr=2", "", int64(0), int64(0), nil, bcRead_ConfAccountKeyFields, bcRead_ConfAccountKey)
+	}, "ConfAccount.create:account_id,mail_addr,display_name,constructor;account_id=0,display_name=1,mail_addr=2", "", int64(0), int64(0), nil, bcRead_ConfAccountKeyFields, bcRead_ConfAccountKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return ConfAccountPkeyResult{}, original.BehaviorError
@@ -17609,7 +17609,7 @@ func SaveTagsReturning(ctx context.Context, rows []TagRow) (ConfTagPkeyResult, e
 			rows_id,
 			rows_label,
 			rows_post_id,
-		}, nil, "ConfTag.createMany:id,post_id,label;id=0,post_id=2,label=1", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
+		}, "ConfTag.createMany:id,post_id,label;id=0,post_id=2,label=1", "", int64(0), int64(0), nil, bcRead_ConfTagKeyFields, bcRead_ConfTagKey)
 		if ex_5 != nil {
 			if original, ok := ex_5.(*bcReadFailure); ok {
 				return ConfTagPkeyResult{}, original.BehaviorError
@@ -21194,7 +21194,7 @@ func AddRates(ctx context.Context, rows []AddRatesRows) (ConfRatePkeyResult, err
 			rows_g,
 			rows_k,
 			rows_name,
-		}, nil, "ConfRate.createMany:k,g,name;k=1,g=0,name=2", "", int64(0), int64(0), nil, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
+		}, "ConfRate.createMany:k,g,name;k=1,g=0,name=2", "", int64(0), int64(0), nil, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
 		if ex_5 != nil {
 			if original, ok := ex_5.(*bcReadFailure); ok {
 				return ConfRatePkeyResult{}, original.BehaviorError
@@ -21238,7 +21238,7 @@ func AddRatesOnce(ctx context.Context, rows []AddRatesOnceRows) (ConfRatePkeyRes
 			rows_g,
 			rows_k,
 			rows_name,
-		}, nil, "ConfRate.createMany:k,g,name;k=1,g=0,name=2", "", int64(0), int64(0), nil, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
+		}, "ConfRate.createMany:k,g,name;k=1,g=0,name=2", "", int64(0), int64(0), nil, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
 		if ex_5 != nil {
 			if original, ok := ex_5.(*bcReadFailure); ok {
 				return ConfRatePkeyResult{}, original.BehaviorError
@@ -21287,7 +21287,7 @@ func RenameRates(ctx context.Context, keys []string, to string, g *int64) (ConfR
 		Guard: nil,
 		Cast:  nil,
 	}
-	written, ex_3 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "UPDATE conf_rates SET name = ?", []any{to}, nil, "ConfRate.update:k,g,name;name=0", "", int64(0), int64(0), &ex_2, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
+	written, ex_3 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "UPDATE conf_rates SET name = ?", []any{to}, "ConfRate.update:k,g,name;name=0", "", int64(0), int64(0), &ex_2, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
 	if ex_3 != nil {
 		if original, ok := ex_3.(*bcReadFailure); ok {
 			return ConfRatePkeyResult{}, original.BehaviorError
@@ -21334,7 +21334,7 @@ func RemoveRates(ctx context.Context, keys []string, g *int64) (ConfRatePkeyResu
 		Guard: nil,
 		Cast:  nil,
 	}
-	written, ex_3 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "DELETE FROM conf_rates", []any{}, nil, "ConfRate.delete:k,g,name", "", int64(0), int64(0), &ex_2, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
+	written, ex_3 := litedbmodel_runtime.WriteReturning[F__ConfRateKey](ctx, "DELETE FROM conf_rates", []any{}, "ConfRate.delete:k,g,name", "", int64(0), int64(0), &ex_2, bcRead_ConfRateKeyFields, bcRead_ConfRateKey)
 	if ex_3 != nil {
 		if original, ok := ex_3.(*bcReadFailure); ok {
 			return ConfRatePkeyResult{}, original.BehaviorError

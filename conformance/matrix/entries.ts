@@ -1,6 +1,6 @@
 /**
  * 表の入口。1 つの入口は、モデルの API を書いた `@behavior` のメソッド 1 つ。
- * 生成器（`gen.ts`）はこの表から DB ごとの宣言のソースを書き、5 言語の実行役は引数の順をここから引く。
+ * 生成器（`gen.ts`）はこの表から DB ごとの宣言のソースを書き、3 言語の実行役は引数の順をここから引く。
  */
 import { isCompared, KEY_TYPES, typesOf } from './values';
 import type { Dialect } from './model';

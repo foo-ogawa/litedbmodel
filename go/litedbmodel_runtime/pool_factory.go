@@ -1,6 +1,6 @@
 // litedbmodel v2 SCP — Phase C (#89, go) driver POOL FACTORIES.
 //
-// The go analogue of the TS `makesql/pool-executor.ts` pgPoolFactory / mysqlPoolFactory (#87):
+// The go analogue of the TS `makesql/pool-executor.ts` pgPoolFactory (#87):
 // [BuildRoutingConfig] OWNS pool construction so the C3 config's CONSTRUCTION knobs — pool sizing
 // (MaxPool) + IdleTimeoutMillis + KeepAlive/KeepAliveInitialDelayMillis + ConnectTimeoutMillis — reach
 // the real *sql.DB and its driver at construction.
@@ -27,7 +27,6 @@ import (
 	"strings"
 	"time"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -52,7 +51,7 @@ func applyPoolSizing(db *sql.DB, config ResolvedConnectionConfig) {
 // tcpDialer is the dialer both drivers open their TCP connections with — where KeepAlive lands.
 // KeepAlive=true turns TCP keepalive on with the first probe after KeepAliveInitialDelayMillis of
 // idleness (net.Dialer.KeepAlive). KeepAlive=false turns it OFF (a negative KeepAlive): the contract's
-// false is the TS drivers' false — pg and mysql2 leave the socket without keepalive unless asked — and
+// false is the TS drivers' false — pg leaves the socket without keepalive unless asked — and
 // a zero net.Dialer.KeepAlive would instead switch Go's own default (keepalive every 15s) on.
 // @implements CONF-8
 func tcpDialer(c ResolvedConnectionConfig) *net.Dialer {
@@ -131,27 +130,6 @@ func pgConnConfig(c ResolvedConnectionConfig) (*pgx.ConnConfig, error) {
 	return connConfig, nil
 }
 
-// mysqlConfig is the go-sql-driver config [MysqlPoolFactory] opens its *sql.DB with: the connection
-// params, Timeout = ConnectTimeoutMillis (the dial; the driver reads 0 as no limit) and the [tcpDialer].
-// @implements CONF-1, CONF-8
-func mysqlConfig(c ResolvedConnectionConfig) *gomysql.Config {
-	cfg := gomysql.NewConfig()
-	cfg.User = c.User
-	cfg.Passwd = c.Password
-	cfg.Net = "tcp"
-	cfg.Addr = net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
-	cfg.DBName = c.Database
-	if c.Charset != "" {
-		// The character set the user names goes with the connection (SET NAMES at connect).
-		_ = cfg.Apply(gomysql.Charset(c.Charset, ""))
-	}
-	applyMysqlConnectionValues(cfg, c.QueryTimeout, false)
-	cfg.Timeout = time.Duration(c.ConnectTimeoutMillis) * time.Millisecond
-	cfg.DialFunc = tcpDialer(c).DialContext
-	return cfg
-}
-
-// pgMayBeClosed reports whether a pooled connection is pinged before it is used, which costs a round trip: when something
 // waits to be read, for the server says nothing on a connection nobody uses unless it closes it, and, for a server that
 // went away without a word, when it was unused for a second.
 // @implements CONF-11, TX-8
@@ -184,51 +162,5 @@ func PgPoolFactory() PoolFactory {
 			return BuiltPool{}, mapSqliteError(err)
 		}
 		return BuiltPool{Pool: pool, Close: db.Close}, nil
-	}
-}
-
-// MysqlPoolFactory is a [PoolFactory] for MySQL (the RETURNING-emulating "mysql-scp" connector): opens
-// a *sql.DB from a [ResolvedConnectionConfig] ([mysqlConfig]) and applies the pool SIZING
-// (MaxOpenConns = MaxPool) + idle timeout AT CONSTRUCTION (the config is the sole source of the cap).
-// Returns the owned-connection [connPool] adapter (checkouts bounded by ConnectTimeoutMillis — the checkout
-// context reaches the handshake through the connector) + a closer. Mirrors the TS mysqlPoolFactory
-// (mysql2 has no min idle floor; neither has database/sql — see [ConnectionConfig.MinPool]).
-// @implements CONF-1, CONF-8, CONF-2
-func MysqlPoolFactory() PoolFactory {
-	return func(config ResolvedConnectionConfig, _ string) (BuiltPool, error) {
-		driverConfig := mysqlConfig(config)
-		if err := applyMysqlOptions(driverConfig, config.Mysql); err != nil {
-			return BuiltPool{}, mapSqliteError(err)
-		}
-		connector, err := newScpMysqlConnector(driverConfig)
-		if err != nil {
-			return BuiltPool{}, mapSqliteError(err)
-		}
-		db := sql.OpenDB(connector)
-		applyPoolSizing(db, config)
-		pool := NewSQLDBPool(db, config.ConnectTimeoutMillis)
-		if err := pool.ping(); err != nil {
-			_ = db.Close()
-			return BuiltPool{}, mapSqliteError(err)
-		}
-		return BuiltPool{Pool: pool, Close: db.Close}, nil
-	}
-}
-
-// applyMysqlConnectionValues gives a MySQL connection what it carries from the moment it is made: an UPDATE
-// reports the rows it matched (FOUND_ROWS, the TypeScript driver's default), and the query timeout, when there
-// is one, goes with the one SET the driver sends when it connects. Both the pool factory ([mysqlConfig]) and
-// the DSN opener ([scpMysqlDriver.OpenConnector]) build their connection through this one function; a value
-// the DSN itself names is the user's and is kept.
-// @implements CONF-8, CONF-10
-func applyMysqlConnectionValues(cfg *gomysql.Config, queryTimeoutMillis int, keepClientFoundRows bool) {
-	if !keepClientFoundRows {
-		cfg.ClientFoundRows = true
-	}
-	if _, ok := cfg.Params["max_execution_time"]; !ok && queryTimeoutMillis > 0 {
-		if cfg.Params == nil {
-			cfg.Params = map[string]string{}
-		}
-		cfg.Params["max_execution_time"] = strconv.Itoa(queryTimeoutMillis)
 	}
 }

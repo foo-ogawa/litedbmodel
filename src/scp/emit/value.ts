@@ -10,7 +10,6 @@ import { DBToken, listOf, replacePlaceholders, type SqlCastFormatter } from '../
 import type { PortableType } from '../coltype';
 import type { DialectName } from '../dialect';
 import { pgAnyOf } from '../../drivers/pg-array-param';
-import { LIST_START } from '../makesql/value-lists';
 import { ABSENT, bytesListPredicate, COLUMN_LAST, inListPredicate, isDecimal, type Given } from '../makesql/json-array';
 import { Unsupported } from '../unsupported';
 
@@ -346,14 +345,8 @@ export class Dyn extends DBToken {
     this.inForm = true;
     // A named column is not always the one the value was bound to: the text may name more.
     const sql = this.member(operand, not, operand === '' ? this.sqlType : sqlType);
-    const more = [...this.repeated(sql), ...(not ? [this.notEmpty()] : [])];
+    const more = not ? [this.notEmpty()] : [];
     return { sql: not ? `${sql} AND ?` : sql, more };
-  }
-
-  /** This list for each place of it in `sql` after the first. */
-  // @implements SQL-2
-  private repeated(sql: string): Dyn[] {
-    return Array.from({ length: sql.split(LIST_START).length - 2 }, () => this);
   }
 
   /** `NOT IN` an empty list holds for no row, as DBModel writes it (`NOT IN (NULL)`). A list left out is null, and so is its condition. */
@@ -386,7 +379,6 @@ export class Dyn extends DBToken {
       const declared = formatter?.declared?.(named);
       this.boundFirst(declared);
       const member = this.member(ref, written?.not, ahead === '' ? this.sqlType : declared);
-      params.push(...this.repeated(member));
       if (notEmpty === undefined) return member;
       params.push(notEmpty);
       return `(${member} AND ?)`;

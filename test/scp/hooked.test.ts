@@ -5,7 +5,7 @@ import { DBModel } from '../../src';
 import { lowerModule } from '../../src/scp/emit/lower';
 
 const spec = { source: fileURLToPath(new URL('./hooked-repo.ts', import.meta.url)), behavior: 'Hooked', dialect: 'sqlite' } as const;
-const LANGUAGES = ['go', 'python', 'php', 'rust'] as const;
+const LANGUAGES = ['go', 'rust'] as const;
 /** The methods that are refused for a hook. */
 const refused = async (language: (typeof LANGUAGES)[number]): Promise<string[]> => {
   const message = await lowerModule({ ...spec, language }).then(() => '', (e: Error) => e.message);

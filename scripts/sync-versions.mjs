@@ -2,16 +2,13 @@
 /**
  * Single source of truth for the release version is package.json (WS7a, #30). Every language
  * runtime that ships on its own registry must track that version so the generated §8 bundle and
- * the runtime that interprets it stay in lockstep across all 5 registries:
+ * the runtime that interprets it stay in lockstep across registries:
  *
- *   - python/pyproject.toml                        -> PyPI       (litedbmodel-runtime)
- *   - python/litedbmodel_runtime/__init__.py       -> (in-source __version__ shipped in the wheel)
  *   - rust/litedbmodel_runtime/Cargo.toml          -> crates.io  (litedbmodel_runtime)
  *   - rust/litedbmodel_runtime/src/lib.rs          -> (in-source VERSION const shipped in the crate)
  *   - rust/Cargo.lock                              -> cargo's resolution of that manifest
  *   - rust/orm_bench/Cargo.lock                    -> ditto, for the standalone bench workspace
  *   - go/litedbmodel_runtime/runtime.go `Version`  -> Go module VCS tag `go/v<version>`
- *   - php/src/Runtime.php `VERSION`                -> Packagist  (litedbmodel/runtime)
  *
  * (npm itself is package.json, the SSoT — nothing to sync.)
  *
@@ -46,9 +43,7 @@ const check = process.argv.includes('--check');
  * hand a release later), and `rust/orm_bench/Cargo.lock` was still at 2.2.0 at 2.2.2 because nothing
  * had ever looked at it.
  *
- * Rewritten TEXTUALLY, as one more row of that table, rather than by shelling out to `cargo update`:
- * publish-pypi.yml runs this script in a job set up with Node + Python and no rust toolchain, so a
- * cargo call there would fail the publish outright. A lock holds one `[[package]]` entry per package, so
+ * The script updates the lock directly so release jobs need only Node. Each package has one entry, so
  * `name = "…"` immediately followed by `version = "…"` is meant to be unique — the NAME being part of
  * the match is what keeps it off the other 263 `version =` lines in the file — and the loop below
  * CHECKS that rather than trusting it.
@@ -76,14 +71,6 @@ function cargoLock(label) {
 // @implements PUB-1, PUB-2
 const targets = [
   {
-    label: 'python/pyproject.toml',
-    path: resolve(root, 'python/pyproject.toml'),
-    // `[project]` version is a bare `version = "..."` at line start (dependency versions are
-    // inside `dependencies = [...]`, never at line start).
-    re: /^version = "([^"]*)"$/m,
-    render: (v) => `version = "${v}"`,
-  },
-  {
     label: 'rust/litedbmodel_runtime/Cargo.toml',
     path: resolve(root, 'rust/litedbmodel_runtime/Cargo.toml'),
     // `[package]` version at line start (dependency versions are inline `{ version = "..." }`).
@@ -104,26 +91,11 @@ const targets = [
   cargoLock('rust/Cargo.lock'),
   cargoLock('rust/orm_bench/Cargo.lock'),
   {
-    // The published wheel's runtime version dunder (PyPI ships this file). Must track the SSoT or
-    // `litedbmodel_runtime.__version__` reports a stale version in the published artifact.
-    label: 'python/litedbmodel_runtime/__init__.py',
-    path: resolve(root, 'python/litedbmodel_runtime/__init__.py'),
-    re: /^__version__ = "([^"]*)"$/m,
-    render: (v) => `__version__ = "${v}"`,
-  },
-  {
     label: 'go/litedbmodel_runtime/runtime.go',
     path: resolve(root, 'go/litedbmodel_runtime/runtime.go'),
     // `const Version = "..."` — Go publishes by tag, so the constant is the in-source mirror.
     re: /const Version = "([^"]*)"/,
     render: (v) => `const Version = "${v}"`,
-  },
-  {
-    label: 'php/src/Runtime.php',
-    path: resolve(root, 'php/src/Runtime.php'),
-    // `public const VERSION = '...'` (Packagist reads the git tag; this is the in-source mirror).
-    re: /public const VERSION = '([^']*)'/,
-    render: (v) => `public const VERSION = '${v}'`,
   },
 ];
 

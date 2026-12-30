@@ -10,7 +10,7 @@
  *   → tsc --strict over the lowered source     bc's authoring requirement
  *   → bc generate --lang typescript-native    the real CLI; no litedbmodel code in the path
  *   → bindJson(leafHandlers(ctx))              the ONLY hand-wiring: calling the generated method
- *   → SQLite / live PostgreSQL / live MySQL
+ *   → SQLite / live PostgreSQL
  * ```
  *
  * There is no second generator and no programmatic compile: the corpus is a contract on the
@@ -31,8 +31,8 @@
  *
  * ## Dialect invariance (§10) is enforced at CAPTURE
  *
- * A read case is generated for all three dialects from the SAME declaration + input, and
- * {@link generateCorpus} FAILS LOUDLY if the three results are not identical; a write case is
+ * A read case is generated for both dialects from the SAME declaration + input, and
+ * {@link generateCorpus} FAILS LOUDLY if the two results are not identical; a write case is
  * cross-checked on its result and its resulting DB state. So "同一宣言+入力 → 同一結果"
  * is not a claim in a comment, it is a generation-time invariant, re-assertable from the frozen
  * corpus (see `test/scp/conformance-vectors.test.ts`).
@@ -52,16 +52,15 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Pool as PgPool, types as pgTypes } from 'pg';
-import mysql from 'mysql2/promise';
 import { request } from '../test/helpers/requests.js';
 import { closeAllPools, DBModel, generateBehaviors, type DBConfig, type LowerSpec } from '../src/index';
 import { generatedModule, type GeneratedModule } from '../test/helpers/generated-module';
-import { configurePgDeboxTypeParsers, contextForConnection, leafHandlers, leafHandlersAsync, LimitExceededError, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool, PooledAsyncContext, transaction, type AsyncConnection, type AsyncConnectionPool, type SyncConnection } from '../src/scp/index';
+import { configurePgDeboxTypeParsers, contextForConnection, leafHandlers, leafHandlersAsync, LimitExceededError, pgConnectionPool, PooledAsyncContext, transaction, type AsyncConnection, type AsyncConnectionPool, type SyncConnection } from '../src/scp/index';
 import { connectionForDriver, executeAsync, executeSafe, runAsync } from '../src/scp/exec-context';
 import { dialectFor, type DialectName } from '../src/scp/dialect';
 import { getColumnMeta } from '../src/decorators';
 
-// MySQL is given a Date in the time zone of the process: every language runs the corpus in this one.
+// Every language runs the corpus in the same time zone.
 // @implements GEN-2
 process.env.TZ = 'UTC';
 
@@ -80,7 +79,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const CORPUS_VERSION = 5 as const;
 
 // @implements GEN-2, CONF-1
-const ALL_DIALECTS: readonly DialectName[] = ['sqlite', 'postgres', 'mysql'] as const;
+const ALL_DIALECTS: readonly DialectName[] = ['sqlite', 'postgres'] as const;
 
 // ── Canonical JSON value encoding (bigint-safe) ───────────────────────────────
 
@@ -124,7 +123,7 @@ function decodeValue(v: EncodedValue): unknown {
 const BEHAVIOR = 'Conformance';
 
 /**
- * The schema + seed, IDENTICAL for all three dialects (portable DDL). One schema is itself part of
+ * The schema + seed, IDENTICAL for both dialects (portable DDL). One schema is itself part of
  * the evidence that a divergent result is the dialect SQL diverging, never the fixture.
  */
 // @implements GEN-2, CONF-1
@@ -209,15 +208,14 @@ export const SCHEMA: readonly string[] = [
   "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (3, 'a', 'y', 1766800002000, NULL)",
   "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (4, 'b', 'x', 1766800003000, 1766800009000)",
   "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (5, 'a', 'x', 1766800004000, 1766800006000)",
-  // #137 — the read-decode row set. TIMESTAMP + SMALLINT are portable DDL on all three servers, and
-  // `'YYYY-MM-DD HH:MM:SS'` is the literal form all three round-trip unchanged.
+  // #137 — the read-decode row set. TIMESTAMP + SMALLINT are portable DDL on both servers, and
+  // `'YYYY-MM-DD HH:MM:SS'` is the literal form both round-trip unchanged.
   'CREATE TABLE conf_typed (id INT PRIMARY KEY, ts TIMESTAMP NOT NULL, flag SMALLINT NOT NULL, label TEXT)',
   "INSERT INTO conf_typed (id, ts, flag, label) VALUES (1, '2026-01-01 00:00:00', 1, 'alpha')",
   "INSERT INTO conf_typed (id, ts, flag, label) VALUES (2, '2026-02-01 12:34:56', 0, 'beta')",
   "INSERT INTO conf_typed (id, ts, flag, label) VALUES (3, '2026-03-15 23:59:59', 1, 'gamma')",
   // The two RETURNING-create key shapes. `VARCHAR(36)` (not TEXT/UUID) is the portable spelling of a
-  // string primary key: MySQL rejects a TEXT key without a length, PostgreSQL has no MySQL `CHAR(36)`
-  // padding surprise on VARCHAR, and SQLite takes either.
+  // string primary key in both databases.
   'CREATE TABLE conf_docs (doc_id VARCHAR(36) PRIMARY KEY, title TEXT NOT NULL)',
   "INSERT INTO conf_docs (doc_id, title) VALUES ('11111111-1111-1111-1111-111111111111', 'seeded doc')",
   // BOTH seeded lines share `order_id = 10`: that is what makes a recovery keyed on the first PK
@@ -233,7 +231,7 @@ export const SCHEMA: readonly string[] = [
   "INSERT INTO conf_stamps (id, at) VALUES (1, '2026-06-01 03:00:00')",
   "INSERT INTO conf_stamps (id, at) VALUES (2, '2026-06-01 04:30:00')",
   "INSERT INTO conf_stamps (id, at) VALUES (3, '2026-06-02 00:00:00')",
-  // Date-times that keep microseconds on all three: none of the values ends in 0, which PostgreSQL would not print.
+  // Date-times that keep microseconds on both: none of the values ends in 0, which PostgreSQL would not print.
   'CREATE TABLE conf_slots (id INT PRIMARY KEY, at TIMESTAMP(6) NOT NULL, room VARCHAR(8) NOT NULL)',
   "INSERT INTO conf_slots (id, at, room) VALUES (1, '2026-06-01 03:00:00.001001', 'a')",
   "INSERT INTO conf_slots (id, at, room) VALUES (2, '2026-06-01 03:00:00.001002', 'a')",
@@ -474,32 +472,15 @@ const PG_CONFIG = {
   password: process.env.TEST_DB_PASSWORD || 'testpass',
 };
 // @implements GEN-2, CONF-1
-const MYSQL_CONFIG = {
-  host: process.env.TEST_MYSQL_HOST || 'localhost',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
-};
-
-// @implements GEN-2, CONF-1
 let pgPool: PgPool | undefined;
-// @implements GEN-2, CONF-1
-let myPool: mysql.Pool | undefined;
 
-/** Release the live PG / MySQL pools (a runner MUST call this, or the process keeps their sockets). */
+/** Release the live PostgreSQL pool (a runner MUST call this, or the process keeps their sockets). */
 // @implements GEN-2, CONF-1
 export async function closeLiveConnections(): Promise<void> {
   seeded.clear();
   if (pgPool !== undefined) {
     const p = pgPool;
     pgPool = undefined;
-    await p.end();
-  }
-  if (myPool !== undefined) {
-    const p = myPool;
-    myPool = undefined;
     await p.end();
   }
 }
@@ -595,7 +576,6 @@ async function statesOf(seam: Seam, queries: readonly string[]): Promise<{ reado
 export const OWN_SCHEMA: Readonly<Record<DialectName, readonly string[]>> = {
   sqlite: [...payers({ amount: ['DECIMAL(10,1)', 'DECIMAL(10,2)'], at: ['TEXT', 'TEXT'], code: ['CHAR(4)', 'CHAR(6)'], uid: 'TEXT' }), ...files('BLOB'), ...blobs('BLOB', (hex) => `X'${hex}'`), ...tokens('BLOB', (hex) => `X'${hex}'`), ...samples({ amount: 'TEXT', time: 'TEXT', day: 'TEXT', uid: 'TEXT', json: 'TEXT', texts: 'TEXT', ints: 'TEXT', numbers: 'TEXT', flags: 'TEXT', times: 'TEXT' })],
   postgres: [...payers({ amount: ['DECIMAL(10,1)', 'DECIMAL(10,2)'], at: ['TIMESTAMP(3)', 'TIMESTAMP(6)'], code: ['CHAR(4)', 'CHAR(6)'], uid: 'UUID' }), ...files('BYTEA'), ...blobs('BYTEA', (hex) => `'\\x${hex}'`), ...tokens('BYTEA', (hex) => `'\\x${hex}'`), ...samples({ amount: 'NUMERIC(38,2)', time: 'TIMESTAMP(3)', day: 'DATE', uid: 'UUID', json: 'JSON', texts: 'TEXT[]', ints: 'INTEGER[]', numbers: 'NUMERIC[]', flags: 'BOOLEAN[]', times: 'TIMESTAMP[]' })],
-  mysql: [...payers({ amount: ['DECIMAL(10,1)', 'DECIMAL(10,2)'], at: ['DATETIME(3)', 'DATETIME(6)'], code: ['CHAR(4)', 'CHAR(6)'], uid: 'CHAR(36)' }), ...files('BLOB'), ...blobs('VARBINARY(16)', (hex) => `X'${hex}'`), ...tokens('VARBINARY(16)', (hex) => `X'${hex}'`), ...samples({ amount: 'DECIMAL(38,2)', time: 'DATETIME(3)', day: 'DATE', uid: 'VARCHAR(36)', json: 'JSON', texts: 'JSON', ints: 'JSON', numbers: 'JSON', flags: 'JSON', times: 'JSON' })],
 };
 
 // Fixed tables have explicit keys and no sequences or foreign keys. Vectors change rows only.
@@ -729,7 +709,7 @@ async function modelsSeam(dialect: DialectName, uses: Uses): Promise<Seam> {
   const log: StatementLog = [];
   const none = (): void => undefined;
   const debug = (text: string, params?: unknown): void => void (text.startsWith('SQL: ') && log.push({ sql: text.slice(5), params: [...(params as unknown[])] }));
-  const config = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: PG_CONFIG, mysql: { driver: 'mysql', ...MYSQL_CONFIG, mysql2: { allowPublicKeyRetrieval: true } } }[dialect] as DBConfig;
+  const config = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: PG_CONFIG }[dialect] as DBConfig;
   DBModel.setConfig(config, { logger: { debug, info: none, warn: none, error: none } });
   await seedLive(dialect, (sql) => DBModel.execute(sql));
   const methods = await bound(dialect);
@@ -788,13 +768,10 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
     );
   }
   // The read-path de-box knobs the LIBRARY owns (#59), applied exactly as a production consumer
-  // applies them: without them `pg` hands over a JS Date and `mysql2` a JS Date for a TIMESTAMP
+  // applies them: without them `pg` hands over a JS Date for a TIMESTAMP
   // column, and the `date → 'YYYY-MM-DD HH:MM:SS'` contract of the typedRows projection (#137)
   // cannot hold. They are part of the artifact under test, not harness convenience.
-  const pool =
-    dialect === 'postgres'
-      ? pgConnectionPool((pgPool ??= (configurePgDeboxTypeParsers(pgTypes), new PgPool(PG_CONFIG))) as never)
-      : mysqlConnectionPool((myPool ??= mysql.createPool({ ...MYSQL_CONFIG, ...mysqlDeboxPoolOptions, connectionLimit: 4 })) as never);
+  const pool = pgConnectionPool((pgPool ??= (configurePgDeboxTypeParsers(pgTypes), new PgPool(PG_CONFIG))) as never);
   const ctx = new PooledAsyncContext(tapAsyncPool(pool, log));
   await seedLive(dialect, (sql) => runAsync(ctx, sql, []));
   const leaves = leafHandlersAsync({ execAsync: ctx, dialect });
@@ -1177,7 +1154,7 @@ const EXEC_CASES: readonly ExecCase[] = [
     dbState: [TAGS_STATE],
   },
   { id: 'removeTags: batch DELETE by key set persists', entry: 'removeTags', input: { ids: [100, 101] }, writes: true, dbState: [TAGS_STATE] },
-  // #167 — each batch kind hands back every row it wrote, identically on all three dialects.
+  // #167 — each batch kind hands back every row it wrote, identically on both dialects.
   {
     id: 'createTagsReturning: batch INSERT … RETURNING returns every created row',
     entry: 'createTagsReturning',
@@ -1235,13 +1212,13 @@ const EXEC_CASES: readonly ExecCase[] = [
   // one, so the result and the DB state disagree if the recovery describes the wrong row set.
   { id: 'createDoc: INSERT … RETURNING on a STRING primary key returns the written row', entry: 'createDoc', input: { docId: '22222222-2222-2222-2222-222222222222', title: 'Doc' }, writes: true, dbState: [DOCS_STATE], verifies: ['FR-009-01', 'FR-009-03', 'CRUD-2-01', 'GEN-5-01'] },
   { id: 'createLine: INSERT … RETURNING on a COMPOSITE primary key returns the written row', entry: 'createLine', input: { orderId: 10, lineNo: 2, sku: 'SKU-2' }, writes: true, dbState: [LINES_STATE], verifies: ['FR-009-01', 'FR-009-03', 'CRUD-2-01', 'GEN-5-01'] },
-  // #166 — MULTI-ROW: author 1 owns posts 10 and 11. The §10 cross-check compares the three dialects
+  // #166 — MULTI-ROW: author 1 owns posts 10 and 11. The §10 cross-check compares the two dialects
   // row-for-row IN ORDER, so it is the ordering assertion a single-row vector cannot make.
   { id: 'restatusPostsReturning: multi-row UPDATE … RETURNING returns every written row, in key order', entry: 'restatusPostsReturning', input: { status: 'archived', authorId: 1 }, writes: true, dbState: [POSTS_STATE], verifies: ['FR-009-05', 'CRUD-3', 'GEN-5-01'] },
   { id: 'removePostsByAuthorReturning: multi-row DELETE … RETURNING returns every removed row, in key order', entry: 'removePostsByAuthorReturning', input: { authorId: 1 }, writes: true, dbState: [POSTS_STATE], verifies: ['FR-009-05', 'CRUD-3', 'CRUD-4'] },
   // #137 — the read decode: a TIMESTAMP column comes back as the canonical string and a
-  // boolean-valued column as an Int, IDENTICALLY on SQLite / live PostgreSQL / live MySQL. The
-  // §10 cross-check below is what makes it a decoder assertion rather than three separate goldens.
+  // boolean-valued column as an Int, IDENTICALLY on SQLite / live PostgreSQL. The
+  // §10 cross-check below is what makes it a decoder assertion rather than two separate goldens.
   { id: 'typedRows: date + bool columns are PROJECTED and decode identically', entry: 'typedRows', input: {}, verifies: ['GEN-12-01'] },
   // A datetime batch-written and looked up. The projection stays off the column itself: `typedRows` pins that.
   { id: 'createStamps: batch INSERT of a datetime column', entry: 'createStamps', input: { rows: [{ id: 4, at: '2026-06-01 04:30:00' }, { id: 5, at: '2026-06-03 00:00:00' }] }, writes: true, dbState: [STAMPS_STATE] },
@@ -1594,7 +1571,7 @@ async function execVector(c: ExecCase, dialect: DialectName): Promise<ExecVector
   }
 }
 
-/** The §10 cross-dialect invariant, enforced at CAPTURE: a case gives the IDENTICAL result, and leaves the identical DB state, on all three. */
+/** The §10 cross-dialect invariant, enforced at CAPTURE: a case gives the IDENTICAL result, and leaves the identical DB state, on both. */
 // @implements CONF-1, COL-8
 function assertDialectInvariant(c: ExecCase, vectors: readonly ExecVector[]): void {
   if (c.differs !== undefined) return;
@@ -1654,7 +1631,7 @@ async function guardVector(c: GuardCase, dialect: DialectName): Promise<ExpectEr
 /**
  * A state-assertion query's rows, read in the SAME integer model the runtime reads in: `safeIntegers`, so
  * an INTEGER column comes back a BigInt. Without it the SQLite leg reported a JS number where the
- * PostgreSQL and MySQL legs report bc's `int` (their integer type parsers are unconditional), and §10
+ * PostgreSQL leg reports bc's `int` (its integer type parsers are unconditional), and §10
  * rejected the vector as dialect-variant — the assertion, not the behaviour, was the thing that differed.
  */
 /** Build a dialect-primitive vector capturing the reference `orderByNulls` output. */
@@ -1703,7 +1680,7 @@ export async function everyCase(): Promise<Required<CaseFile>> {
 /** Generate the full corpus (list of suites). Every expected field is captured, not authored. */
 // @implements GEN-2, GEN-15
 export async function generateCorpus(): Promise<Suite[]> {
-  // ── exec: the same declaration executed on SQLite + live PostgreSQL + live MySQL ───────────
+  // ── exec: the same declaration executed on SQLite + live PostgreSQL ───────────
   const cases = await everyCase();
   const exec: ExecVector[] = [];
   for (const c of cases.exec) {
@@ -1730,9 +1707,9 @@ export async function generateCorpus(): Promise<Suite[]> {
   }
 
   return [
-    { suite: 'exec', corpusVersion: CORPUS_VERSION, note: 'The methods of conformance/declarations.ts executed end-to-end on SQLite + live PostgreSQL + live MySQL. Each vector pins the statements the transport handed the driver AND what came back, asserted dialect-invariant (§10); a write also pins the resulting DB state; relation vectors carry a field-level content contract (#150).', vectors: exec },
+    { suite: 'exec', corpusVersion: CORPUS_VERSION, note: 'The methods of conformance/declarations.ts executed end-to-end on SQLite + live PostgreSQL. Each vector pins the statements the transport handed the driver AND what came back, asserted dialect-invariant (§10); a write also pins the resulting DB state; relation vectors carry a field-level content contract (#150).', vectors: exec },
     { suite: 'guard', corpusVersion: CORPUS_VERSION, note: 'The row caps of a read and of a relation: the statement reads LIMIT cap + 1, and the call throws LimitExceededError when it gets that many. The null-disable and explicit-LIMIT paths are exec vectors that must NOT throw. A vector without an expectedError reads a NULL in a column declared to hold none: the call fails.', vectors: guard },
-    { suite: 'dialect', corpusVersion: CORPUS_VERSION, note: 'Dialect primitive orderByNulls: PG/SQLite native NULLS, MySQL IS NULL emulation.', vectors: dialect },
+    { suite: 'dialect', corpusVersion: CORPUS_VERSION, note: 'Dialect primitive orderByNulls: PG/SQLite native NULLS.', vectors: dialect },
   ];
 }
 

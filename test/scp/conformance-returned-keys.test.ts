@@ -8,7 +8,7 @@ const { vectors } = JSON.parse(readFileSync(join(__dirname, '../../conformance/v
 const int = (n: number) => ({ $bigint: String(n) });
 const ids = (...keys: number[]) => ({ key: ['id'], values: keys.map((n) => [int(n)]) });
 
-it.each(['sqlite', 'postgres', 'mysql'])('returned primary keys [%s]', (dialect) => {
+it.each(['sqlite', 'postgres'])('returned primary keys [%s]', (dialect) => {
   const cases = new Map<string, ExecVector>();
   for (const v of vectors) if (v.dialect === dialect) cases.set(v.case, v);
   function get(name: string): ExecVector {

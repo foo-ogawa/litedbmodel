@@ -2700,7 +2700,7 @@ export abstract class DBModel {
     return this._execute(sql, params);
   }
 
-  /** {@link execute} of a statement, with what gives the primary keys of the rows it writes on MySQL ({@link MysqlKeys}), and `exact` as {@link DBConnection.query} takes it. @internal */
+  /** {@link execute} with the precision requested by {@link DBConnection.query}. @internal */
   // @implements RAW-2, CRUD-4-1
   static _execute(sql: string, params?: unknown[], keys?: undefined, exact = false): Promise<ExecuteResult> {
     // Before a middleware sees the statement: nothing of it is sent.
@@ -3011,7 +3011,6 @@ export abstract class DBModel {
     let free: (error?: Error | boolean) => void;
     let scpConnection: AsyncConnection | undefined;
     let transactionEnded: DBConnection['transactionEnded'];
-    let commitsFirst: boolean | undefined;
     let inTransaction: DBConnection['inTransaction'];
     let hold: ScopeAcquired['hold'] | undefined;
     let taken: { readonly kept?: unknown } | undefined;
@@ -3068,7 +3067,6 @@ export abstract class DBModel {
       query = (sql, params, key, exact) => conn.query(sql, params, key, exact);
       free = (error) => conn.release(error);
       transactionEnded = conn.transactionEnded?.bind(conn);
-      ({ commitsFirst } = conn);
       inTransaction = conn.inTransaction?.bind(conn);
     }
     let released = false;
@@ -3081,12 +3079,11 @@ export abstract class DBModel {
           ranByHand(on, sql);
           return answer;
         } catch (error) {
-          await failedByHand(on, sql, error);
+          await failedByHand(on, error);
           throw error;
         }
       },
       transactionEnded,
-      commitsFirst,
       inTransaction,
       release: (error) => {
         if (released) return;

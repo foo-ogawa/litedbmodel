@@ -3,24 +3,23 @@ import { writesOf } from './entries';
 import { isCompared, KEY_TYPES, textOf, typesOf } from './values';
 import { call, DIALECTS, FAILS, LANGS, query, rows, tx, WROTE, type Case, type Dialect, type Expect, type Lang, type Step, type Value } from './model';
 
-const text = (d: Dialect, e: string): string => (d === 'mysql' ? `CAST(${e} AS CHAR)` : `CAST(${e} AS TEXT)`);
+const text = (e: string): string => `CAST(${e} AS TEXT)`;
 
 /** 書いた後に DB に在る文字。`ts` を書いた時は、TypeScript だけ違う。 */
 const stored = (text: string, v: Value, ts?: Value): Step => {
   const rowsOf = (x: Value): Value => [{ v: x }];
   if (ts === undefined) return query(text, rowsOf(v));
-  return { do: 'query', sql: text, expect: { perLang: { ts: rowsOf(ts), py: rowsOf(v), php: rowsOf(v), go: rowsOf(v), rust: rowsOf(v) } } };
+  return { do: 'query', sql: text, expect: { perLang: { ts: rowsOf(ts), go: rowsOf(v), rust: rowsOf(v) } } };
 };
 
 /**
- * DB の中で見本の定数と等しいかを照らす文。一覧の列と、言語で読みの期待が違う見本（6 桁で文字にする MySQL の FLOAT）は、
- * 列の文字の形では照らせない。ほかの列は undefined（文字で照らす）。
+ * 一覧の列と、言語で期待値が違う列は DB 内で見本の定数と比較する。
  */
 const equality = (d: Dialect, t: ReturnType<typeof typesOf>[number], s: ReturnType<typeof typesOf>[number]['samples'][number]): { sql: string; want: string } | undefined => {
   if (!t.declared.endsWith('[]') && s.perLang === undefined) return undefined;
   return d === 'postgres'
     ? { sql: `CAST(${t.name} IS NOT DISTINCT FROM (${s.lit}) AS TEXT)`, want: 'true' }
-    : { sql: `CAST(${t.name} <=> CAST(${s.lit} AS ${t.ddl}) AS CHAR)`, want: '1' };
+    : { sql: `CAST(${t.name} IS (${s.lit}) AS TEXT)`, want: '1' };
 };
 
 /**
@@ -29,12 +28,12 @@ const equality = (d: Dialect, t: ReturnType<typeof typesOf>[number], s: ReturnTy
  */
 
 const waysOfWriting = (d: Dialect, t: ReturnType<typeof typesOf>[number], samples: ReturnType<typeof typesOf>[number]['samples']): Step[] => {
-  const column = d === 'postgres' && t.name === 'ch' ? 'RTRIM(CAST(ch AS TEXT))' : text(d, t.name);
+  const column = d === 'postgres' && t.name === 'ch' ? 'RTRIM(CAST(ch AS TEXT))' : text(t.name);
   const at = (ids: readonly bigint[], want: Value, ts?: Value, equal?: string): Step => {
     const sql = `SELECT ${equal ?? column} AS v FROM confm_values WHERE id IN (${ids.join(', ')}) ORDER BY id`;
     const rowsOf = (x: Value): Value => ids.map(() => ({ v: x }));
     if (ts === undefined) return query(sql, rowsOf(want) as never);
-    return { do: 'query', sql, expect: { perLang: { ts: rowsOf(ts), py: rowsOf(want), php: rowsOf(want), go: rowsOf(want), rust: rowsOf(want) } } };
+    return { do: 'query', sql, expect: { perLang: { ts: rowsOf(ts), go: rowsOf(want), rust: rowsOf(want) } } };
   };
   const json = t.declared.startsWith('JSON');
   return [...samples, undefined].flatMap((s, j) => {
@@ -90,11 +89,11 @@ const valueCases =(d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
         const json = t.declared.startsWith('JSON');
         const equal = equality(d, t, s);
         const check = equal === undefined
-          ? stored(`SELECT ${d === 'postgres' && t.name === 'ch' ? 'RTRIM(CAST(ch AS TEXT))' : text(d, t.name)} AS v FROM confm_values WHERE id = 0`, textOf(s), json ? JSON.stringify(s.want) : undefined)
+          ? stored(`SELECT ${d === 'postgres' && t.name === 'ch' ? 'RTRIM(CAST(ch AS TEXT))' : text(t.name)} AS v FROM confm_values WHERE id = 0`, textOf(s), json ? JSON.stringify(s.want) : undefined)
           : query(`SELECT ${equal.sql} AS v FROM confm_values WHERE id = 0`, [{ v: equal.want }]);
         return [call(`write_${t.name}`, { [t.name]: s.want, id: 0n }, WROTE), check, reading(s, 0)];
       }),
-      call(`write_${t.name}`, { [t.name]: null, id: 0n }, WROTE), query(`SELECT ${text(d, t.name)} AS v FROM confm_values WHERE id = 0`, [{ v: null }]),
+      call(`write_${t.name}`, { [t.name]: null, id: 0n }, WROTE), query(`SELECT ${text(t.name)} AS v FROM confm_values WHERE id = 0`, [{ v: null }]),
       ...waysOfWriting(d, t, written),
     ] } as Case,
     // 配列の要素を条件にした読み（`bigintArray()` の BIGINT[]）。見本の行の番号は、表の見本の順。
@@ -102,7 +101,7 @@ const valueCases =(d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
       call(`has_${t.name}`, { v: 9007199254740993n }, rows({ k: 1n })), call(`has_${t.name}`, { v: 9223372036854775807n }, rows({ k: 2n })),
       call(`has_${t.name}`, { v: 1n }, rows({ k: 1n }, { k: 3n }, { k: 5n })), call(`has_${t.name}`, { v: 9007199254740992n }, rows()),
     ] } as Case]),
-    ...(!isCompared(t) || (d === 'mysql' && t.ddl === 'FLOAT') ? [] : [{ id: `${name} で探す`, verifies: '@verifies FR-027', on: [d], steps: () => [
+    ...(!isCompared(t) ? [] : [{ id: `${name} で探す`, verifies: '@verifies FR-027', on: [d], steps: () => [
       call(`find_${t.name}`, { [t.name]: same[0].want }, rows({ k: 1n })), call(`among_${t.name}`, { list: same.slice(0, 2).map((s) => s.want) }, rows(...same.slice(0, 2).map((_, i) => ({ k: BigInt(i + 1) })))), call(`among_${t.name}`, { list: [] }, rows()),
     ] } as Case]),
     ] as Case[]).map((c): Case => (fails === undefined ? c : { ...c, steps: (on) => failingFor(fails, c.steps(on)) })),
@@ -124,7 +123,7 @@ const PASSTHROUGH: readonly Case[] = [
     ...([[1n, 'AP9hYg==', '5', 5n, 5], [2n, 'aGk=', '9007199254740993', 9007199254740993n, '9007199254740993'], [3n, null, null, null, null]] as const).map(([id, text, num, ts, tsSqlite]) =>
       call('bytesById', { id }, { perLang: {
         ts: [{ id, v: text === null ? null : BUFFER, n: d === 'sqlite' ? tsSqlite : ts }],
-        py: [{ id, v: text, n: num }], php: [{ id, v: text, n: num }], go: [{ id, v: text, n: num }], rust: [{ id, v: text, n: num }],
+        go: [{ id, v: text, n: num }], rust: [{ id, v: text, n: num }],
       } })),
   ] },
 ];

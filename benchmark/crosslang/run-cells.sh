@@ -4,7 +4,7 @@
 #
 #   ./run-cells.sh <dialect> [reps] [warmup] [scale] [sets]
 #
-# `dialect` = sqlite | postgres | mysql. Each set runs every cell once, in a process of its own: `warmup` calls of an operation,
+# `dialect` = sqlite | postgres. Each set runs every cell once, in a process of its own: `warmup` calls of an operation,
 # then `reps` timed ones, on a fixture written anew; the next set starts from the next cell. `scale` (default 1) only names the output directory: it must
 # match the fixture already emitted by `emit-setup.ts <scale>`, which this script does NOT re-emit (the
 # fixture is shared by every cell, so re-emitting mid-run would measure two fixtures in one report).
@@ -16,7 +16,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-DIALECT="${1:?usage: run-cells.sh <sqlite|postgres|mysql> [reps] [warmup] [scale] [sets]}"
+DIALECT="${1:?usage: run-cells.sh <sqlite|postgres> [reps] [warmup] [scale] [sets]}"
 REPS="${2:-100}"
 WARMUP="${3:-30}"
 SCALE="${4:-1}"
@@ -28,14 +28,14 @@ OUT="$HERE/results"
 mkdir -p "$OUT"
 
 # ── arm64 TOOLCHAIN, PINNED AND GUARDED. On an Apple-Silicon host the default PATH can point at an x86
-# Homebrew (/usr/local) — so `node`, `go`, `php`, `cargo` resolve to x86_64 binaries that run under
-# Rosetta, while python (a universal binary) runs arm64. That mixes architectures AND measures emulation,
+# Homebrew (/usr/local) — so `node`, `go`, `cargo` resolve to x86_64 binaries that run under
+# Rosetta. That mixes architectures AND measures emulation,
 # not the machine. Every number this harness prints must be arm64-native, so the toolchain is resolved to
 # arm64 here and a mismatch is a HARD failure, never a silent Rosetta run. On an arm64 linux host (the
 # Docker Sandboxes VM) every tool is already native arm64.
 #
-# Override any entry with BENCH_NODE / BENCH_GO / BENCH_PHP / BENCH_PYTHON; otherwise: node from the
-# newest arm64 nvm install, go/php from /opt/homebrew (arm64 Homebrew) when present, python3 from PATH.
+# Override any entry with BENCH_NODE / BENCH_GO; otherwise: node from the
+# newest arm64 nvm install, go from /opt/homebrew (arm64 Homebrew) when present.
 # Rust builds with --target set to the arm64 triple of this OS.
 # @implements BENCH-1
 case "$(uname -s)" in
@@ -55,18 +55,7 @@ pick_arm64_node() {
 BENCH_NODE="$(pick_arm64_node)"
 [ -n "$BENCH_NODE" ] && export PATH="$(dirname "$BENCH_NODE"):$PATH"
 [ -d /opt/homebrew/bin ] && export PATH="/opt/homebrew/bin:$PATH"
-NODE="${BENCH_NODE:-node}"; GO="${BENCH_GO:-go}"; PHP="${BENCH_PHP:-php}"; PY="${BENCH_PYTHON:-python3}"
-
-# node/go/php resolve to THIN arm64 binaries, which run arm64 whatever the parent shell is. python3 here
-# is a UNIVERSAL binary, and macOS does not propagate an `arch -arm64` preference to a grandchild — so a
-# python spawned two shells deep from this x86 login shell runs x86. Launch it as a DIRECT child of
-# `arch -arm64` (that IS honoured), but only when the plain invocation is not already arm64.
-# @implements BENCH-1
-PY_LAUNCH="$PY"
-if [ "$($PY -c 'import platform;print(platform.machine())' 2>/dev/null)" != "arm64" ] \
-   && [ "$(arch -arm64 $PY -c 'import platform;print(platform.machine())' 2>/dev/null)" = "arm64" ]; then
-  PY_LAUNCH="arch -arm64 $PY"
-fi
+NODE="${BENCH_NODE:-node}"; GO="${BENCH_GO:-go}"
 
 # @implements BENCH-1
 guard_arch() { # name actual  → fail unless arm64
@@ -78,8 +67,6 @@ guard_arch() { # name actual  → fail unless arm64
 # @implements BENCH-1
 guard_arch NODE "$("$NODE" -p process.arch 2>/dev/null)"
 guard_arch GO   "$("$GO" env GOARCH 2>/dev/null)"
-guard_arch PHP  "$("$PHP" -r 'echo php_uname("m");' 2>/dev/null)"
-guard_arch PYTHON "$($PY_LAUNCH -c 'import platform;print(platform.machine())' 2>/dev/null)"
 
 # The guards above prove the INTERPRETERS are arm64. They say nothing about the NATIVE MODULES those
 # interpreters load, and `node_modules` carries per-platform ones: `npm ci` run from an x86 shell installs
@@ -109,7 +96,7 @@ if [ "$DIALECT" = sqlite ]; then
   guard_node_module better-sqlite3 "new (require('better-sqlite3'))(':memory:').close()" \
     "Rebuild it for THIS node: npm rebuild better-sqlite3 (or rm -rf node_modules && npm ci from an arm64 shell)."
 fi
-echo "arch: node/go/php/python all arm64; rust → $RUST_TARGET; node_modules loadable by $("$NODE" -p process.arch) node"
+echo "arch: node/go all arm64; rust → $RUST_TARGET; node_modules loadable by $("$NODE" -p process.arch) node"
 
 # ── EXCLUSIVE. One run of this harness at a time, machine-wide — not per dialect. Two reasons, and both
 # produce numbers that look plausible and are wrong:
@@ -138,9 +125,7 @@ trap 'rm -rf "$LOCK"' EXIT INT TERM
 #   1. CAPTURE the per-op SQL from the GENERATED module at the runtime seam. It has to be a capture and
 #      not a copy — PostgreSQL's relation predicates carry a cast token the runtime resolves from the key
 #      param's element type, so the final text is only knowable by running it.
-#   2. DERIVE what the statements imply but do not say: the MySQL RETURNING recovery (which the runtime
-#      issues BELOW the seam, so it cannot be captured) and each batch write's own column order. Both
-#      come from the library's own code, never from a cell's guess.
+#   2. Derive the order of the batch columns from the statements.
 # @implements BENCH-1
 (cd "$ROOT/go" && "$GO" run -tags "bench_$DIALECT" ./lm_bench/lm_orm_native/ sql >/dev/null) || {
   echo "✗ op-SQL capture failed on $DIALECT — the SDK cells have no statements to run"; exit 1
@@ -165,7 +150,7 @@ node -e "
 # ── VERIFY: every cell issues the SAME work, checked BEFORE anything is timed. ───────────────────────
 # Each cell's proof pass prints one `proof,<surface>,<dialect>,<op>,<statements>,<rows>,<result>` line per op
 # (`<result>`: the digest of what a read returned, or of what a write left: go/lm_bench/setup/digest.go) — the
-# ONE machine-readable format all ten share. This collects them and fails the run if any (op) is not
+# ONE machine-readable format all cells share. This collects them and fails the run if any (op) is not
 # single-valued across the cells.
 #
 # It is a phase of its own, ahead of the measurement, because the point is to refuse to PRODUCE numbers
@@ -214,10 +199,6 @@ prove rust.native "$ROOT/rust" cargo run --quiet --release --target "$RUST_TARGE
 RUST_SDK_FEATURES=""
 [ "$DIALECT" = "sqlite" ] || RUST_SDK_FEATURES="--features livedb"
 prove rust.sdk "$ROOT/rust" cargo run --quiet --release --target "$RUST_TARGET" --manifest-path orm_bench_sdk/Cargo.toml $RUST_SDK_FEATURES -- safety "$DIALECT"
-prove python.native "$ROOT/python" $PY_LAUNCH -m orm_bench.main safety "$DIALECT"
-prove python.sdk    "$ROOT/python" $PY_LAUNCH -m orm_bench_sdk.main safety "$DIALECT"
-prove php.native "$ROOT/php" "$PHP" orm_bench/main.php safety "$DIALECT"
-prove php.sdk    "$ROOT/php" "$PHP" orm_bench_sdk/main.php safety "$DIALECT"
 
 # @implements BENCH-1
 [ "$verify_fail" -gt 0 ] && { echo "✗ $verify_fail cell(s) could not be verified on $DIALECT — refusing to measure."; exit 1; }
@@ -311,16 +292,12 @@ cell() {
     4) run "$set" go.sdk "$ROOT/go" "$GO" run ./lm_bench/lm_orm/ "$DIALECT" bench "$REPS" "$WARMUP" ;;
     5) run "$set" rust.native "$ROOT/rust" cargo run --quiet --release --target "$RUST_TARGET" --manifest-path orm_bench/Cargo.toml $RUST_FEATURES -- "$REPS" "$WARMUP" ;;
     6) run "$set" rust.sdk "$ROOT/rust" cargo run --quiet --release --target "$RUST_TARGET" --manifest-path orm_bench_sdk/Cargo.toml $RUST_SDK_FEATURES -- "$DIALECT" "$REPS" "$WARMUP" ;;
-    7) run "$set" python.native "$ROOT/python" $PY_LAUNCH -m orm_bench.main "$DIALECT" "$REPS" "$WARMUP" ;;
-    8) run "$set" python.sdk "$ROOT/python" $PY_LAUNCH -m orm_bench_sdk.main "$DIALECT" "$REPS" "$WARMUP" ;;
-    9) run "$set" php.native "$ROOT/php" "$PHP" orm_bench/main.php "$DIALECT" "$REPS" "$WARMUP" ;;
-    10) run "$set" php.sdk "$ROOT/php" "$PHP" orm_bench_sdk/main.php "$DIALECT" "$REPS" "$WARMUP" ;;
-    11) run "$set" typescript.sdk-number "$ROOT" "$NODE" "$TS_MAIN" sdk-number "$DIALECT" "$REPS" "$WARMUP" ;;
+    7) run "$set" typescript.sdk-number "$ROOT" "$NODE" "$TS_MAIN" sdk-number "$DIALECT" "$REPS" "$WARMUP" ;;
   esac
 }
 # @implements BENCH-1
 for ((set = 0; set < SETS; set++)); do
-  for ((k = 0; k < 12; k++)); do cell "$set" $(((set + k) % 12)); done
+  for ((k = 0; k < 8; k++)); do cell "$set" $(((set + k) % 8)); done
 done
 
 # @implements BENCH-1

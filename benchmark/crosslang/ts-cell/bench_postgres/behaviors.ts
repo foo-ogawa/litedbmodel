@@ -310,7 +310,7 @@ function run_update(h:Leaves,id:bigint,name:string): null {
 function run_upsert(h:Leaves,email:string,name:string): UserPkeyResult {
   let written: _UserKey[];
   try {
-    written = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    written = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
   const v3: string[] = ["id"];
   const v1:Array<bigint[]> = new Array(written.length);
@@ -386,7 +386,7 @@ function run_updateMany(h:Leaves,rows:UserName[]): null {
 function run_nestedCreate(h:Leaves,email:string,name:string,title:string): UserPkeyResult {
   let created: _UserKey[];
   try {
-    created = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    created = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
   let createdRow: _UserKey;
   try {
@@ -406,7 +406,7 @@ function run_nestedCreate(h:Leaves,email:string,name:string,title:string): UserP
 function run_nestedUpsert(h:Leaves,email:string,name:string,title:string): UserPkeyResult {
   let upserted: _UserKey[];
   try {
-    upserted = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    upserted = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
   let upsertedRow: _UserKey;
   try {
@@ -435,7 +435,7 @@ function run_nestedUpdate(h:Leaves,id:bigint,name:string,title:string): null {
 function run_delete(h:Leaves,email:string,name:string): UserPkeyResult {
   let created: _UserKey[];
   try {
-    created = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    created = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
   let createdRow: _UserKey;
   try {
@@ -823,7 +823,7 @@ async function async_update(h:AsyncLeaves,id:bigint,name:string): Promise<null> 
 async function async_upsert(h:AsyncLeaves,email:string,name:string): Promise<UserPkeyResult> {
   let written: _UserKey[];
   try {
-    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
     written = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
   const v4: string[] = ["id"];
@@ -906,7 +906,7 @@ async function async_updateMany(h:AsyncLeaves,rows:UserName[]): Promise<null> {
 async function async_nestedCreate(h:AsyncLeaves,email:string,name:string,title:string): Promise<UserPkeyResult> {
   let created: _UserKey[];
   try {
-    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
     created = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
   let createdRow: _UserKey;
@@ -929,7 +929,7 @@ async function async_nestedCreate(h:AsyncLeaves,email:string,name:string,title:s
 async function async_nestedUpsert(h:AsyncLeaves,email:string,name:string,title:string): Promise<UserPkeyResult> {
   let upserted: _UserKey[];
   try {
-    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
     upserted = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
   let upsertedRow: _UserKey;
@@ -963,7 +963,7 @@ async function async_nestedUpdate(h:AsyncLeaves,id:bigint,name:string,title:stri
 async function async_delete(h:AsyncLeaves,email:string,name:string): Promise<UserPkeyResult> {
   let created: _UserKey[];
   try {
-    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], null, "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
     created = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
   let createdRow: _UserKey;
@@ -1016,7 +1016,7 @@ export interface Leaves {
   firsts<A,B>(arg0: Array<_Pair<A,B>>): Array<A>;
   seconds<A,B>(arg0: Array<_Pair<A,B>>): Array<B>;
   writeSQL(arg0: string, arg1: Array<(unknown | null)>, arg2: string, arg3: string, arg4: bigint, arg5: bigint, arg6: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null)): bigint;
-  writeReturning<T>(arg0: string, arg1: Array<(unknown | null)>, arg2: ({"after":{"params":Array<unknown | null>;"sql":string;"tail":string} | null;"anchorSql":string;"before":{"params":Array<unknown | null>;"sql":string;"tail":string} | null;"counted":boolean;"duplicates":{"params":Array<unknown | null>;"sql":string;"tail":string} | null;"idColumn":string;"skipsDuplicate":boolean} | null), arg3: string, arg4: string, arg5: bigint, arg6: bigint, arg7: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null), fields0: ResultFields, read0: ReadRows<T>): Array<T>;
+  writeReturning<T>(arg0: string, arg1: Array<(unknown | null)>, arg2: string, arg3: string, arg4: bigint, arg5: bigint, arg6: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null), fields0: ResultFields, read0: ReadRows<T>): Array<T>;
   writable(arg0: string, arg1: string | null): bigint;
   one<T>(arg0: Array<T>): T;
 }
@@ -1030,7 +1030,7 @@ export interface AsyncLeaves {
   firsts<A,B>(arg0: Array<_Pair<A,B>>): Array<A> | Promise<Array<A>>;
   seconds<A,B>(arg0: Array<_Pair<A,B>>): Array<B> | Promise<Array<B>>;
   writeSQL(arg0: string, arg1: Array<(unknown | null)>, arg2: string, arg3: string, arg4: bigint, arg5: bigint, arg6: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null)): bigint | Promise<bigint>;
-  writeReturning<T>(arg0: string, arg1: Array<(unknown | null)>, arg2: ({"after":{"params":Array<unknown | null>;"sql":string;"tail":string} | null;"anchorSql":string;"before":{"params":Array<unknown | null>;"sql":string;"tail":string} | null;"counted":boolean;"duplicates":{"params":Array<unknown | null>;"sql":string;"tail":string} | null;"idColumn":string;"skipsDuplicate":boolean} | null), arg3: string, arg4: string, arg5: bigint, arg6: bigint, arg7: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null), fields0: ResultFields, read0: ReadRows<T>): Array<T> | Promise<Array<T>>;
+  writeReturning<T>(arg0: string, arg1: Array<(unknown | null)>, arg2: string, arg3: string, arg4: bigint, arg5: bigint, arg6: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null), fields0: ResultFields, read0: ReadRows<T>): Array<T> | Promise<Array<T>>;
   writable(arg0: string, arg1: string | null): bigint | Promise<bigint>;
   one<T>(arg0: Array<T>): T | Promise<T>;
 }

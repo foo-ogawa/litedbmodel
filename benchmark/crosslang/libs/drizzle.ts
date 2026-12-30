@@ -1,14 +1,11 @@
 import { placeholder, relations, eq, like, desc, asc, inArray, sql, type SQL } from 'drizzle-orm';
 import * as P from 'drizzle-orm/pg-core';
-import * as M from 'drizzle-orm/mysql-core';
 import * as L from 'drizzle-orm/sqlite-core';
 import { drizzle as pgDrizzle } from 'drizzle-orm/node-postgres';
-import { drizzle as myDrizzle } from 'drizzle-orm/mysql2';
 import { drizzle as liteDrizzle } from 'drizzle-orm/better-sqlite3';
 import pg from 'pg';
-import mysql from 'mysql2/promise';
 import Database from 'better-sqlite3';
-import { MYSQL, PG, POOL, SQLITE, type Dialect, type Library } from './library.js';
+import { PG, POOL, SQLITE, type Dialect, type Library } from './library.js';
 
 // @implements BENCH-3
 function schema(d: Dialect): any {
@@ -21,14 +18,6 @@ function schema(d: Dialect): any {
     tusers = t('benchmark_tenant_users', { tenant_id: integer('tenant_id').notNull(), user_id: integer('user_id').notNull(), name: varchar('name', { length: 255 }) }, (x) => [primaryKey({ columns: [x.tenant_id, x.user_id] })]);
     tposts = t('benchmark_tenant_posts', { tenant_id: integer('tenant_id').notNull(), post_id: integer('post_id').notNull(), user_id: integer('user_id').notNull(), title: varchar('title', { length: 255 }).notNull() }, (x) => [primaryKey({ columns: [x.tenant_id, x.post_id] })]);
     tcomments = t('benchmark_tenant_comments', { tenant_id: integer('tenant_id').notNull(), comment_id: integer('comment_id').notNull(), post_id: integer('post_id').notNull(), body: text('body').notNull() }, (x) => [primaryKey({ columns: [x.tenant_id, x.comment_id] })]);
-  } else if (d === 'mysql') {
-    const { mysqlTable: t, int, varchar, text, tinyint, timestamp, primaryKey } = M;
-    users = t('benchmark_users', { id: int('id').autoincrement().primaryKey(), email: varchar('email', { length: 255 }).notNull().unique(), name: varchar('name', { length: 255 }) });
-    posts = t('benchmark_posts', { id: int('id').autoincrement().primaryKey(), title: varchar('title', { length: 255 }).notNull(), content: text('content'), published: tinyint('published').default(0), author_id: int('author_id'), created_at: timestamp('created_at').defaultNow() });
-    comments = t('benchmark_comments', { id: int('id').autoincrement().primaryKey(), body: text('body').notNull(), post_id: int('post_id') });
-    tusers = t('benchmark_tenant_users', { tenant_id: int('tenant_id').notNull(), user_id: int('user_id').notNull(), name: varchar('name', { length: 255 }) }, (x) => [primaryKey({ columns: [x.tenant_id, x.user_id] })]);
-    tposts = t('benchmark_tenant_posts', { tenant_id: int('tenant_id').notNull(), post_id: int('post_id').notNull(), user_id: int('user_id').notNull(), title: varchar('title', { length: 255 }).notNull() }, (x) => [primaryKey({ columns: [x.tenant_id, x.post_id] })]);
-    tcomments = t('benchmark_tenant_comments', { tenant_id: int('tenant_id').notNull(), comment_id: int('comment_id').notNull(), post_id: int('post_id').notNull(), body: text('body').notNull() }, (x) => [primaryKey({ columns: [x.tenant_id, x.comment_id] })]);
   } else {
     const { sqliteTable: t, integer, text, primaryKey } = L;
     users = t('benchmark_users', { id: integer('id').primaryKey({ autoIncrement: true }), email: text('email').notNull().unique(), name: text('name') });
@@ -53,23 +42,21 @@ function schema(d: Dialect): any {
 export async function open(d: Dialect, pool?: any, named = false): Promise<Library> {
   const s = schema(d), { users: U, posts: Po, tusers: TU } = s;
   const lite = d === 'sqlite' ? new Database(':memory:', SQLITE) : null;
-  const conn: any = d === 'postgres' ? (pool ?? new pg.Pool({ ...PG, max: POOL })) : d === 'mysql' ? mysql.createPool({ ...MYSQL, connectionLimit: POOL }) : lite;
-  const db: any = d === 'postgres' ? pgDrizzle(conn, { schema: s }) : d === 'mysql' ? myDrizzle(conn, { schema: s, mode: 'default' }) : liteDrizzle(conn, { schema: s });
+  const conn: any = d === 'postgres' ? (pool ?? new pg.Pool({ ...PG, max: POOL })) : lite;
+  const db: any = d === 'postgres' ? pgDrizzle(conn, { schema: s }) : liteDrizzle(conn, { schema: s });
   const user = { id: U.id, email: U.email, name: U.name };
   const uc = { id: true, email: true, name: true };
   const posts = { orderBy: asc(Po.id) };
   const comments = { columns: { id: true, body: true, post_id: true }, orderBy: asc(s.comments.id) } as const;
   const tenantPosts = { orderBy: asc(s.tposts.post_id), with: { comments: { orderBy: asc(s.tcomments.comment_id) } } } as const;
-  const on = (q: any, set: any) => (d === 'mysql' ? q.onDuplicateKeyUpdate({ set }) : q.onConflictDoUpdate({ target: U.email, set }));
+  const on = (q: any, set: any) => (q.onConflictDoUpdate({ target: U.email, set }));
   const upsert = async (t: any, i: any): Promise<number> => {
     const q = on(t.insert(U).values({ email: i.email, name: i.name }), { name: i.name });
-    if (d !== 'mysql') return (await q.returning({ id: U.id }))[0].id;
-    await q;
-    return (await t.select({ id: U.id }).from(U).where(eq(U.email, i.email)))[0].id;
+    return (await q.returning({ id: U.id }))[0].id;
   };
   const insert = async (t: any, i: any): Promise<number> => {
     const q = t.insert(U).values({ email: i.email, name: i.name });
-    return d === 'mysql' ? (await q.$returningId())[0].id : (await q.returning({ id: U.id }))[0].id;
+    return (await q.returning({ id: U.id }))[0].id;
   };
   /** better-sqlite3 takes only a synchronous function */
   const tx = (a: (t: any) => Promise<unknown>, b: (t: any) => unknown) => (d === 'sqlite' ? db.transaction(b) : db.transaction(a));
@@ -90,7 +77,7 @@ export async function open(d: Dialect, pool?: any, named = false): Promise<Libra
     update: (i) => w((t) => t.update(U).set({ name: i.name }).where(eq(U.id, i.id))),
     upsert: (i) => tx((t) => upsert(t, i), (t) => on(newUser(t, i), { name: i.name }).returning({ id: U.id }).get().id),
     createMany: (i) => w((t) => t.insert(U).values(i.rows)),
-    upsertMany: (i) => w((t) => on(t.insert(U).values(i.rows), { name: d === 'mysql' ? sql`values(${U.name})` : sql`excluded.name` })),
+    upsertMany: (i) => w((t) => on(t.insert(U).values(i.rows), { name: sql`excluded.name` })),
     updateMany: (i) => {
       const c: SQL[] = [sql`(case`];
       for (const r of i.rows) c.push(sql`when ${U.id} = ${r.id} then ${r.name}`);

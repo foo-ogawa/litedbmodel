@@ -1,4 +1,4 @@
-// The SDK-baseline mode of the TypeScript cell — raw better-sqlite3 / pg / mysql2, no litedbmodel.
+// The SDK-baseline mode of the TypeScript cell — raw better-sqlite3 / pg, no litedbmodel.
 //
 // The apples-to-apples baseline for the codegen mode: the SAME 19 ops over the SAME fixture and the
 // SAME database, with every statement hand-written and issued straight at the driver (#157 invariant
@@ -7,17 +7,15 @@
 // and the nested graph MATERIALIZED into typed objects with the children moved into their parent —
 // the same object graph the codegen mode assembles, not a grouping that is thrown away.
 //
-// The ops are written ONCE, async, and the sqlite leg pays the same Promise machinery pg and mysql
+// The ops are written ONCE, async, and the sqlite leg pays the same Promise machinery pg
 // do. Writing them twice to give sqlite a sync path is the duplication this repo forbids; the cost is
 // a handful of microtasks per op, and it is paid identically across all three dialects.
 
 import Database from 'better-sqlite3';
 import { Pool as PgPool, types as pgTypes, type CustomTypesConfig } from 'pg';
-import mysql from 'mysql2/promise';
-import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
-import type { Cell, Dialect, Recovery, Setup } from './cell.js';
-import { digest, MYSQL_CONFIG, PG_CONFIG, setupFor } from './cell.js';
+import type { Cell, Dialect, Setup } from './cell.js';
+import { digest, PG_CONFIG, setupFor } from './cell.js';
 import { TX_OPS } from './expectations.js';
 
 // @implements BENCH-1
@@ -26,7 +24,7 @@ type Row = Record<string, unknown>;
 /**
  * The ONE exec seam. Every statement rides these methods, so the counter (the safety proof) and the
  * dialect divergences each live in exactly one place: placeholder render, upsert tail, composite
- * key-set operand, and insert-id recovery.
+ * key-set operand.
  */
 // @implements BENCH-1
 abstract class Db {
@@ -64,36 +62,12 @@ abstract class Db {
    * A write that hands back the id of the row it wrote. `sql` is the captured statement, which already
    * declares ` RETURNING id` — the baseline reads the same row back rather than taking a free
    * last-insert-id off the driver's result metadata.
-   *
-   * `recovery` is the artifact's entry for this statement: null wherever the database executes the
-   * RETURNING itself, and on MySQL — which has none — the read beside the write, or the insert id. It is
-   * the plan the generated code gives its leaf (`derive-ops.ts`), so the baseline issues exactly what the
-   * runtime issues instead of a hand-copied guess at it. The recovery belongs to the SAME logical statement — the
-   * runtime's seam counts a MySQL RETURNING write as one and issues the recovery below itself — so its
-   * rows are tallied and the statement count is not bumped a second time.
    */
   // @implements BENCH-1
-  async writeReturningId(sql: string, params: readonly unknown[], recovery: Recovery | null): Promise<number> {
-    if (recovery === null) {
-      const rows = await this.query(sql, params);
-      return Number(rows[0].id);
-    }
-    const insertId = await this.exec(recovery.writeSql, params);
-    if (recovery.idColumn !== '') {
-      this.rows++;
-      return insertId!;
-    }
-    const rows = await this.recoverRows(recovery.selectSql, recovery.binds.map((i) => params[i]));
+  async writeReturningId(sql: string, params: readonly unknown[]): Promise<number> {
+    const rows = await this.query(sql, params);
     return Number(rows[0].id);
-  }
-
-  /** A fetch belonging to the logical statement just issued: rows are tallied, the statement count is not. */
-  // @implements BENCH-1
-  private async recoverRows(sql: string, params: readonly unknown[]): Promise<Row[]> {
-    const out = await this.fetch(sql, params);
-    this.rows += out.length;
-    return out;
-  }
+    }
 }
 
 // @implements BENCH-1
@@ -144,34 +118,7 @@ class PgDb extends Db {
   // @implements BENCH-1
   protected async run(sql: string, params: readonly unknown[]): Promise<number | undefined> {
     await this.pool.query({ ...statementOf(sql), values: params as unknown[] });
-    // PostgreSQL has no last-insert-id, and it never needs one — it executes the declared RETURNING itself, so no
-    // statement of its artifact carries a recovery.
     return undefined;
-  }
-  // @implements BENCH-1
-  async close(): Promise<void> {
-    await this.pool.end();
-  }
-}
-
-// @implements BENCH-1
-class MysqlDb extends Db {
-  // @implements BENCH-1
-  constructor(readonly pool: mysql.Pool) {
-    super('mysql');
-  }
-  // @implements BENCH-1
-  protected async fetch(sql: string, params: readonly unknown[]): Promise<Row[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(sql, params as never[]); // `execute` = server-side prepared + cached
-    return rows as Row[];
-  }
-  // @implements BENCH-1
-  protected async run(sql: string, params: readonly unknown[]): Promise<number | undefined> {
-    const [header] =
-      params.length === 0
-        ? await this.pool.query<ResultSetHeader>(sql)
-        : await this.pool.execute<ResultSetHeader>(sql, params as never[]);
-    return header.insertId;
   }
   // @implements BENCH-1
   async close(): Promise<void> {
@@ -194,7 +141,7 @@ function statementOf(sql: string): { readonly text: string; readonly name: strin
 
 /**
  * The key set of one relation level as the params the captured SQL expects: on PostgreSQL an array per key
- * column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on MySQL and SQLite one JSON array (`JSON_TABLE(?)` /
+ * column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on SQLite one JSON array (
  * `json_each(?)`), of tuples for a composite key; never N placeholders. The children of one parent, read by
  * `= ?`, take the key itself.
  */
@@ -202,7 +149,7 @@ function statementOf(sql: string): { readonly text: string; readonly name: strin
 function keyParams(rows: readonly Row[], cols: readonly string[], sql: string): unknown[] {
   if (/ = \?/.test(sql)) return [rows[0][cols[0]]];
   // The statement says which encoding it wants: an array cast (`?::int[]`) takes PostgreSQL array literals, the
-  // json_each and JSON_TABLE of SQLite and MySQL take JSON.
+  // SQLite reads JSON with json_each.
   if (pgArrayCast(sql)) return cols.map((c) => pgArrayLiteral(rows.map((r) => r[c])));
   return [JSON.stringify(rows.map((r) => (cols.length === 1 ? r[cols[0]] : cols.map((c) => r[c]))))];
 }
@@ -341,7 +288,7 @@ async function compositeGraph(db: Db, sql: readonly string[], parents: number): 
 
 /**
  * A batch write's record set as the param(s) the captured statement expects: ONE JSON array on
- * MySQL/SQLite (`json_each(?)` / `JSON_TABLE(?)`), and one array PER COLUMN on PostgreSQL, whose
+ * SQLite (`json_each(?)`), and one array PER COLUMN on PostgreSQL, whose
  * `UNNEST(?::text[], ?::text[])` form takes column arrays rather than a record array. `updateMany` binds
  * the same payload once per `?` (its SET subquery and its WHERE each read it).
  */
@@ -386,8 +333,6 @@ async function runOp(db: Db, setup: Setup, op: string, input: Record<string, nev
 // @implements BENCH-1
 async function runStatements(db: Db, setup: Setup, op: string, input: Record<string, never>): Promise<unknown> {
   const sql = setup.ops[op];
-  /** This statement's MySQL RETURNING recovery — null wherever the database executes RETURNING itself. */
-  const recovery = (i: number): Recovery | null => setup.recover?.[op]?.[i] ?? null;
   /** The columns this batch statement reads, in its own order (PostgreSQL binds one array per column). */
   const columns = (): readonly string[] => {
     const cols = setup.batchColumns?.[op];
@@ -424,17 +369,17 @@ async function runStatements(db: Db, setup: Setup, op: string, input: Record<str
       return;
     case 'upsert':
       // The generated statement declares ` RETURNING id`, so the baseline reads the id back too.
-      return await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
+      return await db.writeReturningId(sql[0], [input.email, input.name]);
     case 'createMany':
     case 'upsertMany':
     case 'updateMany':
       // ONE statement for the 10 records, the whole record set as ONE param set — the batch form the
-      // generated module uses (json_each / JSON_TABLE / UNNEST), not a multi-row VALUES list.
+      // generated module uses (json_each / UNNEST), not a multi-row VALUES list.
       await db.exec(sql[0], batchParams(db, input.rows as readonly Row[], sql[0], columns()));
       return;
     case 'nestedCreate':
     case 'nestedUpsert': {
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name]);
       await db.exec(sql[1], [uid, input.title]);
       return;
     }
@@ -443,7 +388,7 @@ async function runStatements(db: Db, setup: Setup, op: string, input: Record<str
       await db.exec(sql[1], [input.title, input.id]);
       return;
     case 'delete': {
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name]);
       await db.exec(sql[1], [uid]);
       return;
     }
@@ -467,41 +412,27 @@ export async function openSdk(dialect: Dialect, given: { pool?: PgPool; note?: (
   // the BEGIN'd one went back to the pool holding an open transaction — the four tx ops were not
   // transactions at all, and measured many times the library they are the baseline for.
   //
-  // The library itself does this correctly and is NOT affected: `pgConnectionPool`/`mysqlConnectionPool`
+  // The library itself does this correctly and is NOT affected: `pgConnectionPool`
   // hand a transaction an OWNED connection (`acquire()` → `connect()`/`getConnection()`,
   // src/scp/makesql/pool-executor.ts:162-171) and `ExecutionContext.withConnection` pins it, which is why
-  // the native cell keeps its pool. This cell is the RAW baseline, so it takes the raw fix — which is also
-  // what the other three SDK cells already do (rust one `postgres::Client`, python one connection, php one
-  // PDO). A serial workload occupies one connection either way.
+  // the native cell keeps its pool. The SDK baseline uses a single connection.
   if (dialect === 'sqlite') {
     const conn = new Database(':memory:', given.note === undefined ? {} : { verbose: given.note });
     for (const stmt of setup.schema) conn.exec(stmt);
     db = new SqliteDb(conn);
-  } else if (dialect === 'postgres') {
+  } else {
     const pool = given.pool ?? new PgPool({ ...PG_CONFIG, max: 1, types: TIMESTAMP_AS_TEXT });
     for (const stmt of setup.schema) await pool.query(stmt);
     db = new PgDb(pool);
-  } else {
-    const { driver: _litedbmodel, ...config } = MYSQL_CONFIG;
-    const pool = mysql.createPool({
-      ...config,
-      connectionLimit: 1,
-      dateStrings: true,
-      multipleStatements: false,
-    });
-    for (const stmt of setup.schema) await pool.query(stmt);
-    db = new MysqlDb(pool);
   }
   let last: unknown;
   return {
     dialect,
     sync: false,
-    // The raw baseline needs one extra SELECT for nestedUpsert wherever RETURNING is unavailable.
     seed: async () => {
       for (const stmt of [...setup.delete, ...setup.insert]) {
         if (db instanceof SqliteDb) db.db.exec(stmt);
-        else if (db instanceof PgDb) await db.pool.query(stmt);
-        else await (db as MysqlDb).pool.query(stmt);
+        else await (db as PgDb).pool.query(stmt);
       }
     },
     run: async (op, input) => (last = await runOp(db, setup, op, input as Record<string, never>)),

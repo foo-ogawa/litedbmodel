@@ -27,7 +27,7 @@
  * `benchmark/crosslang/run-cells.sh` already enforces for the bench.
  *
  *   node scripts/verify-local.mjs            # everything
- *   node scripts/verify-local.mjs --no-db    # skip the steps that need the dockerized PG/MySQL
+ *   node scripts/verify-local.mjs --no-db    # skip the steps that need the dockerized PostgreSQL
  *   node scripts/verify-local.mjs --list     # print the plan and exit
  */
 import { spawnSync } from 'node:child_process';
@@ -47,7 +47,7 @@ const LIST_ONLY = argv.includes('--list');
 /**
  * The plan, in the order a failure is most cheaply found: static gates, then the type/lint layer, then
  * the suites that need a database. `db: true` marks a step that cannot run without the dockerized
- * PG+MySQL (`npm run docker:livedb:up`).
+ * PostgreSQL (`npm run docker:livedb:up`).
  * `args` on an npm step are passed to the script after `--`, the way CI invokes it.
  */
 // @implements CI-5
@@ -72,12 +72,7 @@ const STEPS = [
   { npm: 'bench:codegen:drift', db: false },
   { cmd: ['bash', 'scripts/verify-rust-lints.sh'], label: 'rust fmt + clippy (all 5 crates, as CI runs them)', db: false },
   { npm: 'conformance:gen', db: false },
-  // The python/php *_native suites import the ORM-bench cell, which reads
-  // benchmark/crosslang/.setup/<dialect>.json at IMPORT time — a generated, gitignored fixture, so a
-  // fresh worktree has none and both suites die in collection with FileNotFoundError (#185). CI emits
-  // it as its own step in conformance.yml; verify has to as well, or it reports a provisioning gap as
-  // a code failure. Same `scale 0.2` CI uses (#249) — every assertion downstream is a shape or a
-  // statement count, never a row count.
+  // Generate the same benchmark fixture as conformance.yml.
   {
     cmd: ['npx', 'tsx', 'benchmark/crosslang/emit-setup.ts', '0.2'],
     label: 'emit the ORM-bench seed fixture (.setup/*.json) the native suites import',
@@ -86,8 +81,6 @@ const STEPS = [
   { npm: 'go:test', db: false },
   { npm: 'rust:test', db: true },
   { npm: 'ts:test', db: true },
-  { npm: 'py:test', db: true },
-  { npm: 'php:test', db: true },
   { npm: 'conformance:gen:livedb', db: true },
   { npm: 'conformance:livedb', db: true },
   // The two halves, not the `conformance:dispatch:check` composite that chains them — the drift check
@@ -148,22 +141,6 @@ const out = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' }).stdout?.tr
 // @implements CI-5
 need('node process.arch', process.arch, 'arm64');
 need('go GOARCH', out('go', ['env', 'GOARCH']), 'arm64');
-need('php php_uname("m")', out('php', ['-r', 'echo php_uname("m");']), 'arm64');
-// node / go / php resolve to THIN arm64 binaries and stay arm64 whatever launched them. python3 is a
-// UNIVERSAL binary, and macOS does not carry an arm64 preference down to a grandchild — so the same
-// `python3` reports arm64 when this script is run straight from the shell and x86_64 when something
-// (a `timeout`, a wrapper, an x86 login shell) sits in between, and the guard would refuse a machine
-// that is perfectly fine. `arch -arm64` IS honoured as a direct parent, which is the fix
-// `benchmark/crosslang/run-cells.sh` already applies for the same reason; it is only reached when the
-// plain invocation is not already arm64, so a real x86 python still fails.
-// @implements CI-5
-const pyArch = out('python3', ['-c', 'import platform;print(platform.machine())']);
-// @implements CI-5
-need(
-  'python platform.machine()',
-  pyArch === 'arm64' ? pyArch : out('arch', ['-arm64', 'python3', '-c', 'import platform;print(platform.machine())']),
-  'arm64',
-);
 
 // @implements CI-5
 if (LIST_ONLY) {
@@ -175,7 +152,7 @@ if (LIST_ONLY) {
 //
 // "The code is broken" and "this worktree was never set up" are different facts, and reported the same
 // way they cost an afternoon: a fresh worktree runs six gates red — pkg:check, types:check,
-// conformance:gen, ts:test, py:test, php:test — none of which is a defect. So the preconditions are
+// conformance:gen, ts:test — none of which is a defect. So the preconditions are
 // asked FIRST, and a missing one names the command that fixes it instead of failing a gate downstream.
 //
 // The native build is the trap worth spelling out. This repository sets `ignore-scripts=true` in
@@ -201,12 +178,6 @@ const PROVISIONING = [
     ok: () => existsSync(join(ROOT, 'benchmark', 'node_modules')),
     fix: '(cd benchmark && npm install)',
     needs: 'types:check, pkg:check',
-  },
-  {
-    what: 'php/vendor (composer)',
-    ok: () => existsSync(join(ROOT, 'php', 'vendor', 'autoload.php')),
-    fix: '(cd php && composer install)',
-    needs: 'php:test',
   },
 ];
 // @implements CI-5

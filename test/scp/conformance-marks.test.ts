@@ -1,6 +1,6 @@
 /**
  * The marks of the two runners of the corpus against the `verifies` of its vectors: each runner names exactly the
- * conditions its vectors show, and each condition has a vector on PostgreSQL, MySQL and SQLite. No database is used.
+ * conditions its vectors show, and each condition has a vector on PostgreSQL and SQLite. No database is used.
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -12,8 +12,8 @@ const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
 type Vector = { dialect: DialectName; verifies?: string[] };
 const vectorsOf = (file: string): Vector[] => (JSON.parse(read(file)) as { vectors: Vector[] }).vectors;
 
-/** The conditions the design gives to fewer than the three databases, with those it gives them to. */
-const NOT_ON_ALL_THREE: Readonly<Record<string, readonly DialectName[]>> = {};
+/** The conditions the design gives to fewer than both databases, with those it gives them to. */
+const NOT_ON_BOTH: Readonly<Record<string, readonly DialectName[]>> = {};
 
 /** The ids of every mark line in `text`, whatever language it is for. */
 const marked = (text: string): string[] =>
@@ -45,7 +45,7 @@ it('a read has the same statement and rows whether or not its model declares rel
   type Read = Vector & { entry: string; expectedStatements: unknown; expectedResult: unknown };
   const of = (entry: string): object[] =>
     (vectorsOf('conformance/vectors-livedb/livedb.json') as Read[]).filter((v) => v.entry === entry).map((v) => ({ dialect: v.dialect, statements: v.expectedStatements, rows: v.expectedResult }));
-  expect(of('members')).toHaveLength(3);
+  expect(of('members')).toHaveLength(2);
   expect(of('members')).toEqual(of('plainMembers'));
 });
 
@@ -68,7 +68,7 @@ describe.each(RUNNERS)('the marks of $runner', ({ marks, vectors }) => {
 
   it('have a vector of each condition on every database of its design', () => {
     const missing = [...shown].flatMap(([id, on]) =>
-      (NOT_ON_ALL_THREE[id] ?? (['postgres', 'mysql', 'sqlite'] as const)).filter((d) => !on.has(d)).map((d) => `${id}: no vector on ${d}`),
+      (NOT_ON_BOTH[id] ?? (['postgres', 'sqlite'] as const)).filter((d) => !on.has(d)).map((d) => `${id}: no vector on ${d}`),
     );
     expect(missing).toEqual([]);
   });

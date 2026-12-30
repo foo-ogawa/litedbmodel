@@ -1,9 +1,9 @@
 /**
- * 宣言のソースを書き、試す相手の生成器で 5 言語の生成コードを作る。DB ごとに 1 つの process で動かす（モデルの登録が混ざらないように）。
+ * 宣言のソースを書き、試す相手の生成器で 3 言語の生成コードを作る。DB ごとに 1 つの process で動かす（モデルの登録が混ざらないように）。
  *
  *   tsx gen.mjs <出力のフォルダ> <dialect>
  *
- * 出力: `decl/<dialect>.ts`、`ts/`・`py/`・`php/`・`go/`・`rust/src/` の生成コード。1 つでも生成できなければ 1 で終わる。
+ * 出力: `decl/<dialect>.ts`、`ts/`・`go/`・`rust/src/` の生成コード。1 つでも生成できなければ 1 で終わる。
  */
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -13,11 +13,9 @@ import type { Dialect } from './model';
 const T = process.env.MATRIX_TARGET ?? process.cwd();
 const [out, dialect] = [resolve(process.argv[2]), process.argv[3] as Dialect];
 
-const LANGS = ['typescript', 'python', 'php', 'go', 'rust'] as const;
+const LANGS = ['typescript', 'go', 'rust'] as const;
 const path = (lang: (typeof LANGS)[number], name: string): string => ({
   typescript: join(out, 'ts', `${name}.ts`),
-  python: join(out, 'py', `matrix_${name}.py`),
-  php: join(out, 'php', `${name}.php`),
   go: join(out, 'go', name, 'behaviors.go'),
   rust: join(out, 'rust', 'src', `${name}.rs`),
 }[lang]);

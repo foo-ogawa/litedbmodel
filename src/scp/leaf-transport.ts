@@ -208,7 +208,7 @@ export class Db {
 
   /** The rows returned by a write with RETURNING. */
   // @implements GEN-15, GEN-5, CRUD-4-1
-  @leaf static writeReturning<T>(sql: string, params: (unknown | null)[], keys: null, call: string, lead: string, at: Int, paramsAt: Int, opts?: _ExecOptions | null): T[] { return declarationStub('writeReturning', [sql, params, keys, call, lead, at, paramsAt, opts]); }
+  @leaf static writeReturning<T>(sql: string, params: (unknown | null)[], call: string, lead: string, at: Int, paramsAt: Int, opts?: _ExecOptions | null): T[] { return declarationStub('writeReturning', [sql, params, call, lead, at, paramsAt, opts]); }
 
   /**
    * `DBModel.execute`: runs a raw statement through the execute middleware on the connection named `db` (`null` ⇒ the

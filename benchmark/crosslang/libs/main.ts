@@ -10,7 +10,6 @@
  */
 
 import { createRequire } from 'node:module';
-import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { ORM_OPS, ORM_WRITE_OP_IDS } from '../contract.js';
 import { PARENTS } from '../parents.js';
@@ -18,7 +17,7 @@ import { resolveInput, setupFor } from '../ts-cell/cell.js';
 import { openSdk } from '../ts-cell/mode-sdk.js';
 import * as drizzle from './drizzle.js';
 import * as kysely from './kysely.js';
-import { MYSQL, note, PG, POOL, prepared, sent, watch, type Dialect, type Input, type Library } from './library.js';
+import { note, PG, POOL, prepared, sent, watch, type Dialect, type Input, type Library } from './library.js';
 import * as litedbmodel from './litedbmodel.js';
 import * as prisma from './prisma.js';
 import { replayPool } from './replay.js';
@@ -83,11 +82,11 @@ function inputOf(name: string, op: string, it: number, place = it): Input {
 }
 
 // @implements BENCH-3
-const raw: any = dialect === 'postgres' ? new pg.Pool({ ...PG, max: 1 }) : dialect === 'mysql' ? mysql.createPool({ ...MYSQL, connectionLimit: 1 }) : undefined;
+const raw: any = dialect === 'postgres' ? new pg.Pool({ ...PG, max: 1 }) : undefined;
 // @implements BENCH-3
 const query = async (statement: string): Promise<unknown> => {
   const result = await raw.query(statement);
-  return dialect === 'mysql' ? result[0] : result.rows;
+  return result.rows;
 };
 // @implements BENCH-3
 if (raw !== undefined) for (const statement of setup.schema) await query(statement);

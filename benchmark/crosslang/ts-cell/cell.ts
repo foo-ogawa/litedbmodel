@@ -3,7 +3,7 @@
 // The cell has three modes (#162) because TypeScript is the only language with three real execution
 // paths: `codegen` (the bc-generated module over litedbmodel's leaf transport — the twin of the other
 // languages' native cells), `runtime` (the imperative DBModel path, which builds its SQL at run time), and
-// `sdk` (raw better-sqlite3 / pg / mysql2 — the baseline). `sdk-number` is `sdk` with the integers left as the `number` of the
+// `sdk` (raw better-sqlite3 / pg — the baseline). `sdk-number` is `sdk` with the integers left as the `number` of the
 // driver, where `sdk` makes the `bigint` litedbmodel gives. One `Cell` shape lets the runner time all identically.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
 
 // @implements BENCH-1
-export type Dialect = 'sqlite' | 'postgres' | 'mysql';
+export type Dialect = 'sqlite' | 'postgres';
 // @implements BENCH-1
-export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', 'mysql'];
+export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres'];
 
 // @implements BENCH-1
 export type Mode = 'codegen' | 'runtime' | 'sdk' | 'sdk-number';
@@ -113,16 +113,9 @@ export interface Setup {
   /** The iterations the cells compare the values of besides iteration 0, by operation. */
   readonly compared: Record<string, readonly number[]>;
   /**
-   * Per op, one entry per statement in {@link ops}: the MySQL RETURNING recovery, or null when the
-   * statement needs none. Absent for PostgreSQL and SQLite, which execute the declared `RETURNING id`
-   * as written. Taken from the plan the generated code gives its leaf
-   * (`derive-ops.ts` → `src/scp/makesql/mysql-returning.ts`), never hand-copied.
-   */
-  readonly recover?: Record<string, (Recovery | null)[]>;
-  /**
    * Per batch-write op, the columns its statement reads. PostgreSQL's `UNNEST` binds one array PER
-   * COLUMN, so the ORDER is the statement's; MySQL and SQLite read one JSON payload by name, so for
-   * them it is a set. Read off the statement (`derive-ops.ts`) — guessing it is what made go sort its
+   * COLUMN, so the ORDER is the statement's; SQLite reads one JSON payload by name, so for
+   * SQLite it is a set. Read off the statement (`derive-ops.ts`) — guessing it is what made go sort its
    * record keys and rust rely on a tuple position.
    */
   readonly batchColumns?: Record<string, string[]>;
@@ -131,18 +124,6 @@ export interface Setup {
 /** One declared input value: a scalar, a batch write's record set, or a list of numbers, of which each iteration takes one. */
 // @implements BENCH-1
 export type InputValue = string | number | readonly number[] | readonly Record<string, string | number>[];
-
-/**
- * How the key of the row a MySQL write wrote is got: run `writeSql`, then `selectSql` with the params of the write at
- * `binds`. With an `idColumn` the insert id is the row — the `OpRecovery` of `derive-ops.ts`.
- */
-// @implements BENCH-1
-export interface Recovery {
-  readonly writeSql: string;
-  readonly selectSql: string;
-  readonly binds: readonly number[];
-  readonly idColumn: string;
-}
 
 /**
  * One op's inputs with `{it}` resolved — the ONE substitution the artifact carries, so an op with a
@@ -198,11 +179,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // @implements BENCH-1
 const env = (k: string, d: string): string => process.env[k] || d;
 
-/**
- * `driver` is explicit on every config. `DBModel.setConfig` defaults an unspecified driver to
- * `postgres` (src/DBModel.ts:251), so the runtime cell was opening a PostgreSQL pool against MySQL — its
- * MySQL leg never ran (`received invalid response: 4a`, MySQL's handshake reaching the pg parser).
- */
 // @implements BENCH-1
 export const PG_CONFIG = {
   driver: 'postgres',
@@ -211,17 +187,6 @@ export const PG_CONFIG = {
   database: env('TEST_DB_NAME', 'testdb'),
   user: env('TEST_DB_USER', 'testuser'),
   password: env('TEST_DB_PASSWORD', 'testpass'),
-} as const;
-
-// @implements BENCH-1
-export const MYSQL_CONFIG = {
-  driver: 'mysql',
-  host: env('TEST_MYSQL_HOST', '127.0.0.1'),
-  port: Number(env('TEST_MYSQL_PORT', '3307')),
-  database: env('TEST_MYSQL_DB', 'testdb'),
-  user: env('TEST_MYSQL_USER', 'testuser'),
-  password: env('TEST_MYSQL_PASSWORD', 'testpass'),
-  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local bench server only
 } as const;
 
 // @implements BENCH-1

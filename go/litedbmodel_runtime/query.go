@@ -42,7 +42,7 @@ func (o execOptions) reading(fields []Field, bound leafBinding) execOptions {
 	if dialect == "sqlite" || !slices.ContainsFunc(fields, func(f Field) bool { return f.Kind == "int" || f.Kind == "bool" }) {
 		return o
 	}
-	spec := readSpec{mysql: dialect == "mysql"}
+	var spec readSpec
 	if o.read != nil {
 		spec = *o.read
 	}
@@ -80,24 +80,6 @@ type F__CastColumns struct {
 	Bool        *[]string
 	Text        *[]string
 	Passthrough *[]string
-}
-
-// F__WrittenKeys is what a write on MySQL yields the primary keys of its rows by (`_WrittenKeys`).
-type F__WrittenKeys struct {
-	IdColumn       string
-	Before         *F__KeyRead
-	After          *F__KeyRead
-	AnchorSql      string
-	Counted        bool
-	SkipsDuplicate bool
-	Duplicates     *F__KeyRead
-}
-
-// F__KeyRead is a read of primary keys on MySQL (`_KeyRead`).
-type F__KeyRead struct {
-	Sql    string
-	Params []any
-	Tail   string
 }
 
 // F__TransactionOptions are the options of [RunInTransaction] (`_TransactionOptions`).
@@ -154,24 +136,6 @@ func (declared *F__ExecOptions) options(bound leafBinding) execOptions {
 		o.read = passthroughSpec(o.cast, bound, o.db)
 	}
 	return o
-}
-
-// row is keys as the write reads it (nil: the rows of the statement itself).
-func (keys *F__WrittenKeys) row() *wire.WireRow {
-	if keys == nil {
-		return nil
-	}
-	read := func(r *F__KeyRead) wire.WireValue {
-		if r == nil {
-			return wire.WireNull()
-		}
-		return wire.WireRowOf([]wire.WireField{{Key: "sql", Val: wire.WireStr(r.Sql)}, {Key: "params", Val: wire.WireListOf(cellsOf(r.Params))}, {Key: "tail", Val: wire.WireStr(r.Tail)}})
-	}
-	row := wire.WireRowOfFields([]wire.WireField{
-		{Key: "idColumn", Val: wire.WireStr(keys.IdColumn)}, {Key: "before", Val: read(keys.Before)}, {Key: "after", Val: read(keys.After)}, {Key: "anchorSql", Val: wire.WireStr(keys.AnchorSql)},
-		{Key: "counted", Val: wire.WireBool(keys.Counted)}, {Key: "skipsDuplicate", Val: wire.WireBool(keys.SkipsDuplicate)}, {Key: "duplicates", Val: read(keys.Duplicates)},
-	})
-	return &row
 }
 
 func (options *F__TransactionOptions) resolved() TransactionOptions {
@@ -639,7 +603,7 @@ func queryEach(ctx context.Context, query string, params []any, site methodSite,
 	opts := declared.options(bound)
 	bound = bound.on(opts.db)
 	if seen, _ := bound.exec.middleware.resolve(); len(seen) > 0 || methodHooksRegistered() || opts.read != nil {
-		rows, err := readRows(ctx, bound, query, cellsOf(params), opts.reading(fields, bound), false, nil, site)
+		rows, err := readRows(ctx, bound, query, cellsOf(params), opts.reading(fields, bound), false, site)
 		if err != nil {
 			return err
 		}
@@ -803,15 +767,14 @@ func WriteSQL(ctx context.Context, sql string, params []any, call string, lead s
 	return writeRows(ctx, bound, sql, cellsOf(params), declared.options(bound), methodSite{call, lead, at, paramsAt})
 }
 
-// WriteReturning is the `writeReturning` leaf: it runs the write through the row seam and makes a T of each row it wrote with
-// read: those of its RETURNING (keys nil), or, on MySQL, which has no RETURNING, the primary keys keys says.
+// WriteReturning runs the write and decodes each row of its RETURNING clause.
 // @implements CRUD-4-1
-func WriteReturning[T any](ctx context.Context, sql string, params []any, keys *F__WrittenKeys, call string, lead string, at int64, paramsAt int64, declared *F__ExecOptions, fields []Field, read func(*Reader) (T, error)) ([]T, error) {
+func WriteReturning[T any](ctx context.Context, sql string, params []any, call string, lead string, at int64, paramsAt int64, declared *F__ExecOptions, fields []Field, read func(*Reader) (T, error)) ([]T, error) {
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := readRows(ctx, bound, sql, cellsOf(params), declared.options(bound).reading(fields, bound), true, keys.row(), methodSite{call, lead, at, paramsAt})
+	rows, err := readRows(ctx, bound, sql, cellsOf(params), declared.options(bound).reading(fields, bound), true, methodSite{call, lead, at, paramsAt})
 	if err != nil {
 		return nil, err
 	}

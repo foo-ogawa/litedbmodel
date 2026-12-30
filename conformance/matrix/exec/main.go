@@ -213,12 +213,8 @@ func config(dialect string) rt.DBConfig {
 		// memory の DB は接続ごとに別なので、1 本だけにする。
 		return rt.DBConfig{Driver: dialect, Database: "file::memory:", Max: ptr(1)}
 	}
-	if dialect == "postgres" {
-		port, _ := strconv.Atoi(env("TEST_DB_PORT", "5433"))
-		return rt.DBConfig{Driver: dialect, Host: env("TEST_DB_HOST", "localhost"), Port: port, User: env("TEST_DB_USER", "testuser"), Password: env("TEST_DB_PASSWORD", "testpass"), Database: env("TEST_DB_NAME", "testdb")}
-	}
-	port, _ := strconv.Atoi(env("TEST_MYSQL_PORT", "3307"))
-	return rt.DBConfig{Driver: dialect, Host: env("TEST_MYSQL_HOST", "127.0.0.1"), Port: port, User: env("TEST_MYSQL_USER", "testuser"), Password: env("TEST_MYSQL_PASSWORD", "testpass"), Database: env("TEST_MYSQL_DB", "testdb")}
+	port, _ := strconv.Atoi(env("TEST_DB_PORT", "5433"))
+	return rt.DBConfig{Driver: dialect, Host: env("TEST_DB_HOST", "localhost"), Port: port, User: env("TEST_DB_USER", "testuser"), Password: env("TEST_DB_PASSWORD", "testpass"), Database: env("TEST_DB_NAME", "testdb")}
 }
 
 func request(fn func(ctx context.Context)) {
@@ -233,7 +229,7 @@ func main() {
 	must(err)
 	plan := map[string]dialectPlan{}
 	must(json.Unmarshal(raw, &plan))
-	for _, dialect := range []string{"sqlite", "postgres", "mysql"} {
+	for _, dialect := range []string{"sqlite", "postgres"} {
 		p := plan[dialect]
 		must(rt.DBModel.SetConfig(config(dialect), rt.DBConfigOptions{}))
 		if dialect == "sqlite" {

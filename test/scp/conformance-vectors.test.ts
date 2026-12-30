@@ -4,7 +4,7 @@
  * This is the "TS runner green" bar of the conformance harness: it loads the FROZEN vector corpus
  * (`conformance/vectors/*.json`, generated from the declarations by `conformance/gen-vectors.ts`)
  * and re-runs the live pipeline — decorated models + declared endpoints → `emitBehaviorModule` →
- * `bc generate` → `bindTyped(leafHandlers(ctx))` → SQLite / live PostgreSQL / live MySQL — against
+ * `bc generate` → `bindTyped(leafHandlers(ctx))` → SQLite / live PostgreSQL — against
  * every vector, asserting the identical statements (render axis), the identical materialized result
  * and DB state (exec axis), the identical typed throw (guard axis) and the identical dialect
  * primitive (dialect axis).
@@ -91,10 +91,10 @@ describe('WS7a conformance — dialect invariance (§10), re-asserted from the f
   const byCase = new Map<string, ExecVector[]>();
   for (const v of execVectors) byCase.set(v.case, [...(byCase.get(v.case) ?? []), v]);
 
-  it('every exec case is captured on all three dialects', () => {
+  it('every exec case is captured on both dialects', () => {
     expect(byCase.size).toBeGreaterThan(0);
     for (const [id, vs] of byCase) {
-      expect(vs.map((v) => v.dialect).sort(), `case '${id}'`).toEqual(['mysql', 'postgres', 'sqlite']);
+      expect(vs.map((v) => v.dialect).sort(), `case '${id}'`).toEqual(['postgres', 'sqlite']);
     }
   });
 
@@ -178,8 +178,8 @@ describe('WS7a conformance — date-time relation keys that differ only in milli
   type Row = { id: { $bigint: string }; bookings: { id: { $bigint: string } }[]; roomBookings: { id: { $bigint: string } }[] };
   const vectors = relationVectors.filter((v) => v.entry === 'slotsWithBookings');
 
-  it('is captured on all three dialects', () => {
-    expect(vectors.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);
+  it('is captured on both dialects', () => {
+    expect(vectors.map((v) => v.dialect).sort()).toEqual(['postgres', 'sqlite']);
   });
 
   for (const v of vectors) {

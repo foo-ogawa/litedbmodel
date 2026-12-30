@@ -9,11 +9,9 @@ const DELETES = ['removed', 'removedByTwo', 'removedReturning', 'removedOfFilter
 const UPDATES = ['changed', 'changedReturning', 'changedOfFiltered'];
 
 // @verifies(go) FR-025-04
-// @verifies(python) FR-025-04
-// @verifies(php) FR-025-04
 // @verifies(rust) FR-025-04
-describe.each(['go', 'python', 'php', 'rust'] as const)('%s: a write of which every condition may be left out', (language) => {
-  it.each(['sqlite', 'postgres', 'mysql'] as const)('is not generated for %s, and the failure names each', async (dialect) => {
+describe.each(['go', 'rust'] as const)('%s: a write of which every condition may be left out', (language) => {
+  it.each(['sqlite', 'postgres'] as const)('is not generated for %s, and the failure names each', async (dialect) => {
     const message = await lowerBehaviors({ source, behavior: 'Unconditioned', dialect, language, leafImport }).then(() => '', (e: Error) => e.message);
     const said = [...message.matchAll(/leave-out-models\.ts:\d+:\d+ Unconditioned\.(\w+): (DELETE|UPDATE) requires a condition that is never left out/g)].map(([, method, verb]) => `${verb} ${method}`);
     expect(said.sort()).toEqual([...DELETES.map((m) => `DELETE ${m}`), ...UPDATES.map((m) => `UPDATE ${m}`)].sort());

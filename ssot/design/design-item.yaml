@@ -2364,7 +2364,7 @@ appliesTo:
   dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-032]
 basis:
-- {kind: none, note: 'a design that no published record writes'}
+- {kind: record, ref: go/litedbmodel_runtime/leaf_transport_db_test.go@3e0b703e, note: 'TestAStatementThatFailedRunsAgain retries with new values after a duplicate key, inside and outside a transaction'}
 ---
 id: PERF-3
 title: Derivations from a statement text in TypeScript

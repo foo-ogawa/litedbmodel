@@ -5,8 +5,8 @@
  *   LIVEDB_GEN_MODE=check npm run conformance:gen:livedb    # drift-gate them (no write)
  *
  * Like gen-vectors.test.ts this is the SSoT generator wrapped so vitest resolves the ESM-only
- * behavior-contracts from source. It lowers the harness declaration for `sqlite` + `postgres` + `mysql`, runs
- * `bc generate` for the python / php / go / rust legs, and projects the frozen exec suite onto the live
+ * behavior-contracts from source. It lowers the harness declaration for `sqlite` + `postgres`, runs
+ * `bc generate` for the go / rust legs, and projects the frozen exec suite onto the live
  * dialects — no fixture is re-declared and no query is re-executed here.
  */
 import { describe, it, expect } from 'vitest';

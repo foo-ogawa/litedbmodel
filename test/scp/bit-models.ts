@@ -1,4 +1,4 @@
-/** Models over MySQL `BIT` columns, and the `@behavior` methods over them that the BIT tests generate. */
+/** Models over PostgreSQL `BIT` columns, and the `@behavior` methods over them that the BIT tests generate. */
 
 import 'reflect-metadata';
 import { behavior } from 'behavior-contracts';

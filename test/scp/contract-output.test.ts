@@ -8,10 +8,8 @@ const targets = {
   typescript: ['h.query<Probe>(', '["id"]: bigint', '["label"]: (string | null)', 'row[p0]', 'row[p1]', 'src/scp/leaves.ts', 'const typed = read(', 'function run_selected('],
   go: ['litedbmodel_runtime.Query[Probe](ctx, ', 'Id int64', 'Label *string', 'r.Int(0)', 'r.Text(1)', 'go/litedbmodel_runtime/query.go', 'v, err := read(r)', 'func Selected('],
   rust: ['litedbmodel_runtime::generated::query::<Probe>(', 'pub id: i64', 'pub label: Option<String>', 'r.int(0)', 'r.text(1)', 'rust/litedbmodel_runtime/src/query.rs', '(self.read)(&Reader', 'pub fn selected('],
-  python: ['_bc_leaf_query(', 'id: int', 'label: str | None', 'row[p0]', 'row[p1]', 'python/litedbmodel_runtime/leaves.py', 'made = read(', 'def selected('],
-  php: ['\\LiteDbModel\\Runtime\\Leaves::query(', 'public int $id', 'public ?string $label', '$row[$p0]', '$row[$p1]', 'php/src/Leaves.php', 'return $read(', 'public static function selected('],
 } satisfies Record<GenerateSpec['lang'], string[]>;
-const dialects = ['sqlite', 'postgres', 'mysql'] as const;
+const dialects = ['sqlite', 'postgres'] as const;
 // 生成は 1 つの DB で流す。DB で替わる事（FR-012-01）は、commit 済みのベンチの生成物を 3 DB 分見る。
 const dialect = 'postgres';
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -26,8 +24,6 @@ const benchModule = (lang: GenerateSpec['lang'], d: string): string[] => {
     typescript: ['benchmark/crosslang/ts-cell/bench_' + d + '/behaviors.ts'],
     go: [go + '/behaviors.go', go + '/behaviors_rows.go', go + '/models/models.go'],
     rust: ['rust/orm_bench/src/gen/' + d + '/behaviors.rs', 'rust/orm_bench/src/gen/' + d + '.rs'],
-    python: ['_behaviors_' + d + '_behaviors', '_behaviors_' + d + '_rows', 'behaviors_' + d].map(n => 'python/orm_bench/' + n + '.py'),
-    php: ['/behaviors.php', '/rows.php', '.php'].map(n => 'php/orm_bench/behaviors_' + d + n),
   }[lang];
 };
 // ベンチの関連の読み（posts の一覧）で、SQL を汎用 query に渡す呼び出し。
@@ -35,10 +31,8 @@ const benchQuery: Record<GenerateSpec['lang'], RegExp> = {
   typescript: /h\.query(?:Rows)?<Post>\("(?:\/\*v\*\/)?SELECT /,
   go: /litedbmodel_runtime\.Query(?:Rows)?\[(?:models\.)?Post\]\(ctx, "(?:\/\*v\*\/)?SELECT /,
   rust: /generated::query(?:_rows)?::<(?:super::data::)?Post>\("(?:\/\*v\*\/)?SELECT /,
-  python: /_bc_leaf_query(?:_rows)?\("(?:\/\*v\*\/)?SELECT /,
-  php: /Leaves::query(?:Rows)?\("(?:\/\*v\*\/)?SELECT /,
 };
-const extension: Record<GenerateSpec['lang'], string> = {typescript:'ts', go:'go', rust:'rs', python:'py', php:'php'};
+const extension: Record<GenerateSpec['lang'], string> = {typescript:'ts', go:'go', rust:'rs'};
 
 /** 生成物が宣言していて、宣言の行の他で使っていない内部の型。 */
 const unusedTypes = (s: string) => {
@@ -64,8 +58,6 @@ function check(s: string, broken: string, accepts: (value: string) => boolean) {
 // NFR-001-01 の見る範囲は生成したコード。driver の値を実行部が変換する段は含まない。
 // @verifies(ts) CR-001-01, CR-020-01, FR-012-01, FR-014-01, NFR-001-01, NFR-004-01, NFR-005-01, NFR-007-01, NFR-009-01
 // @verifies(go) CR-001-01, CR-020-01, FR-012-01, FR-014-01, NFR-001-01, NFR-004-01, NFR-005-01, NFR-007-01, NFR-009-01
-// @verifies(python) CR-001-01, CR-020-01, FR-012-01, FR-014-01, NFR-001-01, NFR-004-01, NFR-005-01, NFR-007-01, NFR-009-01
-// @verifies(php) CR-001-01, CR-020-01, FR-012-01, FR-014-01, NFR-001-01, NFR-004-01, NFR-005-01, NFR-007-01, NFR-009-01
 // @verifies(rust) CR-001-01, CR-020-01, FR-012-01, FR-014-01, NFR-001-01, NFR-004-01, NFR-005-01, NFR-007-01, NFR-009-01
 describe('要求の生成物の検査', () => {
   for (const lang of Object.keys(targets) as GenerateSpec['lang'][]) {
@@ -78,7 +70,7 @@ describe('要求の生成物の検査', () => {
       const bodies = (s: string) => methods.map(start => {
         const begin = s.indexOf(start);
         if (begin === -1) return '';
-        const end = s.indexOf(lang === 'python' ? '\n\n' : lang === 'php' ? '\n        }' : '\n}', begin);
+        const end = s.indexOf('\n}', begin);
         return end < 0 ? '' : s.slice(begin,end);
       });
       let dir: string, out: string, code: string, from: string;
@@ -118,7 +110,7 @@ describe('要求の生成物の検査', () => {
       });
 
       it('FR-012-01 生成時に方言を解決し汎用 query に SQL を渡す', () => {
-        const fragments = { sqlite:'json_each(?)', postgres:'ANY(?::bigint[])', mysql:'IN (/*[*/?/*]*/)' };
+        const fragments = { sqlite:'json_each(?)', postgres:'ANY(?::bigint[])' };
         for (const d of dialects) {
           const bench = read(benchModule(lang, d)[0]);
           check(bench, bench.replaceAll(fragments[d], 'broken'), s =>
@@ -137,14 +129,8 @@ describe('要求の生成物の検査', () => {
       it('NFR-001-01 各フィールドを一度だけ取り出して型付き行を作る', () => {
         const conversion = /\b(?:BigInt|Number|String|int|str|intval|strval|parseInt|int64|float|bool|convert|materializeCell)\(\s*\$?(?:v[01]\b|row\[|r\.(?:int|Int|Text|text)\()|\.to_(?:string|owned)\(\)/;
         const once = (s: string) => count(s,idRead) === 1 && count(s,labelRead) === 1 && !conversion.test(s);
-        // PHP は全列の位置がある場合と欠ける場合でループが異なる。
-        // 前者が TypeError になったときの診断も、独立して各列を一度だけ参照する。
-        const paths = lang === 'php' ? code.split(/} catch \(\\TypeError \$e\) \{|return \$out;\s*}\s*foreach \(\$rows as \$row\)/) : [code];
-        expect(paths).toHaveLength(lang === 'php' ? 3 : 1);
-        for (const path of paths) {
-          check(path, path.replace(idRead, 'BigInt(v0) + ' + idRead), once);
-          check(path, path.replace(labelRead, labelRead + ' + ' + labelRead), once);
-        }
+        check(code, code.replace(idRead, 'BigInt(v0) + ' + idRead), once);
+        check(code, code.replace(labelRead, labelRead + ' + ' + labelRead), once);
         if (lang === 'rust') check(code, code.replace(labelRead, labelRead + '.to_owned()'), once);
       });
 
@@ -156,8 +142,7 @@ describe('要求の生成物の検査', () => {
 
       it('NFR-005-01 静的な引数と行を汎用値に変換しない', () => {
         const erased = /(?:\[\]any\{|(?:as|:)\s*(?:any|unknown|mixed|Any)\b|\b(?:WireValue|serde_json::Value|any|mixed|interface\{\})(?:\W|$))/;
-        const generic = {typescript:'const tmp: unknown = v0;',go:'var tmp any = id',rust:'let tmp: serde_json::Value = id.into();',
-          python:'tmp: Any = id',php:'$tmp = (mixed) $id;'}[lang];
+        const generic = {typescript:'const tmp: unknown = v0;',go:'var tmp any = id',rust:'let tmp: serde_json::Value = id.into();'}[lang];
         const broken = code.replace(/^.*$/gm, line => line.includes(leaf) ? generic + '\n' + line : line);
         expect(bodies(broken).some(body => body.includes(generic) && erased.test(body))).toBe(true);
         // leaf は引数を汎用の値で受けると宣言しているので、leaf の呼び出しの []any は除く（GEN-17 の例外）。

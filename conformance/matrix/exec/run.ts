@@ -7,7 +7,6 @@
 import { mkdtempSync, readFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { DBModel } from '@target/src/DBModel';
 import { Middleware } from '@target/src/Middleware';
@@ -19,7 +18,7 @@ import { gen, leaves, MxValue, results } from '@entry';
 // 失敗の分類は、試す相手に在る時だけ使う（無い版では、driver の code と型の名前で記録する）。
 const sqlFailureOf = (target as unknown as { sqlFailureOf?: (e: unknown) => { kind?: string; constraint?: string } | undefined }).sqlFailureOf ?? (() => undefined);
 
-type Dialect = 'sqlite' | 'postgres' | 'mysql';
+type Dialect = 'sqlite' | 'postgres';
 type Step = { do: string; find?: string; sql?: string; entry?: string; input?: Record<string, unknown>; steps?: Step[] };
 type Bound = Record<string, (input: Record<string, unknown>) => unknown>;
 type Plan = { ddl: string[]; drop: string[]; reset: string[]; cases: { n: number; steps: Step[] }[] };
@@ -29,7 +28,6 @@ const dialect = process.argv[3] as Dialect;
 const plan = JSON.parse(readFileSync(join(out, 'plan.json'), 'utf8')) as Record<Dialect, Plan>;
 const env = (k: string, d: string): string => process.env[k] ?? d;
 const PG = { host: env('TEST_DB_HOST', 'localhost'), port: Number(env('TEST_DB_PORT', '5433')), user: env('TEST_DB_USER', 'testuser'), password: env('TEST_DB_PASSWORD', 'testpass'), database: env('TEST_DB_NAME', 'testdb') };
-const MY = { host: env('TEST_MYSQL_HOST', '127.0.0.1'), port: Number(env('TEST_MYSQL_PORT', '3307')), user: env('TEST_MYSQL_USER', 'testuser'), password: env('TEST_MYSQL_PASSWORD', 'testpass'), database: env('TEST_MYSQL_DB', 'testdb'), allowPublicKeyRetrieval: true, mysql2: { allowPublicKeyRetrieval: true } };
 const write = (line: unknown): void => { writeSync(1, `${JSON.stringify(line)}\n`); };
 
 function read(v: unknown): unknown {
@@ -77,7 +75,7 @@ const invoke = async (entry: string, input: Record<string, unknown>): Promise<un
 
 // ── 接続 ──
 const sqliteFile = join(mkdtempSync(join(tmpdir(), 'mx-')), 'matrix.db');
-const config = (dialect === 'sqlite' ? { driver: 'sqlite', database: sqliteFile } : { driver: dialect, ...(dialect === 'postgres' ? PG : MY) }) as never;
+const config = (dialect === 'sqlite' ? { driver: 'sqlite', database: sqliteFile } : { driver: dialect, ...PG }) as never;
 const sql = (text: string): Promise<unknown> => DBModel.execute(text);
 // 手で書いた読み取りの列は整数か文字列（ほかの 4 言語の実行役と同じ）。
 const query = async (text: string): Promise<unknown> => ((await DBModel.execute(text)).rows as Record<string, unknown>[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number.isInteger(v) ? BigInt(v as number) : v])));
@@ -117,14 +115,11 @@ async function transactionStep(s: Step): Promise<unknown> {
 }
 
 /** server の 2 つの DB に流す文。表は、5 言語で同じ物を使う。 */
-async function onServers(list: (d: 'postgres' | 'mysql') => string[]): Promise<void> {
+async function onServers(list: (d: 'postgres') => string[]): Promise<void> {
   const p = new pg.Client(PG);
   await p.connect();
   for (const s of list('postgres')) await p.query(s);
   await p.end();
-  const m = await mysql.createConnection(MY);
-  for (const s of list('mysql')) await m.query(s);
-  await m.end();
 }
 async function run(): Promise<void> {
   const mode = process.argv[4];

@@ -941,7 +941,7 @@ func Upsert(ctx context.Context, email string, name string) (UserPkeyResult, err
 	written, ex_0 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", []any{
 		email,
 		name,
-	}, nil, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
@@ -1037,7 +1037,7 @@ func NestedCreate(ctx context.Context, email string, name string, title string) 
 	created, ex_0 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", []any{
 		email,
 		name,
-	}, nil, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
@@ -1069,7 +1069,7 @@ func NestedUpsert(ctx context.Context, email string, name string, title string) 
 	upserted, ex_0 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name RETURNING id", []any{
 		email,
 		name,
-	}, nil, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
@@ -1119,7 +1119,7 @@ func Delete(ctx context.Context, email string, name string) (UserPkeyResult, err
 	created, ex_0 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id", []any{
 		email,
 		name,
-	}, nil, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
 	if ex_0 != nil {
 		if original, ok := ex_0.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError

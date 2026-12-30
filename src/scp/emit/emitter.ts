@@ -33,7 +33,6 @@ import type { LimitConfig } from '../../types';
 import { compileSelect, lockStatement, type SelectDesc } from '../makesql/compile-select';
 import { compileWhere, formatterFor } from '../makesql/compile';
 import { ABSENT, GIVEN, listColumnJson, tupleInPredicate, typeNamed, type Given } from '../makesql/json-array';
-import { LIST_MARK, LIST_START } from '../makesql/value-lists';
 import { deriveReadRow, type ReadRow } from '../makesql/outtype';
 import { compileWriteNode, type TxOp } from '../makesql/tx';
 import { compileRelationOp, KeyPlace, parentKeyCols, relationGuard, targetKeyCols, type RelationDecl } from '../relation';
@@ -228,13 +227,6 @@ function pairCells(pair: string, type: string): string[] {
 /** The class of the methods the application does not call. BC leaves out of its result what is not exported. */
 // @implements GEN-7
 const STEPS = 'Steps';
-
-/** `text`, the head of a statement, marked where the statement, `text` and `more`, has lists that are laid out at the call, and where a batch of it has a DECIMAL key. */
-// @implements SQL-2, COL-3
-const marked = (text: string, ...more: readonly string[]): string => {
-  const has = (part: string, of: (t: string) => string = (t) => t): boolean => [text, ...more].some((t) => of(t).includes(part));
-  return `${has(LIST_START) ? LIST_MARK : ''}${text}`;
-};
 
 // @implements GEN-1
 export class EmitContext {
@@ -1161,7 +1153,7 @@ export class EmitContext {
   /** A statement that is not of a model. @returns the number of its rows, kept in `name`; none is kept with no name. */
   // @implements RAW-2, GEN-2, RAW-2-3
   execute(statement: { sql: string; params: readonly unknown[] }, db: string | undefined, name: string | undefined): Expr {
-    const call = `Db.runSQL(${quote(marked(statement.sql))}, [${this.slots(statement.sql, statement.params)}]${db === undefined ? '' : `, ${quote(db)}`})`;
+    const call = `Db.runSQL(${quote(statement.sql)}, [${this.slots(statement.sql, statement.params)}]${db === undefined ? '' : `, ${quote(db)}`})`;
     if (name !== undefined) return expr(this.const(name, 'Int', call), 'int');
     this.run(call);
     return expr('', 'int');
@@ -1412,7 +1404,7 @@ export class EmitContext {
     const { read, type } = this.readRow(model, pkey.columns, `${mixed ? '' : '_'}${shortName(model)}Key`);
     this.declare(type);
     const row = type;
-    const run = this.leaf('writeReturning', s, { type: row.name, db, cast: this.castOf(read, model) }, 'null');
+    const run = this.leaf('writeReturning', s, { type: row.name, db, cast: this.castOf(read, model) });
     const text = this.const(name, `${row.name}[]`, groups === undefined ? (none === undefined ? run : `${none} ? [] : ${run}`) : `Db.concat<${row.name}>(${groups.list}.map((${groups.param}) => ${none === undefined ? run : `(${none} ? [] : ${run})`}))`);
     return { text, model, row: type };
   }
@@ -1610,16 +1602,16 @@ export class EmitContext {
 
   /** The call of a leaf. Its options are written only when a statement has one: every field, as bc takes a record. */
   // @implements BC-1, GEN-13-1
-  private leaf(name: string, s: Statement, o: { readonly db?: string; readonly guard?: Guard; readonly cast?: string; readonly later?: number; readonly type?: string }, key?: string, columns?: string): string {
+  private leaf(name: string, s: Statement, o: { readonly db?: string; readonly guard?: Guard; readonly cast?: string; readonly later?: number; readonly type?: string }): string {
     const guard = o.guard === undefined ? undefined : `{ limit: ${o.guard.limit}, model: ${o.guard.model === undefined ? 'null' : quote(o.guard.model)}, relation: ${quote(o.guard.relation)} }`;
     const options = [o.db, s.parts, guard, o.cast].every((x) => x === undefined)
       ? ''
       : `, { db: ${o.db === undefined ? 'null' : quote(o.db)}, parts: ${s.parts === undefined ? 'null' : `[${s.parts}]`}, guard: ${guard ?? 'null'}, cast: ${o.cast ?? 'null'} }`;
     const where = s.where ?? { lead: '', at: 0, paramsAt: 0 };
-    const sql = marked(s.sql, ...(s.parts === undefined ? [] : [s.parts]));
+    const sql = s.sql;
     // A condition of a hook goes at `at` of the statement, after the mark of it.
     const at = s.parts === undefined && s.where !== undefined ? where.at + sql.length - s.sql.length : where.at;
-    return `Db.${name}${o.type === undefined ? '' : `<${o.type}>`}(${quote(sql)}, [${this.slots(s.sql, s.params, s.parts === undefined ? o.later : 0)}], ${key === undefined ? '' : `${key}, `}${quote(s.call ?? '')}, ${quote(where.lead)}, ${at}, ${where.paramsAt}${columns === undefined ? '' : `, ${quote(columns)}`}${options})`;
+    return `Db.${name}${o.type === undefined ? '' : `<${o.type}>`}(${quote(sql)}, [${this.slots(s.sql, s.params, s.parts === undefined ? o.later : 0)}], ${quote(s.call ?? '')}, ${quote(where.lead)}, ${at}, ${where.paramsAt}${options})`;
   }
 
   /** The params of `sql`: one for each value it takes, but for those the connection gives `later`. */

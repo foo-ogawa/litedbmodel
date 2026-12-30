@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"strings"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	pgconn "github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	sqlite "modernc.org/sqlite"
@@ -74,8 +73,6 @@ func (l IsolationLevel) Phrase() (string, error) {
 // `beginStatements`):
 //
 //   - postgres: `BEGIN ISOLATION LEVEL <phrase>` — one statement, the level rides the BEGIN.
-//   - mysql: `SET TRANSACTION ISOLATION LEVEL <phrase>` MUST precede `BEGIN` (it scopes the very
-//     NEXT transaction only), so this returns TWO statements: the SET, then a bare `BEGIN`.
 //   - sqlite: SQLite has NO per-transaction isolation-level knob — its isolation is a process/PRAGMA
 //     property (`journal_mode=WAL` for snapshot reads), NOT a `BEGIN` clause. So an isolation
 //     request on SQLite is a HARD ERROR here (we do NOT silently drop it — that would fake honoring
@@ -94,9 +91,6 @@ func beginStatements(dialectName string, isolation IsolationLevel) ([]string, er
 	switch dialectName {
 	case "postgres":
 		return []string{fmt.Sprintf("BEGIN ISOLATION LEVEL %s", phrase)}, nil
-	case "mysql":
-		// The SET scopes ONLY the next tx; it must be issued before BEGIN, on the SAME connection.
-		return []string{fmt.Sprintf("SET TRANSACTION ISOLATION LEVEL %s", phrase), "BEGIN"}, nil
 	case "sqlite":
 		return nil, txFailure(fmt.Sprintf(
 			"scp tx: SQLite does not support a per-transaction isolation level ('%s'). "+
@@ -119,7 +113,7 @@ func beginStatements(dialectName string, isolation IsolationLevel) ([]string, er
 // @implements TX-10, TX-10-1
 type TransactionOptions struct {
 	// Isolation is the per-transaction isolation level. Issued via [beginStatements] on the tx-owned
-	// connection (PostgreSQL: in the BEGIN; MySQL: a SET before it). [IsolationNone] ⇒ the engine default.
+	// connection (PostgreSQL: in the BEGIN). [IsolationNone] ⇒ the engine default.
 	// SQLite has no per-tx level ⇒ passing this on SQLite is an error.
 	Isolation IsolationLevel
 	// RetryOnError retries the whole tx on a retryable error (deadlock / serialization / connection).
@@ -161,14 +155,13 @@ func DefaultTransactionOptions() TransactionOptions {
 // isRetryableTxError reports whether `err` is a RETRYABLE transaction failure — a deadlock, a
 // serialization failure, or a broken connection — for which re-running the whole transaction can
 // succeed. A failure the database gave a number ([driverCode]: PG SQLSTATE via *pgconn.PgError.Code,
-// MySQL errno via *mysql.MySQLError.Number, reached through a mapped [SqlFailure] by Unwrap) is decided
+// reached through a mapped [SqlFailure] by Unwrap) is decided
 // by that number only; the v1 message substrings decide only a failure without one (mirrors TS
 // `isRetryableTxError` / rust `is_retryable_tx_error`). A data conflict (unique/FK/check) is NOT
 // retryable — re-running would fail identically.
 //
 // Codes (per dialect):
 //   - postgres SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
-//   - mysql errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
 //   - connection errors (either dialect): via [IsConnectionError] — a dropped/reset/refused
 //     connection is retryable (reconnect on the next attempt).
 //
@@ -299,7 +292,7 @@ func transactionClosed() *SqlFailure {
 }
 
 // transactionRolledBack is the outcome of a transaction the server undid because a statement in it failed, when the
-// transaction function went on and returned without an error; on MySQL and SQLite every later statement of the
+// transaction function went on and returned without an error; on SQLite every later statement of the
 // transaction fails with it too. A [SqlFailure] with Kind = "transaction_rolled_back" that wraps the statement's
 // failure, cause: when that one is retryable (a deadlock), so is the transaction ([isRetryableTxError] reaches it).
 // savepoint: a savepoint would have kept the transaction (PostgreSQL).
@@ -324,24 +317,15 @@ func pgCode(err error) string {
 }
 
 // undoneByServer reports that a statement's failure ended the whole transaction open on conn, so that a later
-// statement would commit by itself. MySQL does so on a deadlock, and on a lock wait timeout when the server is set to;
+// statement would commit by itself.
 // SQLite on ON CONFLICT ROLLBACK, RAISE(ROLLBACK), an interrupted write and some I/O failures. PostgreSQL does not: it
-// refuses what follows ([pgInFailedTransaction]). conn: nil for a connection the host supplied (asked only on errno 1213).
+// refuses what follows ([pgInFailedTransaction]).
 // @implements TX-13
 func undoneByServer(conn *sql.Conn, err error) bool {
-	var my *gomysql.MySQLError
-	if errors.As(err, &my) && my.Number == 1213 {
-		return true
-	}
 	if conn == nil {
 		return false
 	}
 	ctx := context.Background()
-	if errors.As(err, &my) && my.Number == 1205 {
-		var whole int
-		e := conn.QueryRowContext(ctx, "SELECT @@innodb_rollback_on_timeout").Scan(&whole)
-		return e == nil && whole == 1
-	}
 	isSqlite := false
 	_ = conn.Raw(func(driverConn any) error { _, isSqlite = driverConn.(sqlite.FileControl); return nil })
 	if !isSqlite {
@@ -377,7 +361,7 @@ func pgTxStatus(conn *sql.Conn) (status byte) {
 }
 
 // begunByHand reports that the application has a transaction open on conn that it began itself. Nothing is sent. SQLite's driver
-// does not tell, and refuses the BEGIN ([refusedInside]); a MySQL connection the application opened itself is asked ([openOnMysql]).
+// does not tell, and refuses the BEGIN ([refusedInside]).
 // @implements TX-10-3
 func begunByHand(conn *sql.Conn) (open bool) {
 	if conn == nil {
@@ -388,30 +372,10 @@ func begunByHand(conn *sql.Conn) (open bool) {
 		case *stdlib.Conn:
 			status := c.Conn().PgConn().TxStatus()
 			open = status == 'T' || status == 'E'
-		case *scpMysqlConn:
-			open = c.inTx
 		}
 		return nil
 	})
 	return open
-}
-
-// openOnMysql asks MySQL whether a transaction is open on conn, where the application opened conn itself: the statement fails while
-// one is open, which stays as it is, and otherwise has the next transaction read and write as the session does. A SET TRANSACTION
-// READ ONLY of the application, which is of the next transaction only, is gone then; its isolation level is not.
-// @implements TX-10-3
-func openOnMysql(conn *sql.Conn) bool {
-	if conn == nil || conn.Raw(func(driverConn any) error {
-		if _, ours := driverConn.(*scpMysqlConn); ours {
-			return errors.New("it knows")
-		}
-		return nil
-	}) != nil {
-		return false
-	}
-	_, err := conn.ExecContext(context.Background(), "SET @@transaction_read_only = @@session.transaction_read_only")
-	var failure *gomysql.MySQLError
-	return errors.As(err, &failure) && failure.Number == 1568 // ER_CANT_CHANGE_TX_CHARACTERISTICS
 }
 
 // errBegunByHand refuses a transaction on a connection where the application has one open.

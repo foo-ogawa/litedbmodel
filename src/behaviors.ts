@@ -510,10 +510,10 @@ function leavesOf(dialect: DialectName, modelOf: (name: string) => typeof DBMode
       const [leaves, own] = of(opts);
       return leaves.writeSQL(sql, params, call, lead, at, paramsAt, own);
     },
-    writeReturning(sql, params, keys, call, lead, at, paramsAt, opts, fields, read) {
+    writeReturning(sql, params, call, lead, at, paramsAt, opts, fields, read) {
       write(call);
       const [leaves, own] = of(opts);
-      return leaves.writeReturning(sql, params, keys, call, lead, at, paramsAt, own, fields, read);
+      return leaves.writeReturning(sql, params, call, lead, at, paramsAt, own, fields, read);
     },
     async runSQL(sql, params, db) {
       const { rowCount } = await (db === null ? DBModel : modelOf(db)).execute(sql, params);

@@ -8,7 +8,7 @@ import { closeAllPools, DBModel, Middleware } from '../../../dist/index.cjs';
 
 import { callBench } from '../call.js';
 import type { Cell, Dialect } from './cell.js';
-import { digest, MYSQL_CONFIG, PG_CONFIG, setupFor, SQLITE_CONFIG } from './cell.js';
+import { digest, PG_CONFIG, setupFor, SQLITE_CONFIG } from './cell.js';
 
 /** A result with the relations read into it in place of the promises that give them. */
 // @implements BENCH-1
@@ -54,8 +54,7 @@ export async function openLibrary(dialect: Dialect, generated: boolean): Promise
   let rows = 0;
   let returned = '';
   const none = DBModel.createMiddleware({});
-  const mysqlConfig = { ...MYSQL_CONFIG, mysql2: { allowPublicKeyRetrieval: MYSQL_CONFIG.allowPublicKeyRetrieval } };
-  const config = dialect === 'sqlite' ? SQLITE_CONFIG : dialect === 'postgres' ? PG_CONFIG : mysqlConfig;
+  const config = dialect === 'sqlite' ? SQLITE_CONFIG : PG_CONFIG;
   const off = (): void => {};
   DBModel.setConfig(
     { ...config, max: 4 },

@@ -6,7 +6,7 @@
  * central seam's driver contact) — no native driver, so it runs in any env (better-sqlite3 is
  * arch-gated here). It pins the load-bearing transport behavior:
  *   - a relation reads N+1-free (parents → distinct → children WHERE fk = ANY($1) → attach) = 2 queries;
- *   - the key array binds as ONE param: MySQL/SQLite JSON-encoded, PostgreSQL a raw array;
+ *   - the key array binds as ONE param: SQLite JSON-encoded, PostgreSQL a raw array;
  *   - the deferred PG cast resolves from the real keys (`::int[]`, v1 byte-parity) + `?`→`$N` render;
  *   - a write routes through the `run` seam and returns the number of rows it wrote.
  */
@@ -55,7 +55,7 @@ function reads(h: ReturnType<typeof leafHandlers>) {
     ...h,
     query: (sql: string, params: unknown[], o: Value) => h.query(sql, params, '', '', 0n, 0n, o, ...AS_GIVEN),
     writeSQL: (sql: string, params: unknown[], o: Value) => h.writeSQL(sql, params, '', '', 0n, 0n, o),
-    writeReturning: (sql: string, params: unknown[], o: Value) => h.writeReturning(sql, params, null, '', '', 0n, 0n, o, ...AS_GIVEN),
+    writeReturning: (sql: string, params: unknown[], o: Value) => h.writeReturning(sql, params, '', '', 0n, 0n, o, ...AS_GIVEN),
   };
 }
 
@@ -65,7 +65,7 @@ function readsAsync(h: ReturnType<typeof leafHandlersAsync>) {
     ...h,
     query: (sql: string, params: unknown[], o: Value) => h.query(sql, params, '', '', 0n, 0n, o, ...AS_GIVEN),
     writeSQL: (sql: string, params: unknown[], o: Value) => h.writeSQL(sql, params, '', '', 0n, 0n, o),
-    writeReturning: (sql: string, params: unknown[], o: Value) => h.writeReturning(sql, params, null, '', '', 0n, 0n, o, ...AS_GIVEN),
+    writeReturning: (sql: string, params: unknown[], o: Value) => h.writeReturning(sql, params, '', '', 0n, 0n, o, ...AS_GIVEN),
   };
 }
 

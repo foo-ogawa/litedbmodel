@@ -41,7 +41,7 @@ func execPayload(ctx context.Context, p wire.WireRow) (wire.WireValue, error) {
 	case leaf.IsNull():
 		return asList(executeSQL(ctx, sql, params, "", "", 0, 0, opts))
 	case leaf.Get("returning").AsBool():
-		return asList(writeReturningSQL(ctx, sql, params, nil, "", "", 0, 0, opts))
+		return asList(writeReturningSQL(ctx, sql, params, "", "", 0, 0, opts))
 	}
 	n, err := writeSQL(ctx, sql, params, "", "", 0, 0, opts)
 	if err != nil {

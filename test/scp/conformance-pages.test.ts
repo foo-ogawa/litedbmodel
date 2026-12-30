@@ -13,7 +13,7 @@ function ids(name: string, dialect: ExecVector['dialect']): number[] {
   return rows.map(({ id }) => Number(typeof id === 'object' ? id.$bigint : id));
 }
 
-const dialects = ['mysql', 'postgres', 'sqlite'] as const;
+const dialects = ['postgres', 'sqlite'] as const;
 
 // @verifies FR-024-01
 it.each(dialects)('%s gives the rows of each kind of condition, in its order, on a page after the first', (dialect) => {

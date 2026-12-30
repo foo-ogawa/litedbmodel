@@ -173,13 +173,9 @@ func TestAMethodHookSetsTheValuesOfABatchInEachDialect(t *testing.T) {
 	call = methodCallOf(context.Background(), "T.createMany:id,name;id=@,name=@")
 	call.params = []wire.WireValue{records, wire.WireInt(0)}
 	call.Set("id", 9)
-	keys := keysWithRecords(wire.WireRowOfFields([]wire.WireField{
-		{Key: "before", Val: wire.WireNull()},
-		{Key: "after", Val: wire.WireRowOf([]wire.WireField{{Key: "params", Val: list(records, wire.WireInt(0))}})},
-	}), *call.records)
-	params := keys.Get("after").Get("params").Items
+	params := call.params
 	if got := params[0].Items[0].Get("id").AsInt(); got != 9 || params[1].AsInt() != 0 {
-		t.Errorf("the read of the keys has id %d and %v", got, params[1])
+		t.Errorf("the batch has id %d and %v", got, params[1])
 	}
 }
 

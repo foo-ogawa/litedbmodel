@@ -4,7 +4,7 @@
 //   tsx benchmark/crosslang/ts-cell/main.ts <mode> <dialect> [reps] [warmup]
 //   tsx benchmark/crosslang/ts-cell/main.ts safety <mode> <dialect>
 //
-// <mode> = codegen | runtime | sdk | sdk-number   <dialect> = sqlite | postgres | mysql
+// <mode> = codegen | runtime | sdk | sdk-number   <dialect> = sqlite | postgres
 //
 // TypeScript is the only language with three real execution paths, so the CSV's `cell` column carries
 // the mode: `native` for codegen (the same surface the other languages' native cells measure), `runtime`

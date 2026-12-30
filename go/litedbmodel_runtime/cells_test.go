@@ -30,15 +30,15 @@ func executeSQL(ctx context.Context, sql string, params []wire.WireValue, call s
 	if err != nil {
 		return nil, err
 	}
-	return readRows(ctx, bound, sql, params, execOptionsOf(declared, bound), false, nil, methodSite{call, lead, at, paramsAt})
+	return readRows(ctx, bound, sql, params, execOptionsOf(declared, bound), false, methodSite{call, lead, at, paramsAt})
 }
 
-func writeReturningSQL(ctx context.Context, sql string, params []wire.WireValue, keys *wire.WireRow, call string, lead string, at int64, paramsAt int64, declared *wire.WireRow) ([]wire.WireValue, error) {
+func writeReturningSQL(ctx context.Context, sql string, params []wire.WireValue, call string, lead string, at int64, paramsAt int64, declared *wire.WireRow) ([]wire.WireValue, error) {
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return readRows(ctx, bound, sql, params, execOptionsOf(declared, bound), true, keys, methodSite{call, lead, at, paramsAt})
+	return readRows(ctx, bound, sql, params, execOptionsOf(declared, bound), true, methodSite{call, lead, at, paramsAt})
 }
 
 func writeSQL(ctx context.Context, sql string, params []wire.WireValue, call string, lead string, at int64, paramsAt int64, declared *wire.WireRow) (int64, error) {

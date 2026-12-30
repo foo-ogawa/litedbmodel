@@ -1,5 +1,5 @@
 // What the hooks of a middleware do, written once for the five languages (conformance/vectors-livedb/hooks.json): here on the
-// modules generated for Go. SQLite, PostgreSQL and MySQL, the two servers as in concurrency_test.go.
+// modules generated for Go. SQLite, PostgreSQL, the server as in concurrency_test.go.
 package main
 
 import (
@@ -196,7 +196,6 @@ func onHookDatabases(t *testing.T, test func(t *testing.T, dialect string, db *s
 			return rt.OpenSqlite(filepath.Join(t.TempDir(), "hooks.db"), rt.SqliteOptions{})
 		},
 		"postgres": func() (*sql.DB, error) { return rt.OpenPostgres(pgDSN()) },
-		"mysql":    func() (*sql.DB, error) { return rt.OpenMysql(mysqlDSN()) },
 	} {
 		t.Run(dialect, func(t *testing.T) {
 			if dialect != "sqlite" {

@@ -16,21 +16,21 @@
 import { describe, it, expect } from 'vitest';
 import { sqlTypeToBcScalar, sqlTypeToMaterializeClass, materializeCell, columnTypeResolverFromColumnMap } from '../../src/scp/coltype';
 
-const COVERAGE_DIALECT_TYPES: Record<string, { sqlite: string; postgres: string; mysql: string; scalar: 'int' | 'float' | 'string' | 'bool'; mat: 'int' | 'int' | 'date' | 'bool' | 'passthrough' }> = {
-  int32_val: { sqlite: 'INT', postgres: 'INTEGER', mysql: 'INT', scalar: 'int', mat: 'int' },
-  int64_val: { sqlite: 'BIGINT', postgres: 'BIGINT', mysql: 'BIGINT', scalar: 'int', mat: 'int' },
-  real_val: { sqlite: 'REAL', postgres: 'DOUBLE PRECISION', mysql: 'DOUBLE', scalar: 'float', mat: 'passthrough' },
-  dec_val: { sqlite: 'TEXT', postgres: 'NUMERIC(20,4)', mysql: 'DECIMAL(20,4)', scalar: 'string', mat: 'passthrough' }, // decimal→string
-  text_val: { sqlite: 'TEXT', postgres: 'TEXT', mysql: 'TEXT', scalar: 'string', mat: 'passthrough' },
-  bool_val: { sqlite: 'BOOLEAN', postgres: 'BOOLEAN', mysql: 'BOOLEAN', scalar: 'bool', mat: 'bool' },
-  date_val: { sqlite: 'DATE', postgres: 'DATE', mysql: 'DATE', scalar: 'string', mat: 'date' },
-  json_val: { sqlite: 'JSON', postgres: 'JSONB', mysql: 'JSON', scalar: 'string', mat: 'passthrough' },
+const COVERAGE_DIALECT_TYPES: Record<string, { sqlite: string; postgres: string; scalar: 'int' | 'float' | 'string' | 'bool'; mat: 'int' | 'int' | 'date' | 'bool' | 'passthrough' }> = {
+  int32_val: { sqlite: 'INT', postgres: 'INTEGER', scalar: 'int', mat: 'int' },
+  int64_val: { sqlite: 'BIGINT', postgres: 'BIGINT', scalar: 'int', mat: 'int' },
+  real_val: { sqlite: 'REAL', postgres: 'DOUBLE PRECISION', scalar: 'float', mat: 'passthrough' },
+  dec_val: { sqlite: 'TEXT', postgres: 'NUMERIC(20,4)', scalar: 'string', mat: 'passthrough' }, // decimal→string
+  text_val: { sqlite: 'TEXT', postgres: 'TEXT', scalar: 'string', mat: 'passthrough' },
+  bool_val: { sqlite: 'BOOLEAN', postgres: 'BOOLEAN', scalar: 'bool', mat: 'bool' },
+  date_val: { sqlite: 'DATE', postgres: 'DATE', scalar: 'string', mat: 'date' },
+  json_val: { sqlite: 'JSON', postgres: 'JSONB', scalar: 'string', mat: 'passthrough' },
 };
 
 // @verifies TYPE-1
 describe('#59 coverage — sqlTypeToBcScalar (all types × all dialects)', () => {
   for (const [col, spec] of Object.entries(COVERAGE_DIALECT_TYPES)) {
-    for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+    for (const dialect of ['sqlite', 'postgres'] as const) {
       it(`${col} (${dialect} ${spec[dialect]}) → bc '${spec.scalar}'`, () => {
         expect(sqlTypeToBcScalar(spec[dialect])).toBe(spec.scalar);
       });
@@ -53,7 +53,7 @@ describe('#59 coverage — sqlTypeToBcScalar (all types × all dialects)', () =>
 // @verifies TYPE-1, COL-2
 describe('#59 coverage — sqlTypeToMaterializeClass (TS read-path int32/int64/date/bool split)', () => {
   for (const [col, spec] of Object.entries(COVERAGE_DIALECT_TYPES)) {
-    for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+    for (const dialect of ['sqlite', 'postgres'] as const) {
       it(`${col} (${dialect} ${spec[dialect]}) → materialize '${spec.mat}'`, () => {
         expect(sqlTypeToMaterializeClass(spec[dialect])).toBe(spec.mat);
       });

@@ -27,7 +27,7 @@ const save = args.includes('--save');
 // @implements BENCH-3
 const given = args.filter((a) => a !== '--save');
 // @implements BENCH-3
-const files = given.length > 0 ? given : ['postgres', 'mysql', 'sqlite', 'memory'].map((d) => join(RESULTS, `libs.${d}.csv`)).filter((f) => existsSync(f));
+const files = given.length > 0 ? given : ['postgres', 'sqlite', 'memory'].map((d) => join(RESULTS, `libs.${d}.csv`)).filter((f) => existsSync(f));
 
 // @implements BENCH-3
 for (const file of files) {

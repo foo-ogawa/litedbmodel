@@ -14,7 +14,6 @@ const vectors = readFileSync(new URL('../../conformance/vectors/placeholders.tsv
 describe('placeholders.tsv', () => {
   it.each(vectors)('[SQL-1] %s', (text, rendered) => {
     expect(renderPlaceholders(text, 'postgres')).toBe(rendered);
-    expect(renderPlaceholders(text, 'mysql')).toBe(text);
     const pieces = splitAtPlaceholders(text);
     expect(pieces.join('?')).toBe(text);
     // Assembling a statement counts and keeps the same placeholders

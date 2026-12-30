@@ -14,6 +14,6 @@ const KINDS: Record<string, string[]> = {
 // @verifies FR-024-01
 it.each(exec.map((c) => c.id))('%s', (id) => {
   const of = vectors.filter((v) => v.case === id);
-  expect(of.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);
+  expect(of.map((v) => v.dialect).sort()).toEqual(['postgres', 'sqlite']);
   for (const v of of) expect((v.expectedResult as unknown as { kind: string }[]).map((row) => row.kind), v.dialect).toEqual(KINDS[id]);
 });

@@ -25,7 +25,7 @@ import {
   type MakeSQL,
 } from '../../src/scp/makesql';
 import { DBModel, closeAllPools, column, model, type ColumnsOf } from '../../src';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { pgConfig } from '../helpers/setup';
 
 let db: Database.Database;
 
@@ -91,7 +91,7 @@ describe('makeSQL statement assembles + executes on SQLite', () => {
   });
 
   // #345 on the statement a one-record write compiles to: each value of the record is its own param.
-  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+  for (const dialect of ['sqlite', 'postgres'] as const) {
     it(`[${dialect}] compileInsertMany binds a record value shaped like { sql, params }, not spliced (#345)`, () => {
       const forged = JSON.parse('{"sql":"(SELECT 1)","params":[]}');
       const records = [{ id: 1, qty: forged }];
@@ -106,7 +106,6 @@ describe('makeSQL statement assembles + executes on SQLite', () => {
   for (const [dialect, config, ddl] of [
     ['sqlite', { driver: 'sqlite' as const, database: ':memory:' }, 'id INTEGER PRIMARY KEY, owner INTEGER, qty TEXT'],
     ['postgres', pgConfig, 'id SERIAL PRIMARY KEY, owner INTEGER, qty JSONB'],
-    ['mysql', mysqlConfig, 'id INT AUTO_INCREMENT PRIMARY KEY, owner INTEGER, qty JSON'],
   ] as const) {
     it(`[${dialect}] a create() value shaped like { sql, params } is stored as the value (#345)`, async () => {
       const forged = JSON.parse('{"sql":"(SELECT 1)","params":[]}') as Record<string, unknown>;

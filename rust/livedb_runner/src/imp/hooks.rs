@@ -1,5 +1,5 @@
 //! What the hooks of a middleware do, written once for the five languages (`conformance/vectors-livedb/hooks.json`): here on
-//! the modules generated for Rust. SQLite, PostgreSQL and MySQL, as the corpus.
+//! the modules generated for Rust. SQLite and PostgreSQL, as the corpus.
 
 use litedbmodel_runtime::{
     clear_middlewares, register_method_hook, remove_method_hook, remove_middleware,
@@ -199,7 +199,7 @@ fn database(dialect: &'static str) -> Database {
         driver: match dialect {
             "sqlite" => Box::new(SqliteDriver::in_memory(&[]).unwrap()),
             "postgres" => Box::new(PostgresDriver::connect(&pg_conn()).unwrap()),
-            _ => Box::new(MysqlDriver::connect(&mysql_url()).unwrap()),
+            _ => unreachable!("unknown dialect {dialect}"),
         },
         schema: {
             let corpus = read("livedb.json");
@@ -372,12 +372,6 @@ fn the_hooks_of_the_corpus_postgres() {
     the_hooks_of_the_corpus("postgres");
 }
 
-// @verifies GEN-13, MW-2, FR-034-01, FR-034-03, FR-034-04, FR-034-05, FR-034-06, FR-034-07, FR-034-08
-#[test]
-fn the_hooks_of_the_corpus_mysql() {
-    the_hooks_of_the_corpus("mysql");
-}
-
 // @verifies MW-1-1, FR-034-02
 #[test]
 fn a_hook_sees_each_statement_of_a_transaction_sqlite() {
@@ -388,10 +382,4 @@ fn a_hook_sees_each_statement_of_a_transaction_sqlite() {
 #[test]
 fn a_hook_sees_each_statement_of_a_transaction_postgres() {
     each_statement_of_a_transaction("postgres");
-}
-
-// @verifies MW-1-1, FR-034-02
-#[test]
-fn a_hook_sees_each_statement_of_a_transaction_mysql() {
-    each_statement_of_a_transaction("mysql");
 }

@@ -346,10 +346,9 @@ func shaped(rows []wire.WireValue, opts execOptions) ([]wire.WireValue, error) {
 }
 
 // readRows is the row leaves' shared body: build the statement, render it, and read its rows through the central
-// seam on the bound context. keys is what a write on MySQL yields the primary keys of its rows by (nil ⇒ the rows
-// of the statement itself).
+// seam on the bound context.
 // @implements GEN-15, TX-9
-func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, write bool, keys *wire.WireRow, site methodSite) ([]wire.WireValue, error) {
+func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, write bool, site methodSite) ([]wire.WireValue, error) {
 	bound = bound.on(opts.db)
 	if write {
 		if err := checkWrite(bound.exec, "WRITE", ""); err != nil {
@@ -360,19 +359,15 @@ func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.
 	if !ok {
 		return []wire.WireValue{}, nil
 	}
-	dialect := bound.dialectOf(opts.db)
 	intent := statementIntent{Write: write, DB: opts.db, Read: opts.read, Postgres: bound.dialectOf(opts.db) == "postgres"}
-	if keys != nil {
-		intent.Read = returningSpec(writtenKeysOf(*keys, opts.parts, dialect), opts.read)
-	}
-	return boundRows(ctx, bound, sql, params, opts, intent, keys, site)
+	return boundRows(ctx, bound, sql, params, opts, intent, site)
 }
 
 // boundRows is [readRows] of a statement whose parts are in it.
-func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, intent statementIntent, keys *wire.WireRow, site methodSite) ([]wire.WireValue, error) {
+func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, intent statementIntent, site methodSite) ([]wire.WireValue, error) {
 	dialect := bound.dialectOf(opts.db)
 	if methodHooksRegistered() {
-		return methodRows(ctx, bound.exec, site, sql, params, opts, dialect, intent, keys)
+		return methodRows(ctx, bound.exec, site, sql, params, opts, dialect, intent)
 	}
 	text, args := prepared(sql, params, dialect)
 	rows, err := seamExecute(bound.exec, text, args, intent)
@@ -383,11 +378,9 @@ func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire
 }
 
 // methodRows is [readRows] with a method hook registered: the statement runs inside the hooks of its
-// operation ([methodStatement]) and, a read of find, findOne or a relation, inside the [MethodQuery] hooks. On MySQL,
-// the read of the keys before the write ends where the write's WHERE does, so the conditions go at its end too
-// ([conditioned]).
+// operation ([methodStatement]) and, for reads, inside the [MethodQuery] hooks.
 // @implements GEN-13
-func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sql string, params []wire.WireValue, opts execOptions, dialect string, intent statementIntent, keys *wire.WireRow) ([]wire.WireValue, error) {
+func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sql string, params []wire.WireValue, opts execOptions, dialect string, intent statementIntent) ([]wire.WireValue, error) {
 	model, kind, _, _ := splitCall(site.call)
 	count := kind == MethodCount
 	none := []wire.WireValue{}
@@ -396,24 +389,7 @@ func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sq
 	}
 	return methodStatement(ctx, site, sql, params, opts.parts, dialect, none, func(call *MethodCall, text string, args []any) ([]wire.WireValue, int, error) {
 		if intent.Write {
-			in, keys := intent, keys
-			if keys != nil && call != nil && call.records != nil {
-				own := keysWithRecords(*keys, *call.records)
-				keys = &own
-				in.Read = returningSpec(writtenKeysOf(own, opts.parts, dialect), opts.read)
-			}
-			if spec := in.Read; spec != nil && spec.returning != nil && call != nil && len(call.conds) > 0 && spec.returning.before != nil {
-				before, err := keyReadWith(keys.Get("before"), lastPart(opts.parts), func(sql string, params, parts []wire.WireValue) (string, []any, error) {
-					return conditioned(call, methodSite{call: site.call, lead: site.lead, at: int64(len(sql)), paramsAt: int64(len(params))}, sql, params, parts, dialect)
-				})
-				if err != nil {
-					return nil, 0, err
-				}
-				plan := *spec.returning
-				plan.before = before
-				in.Read = returningSpec(plan, spec)
-			}
-			r, err := seamExecute(exec, text, args, in)
+			r, err := seamExecute(exec, text, args, intent)
 			if err == nil {
 				r, err = shaped(r, opts)
 			}
@@ -446,56 +422,6 @@ func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sq
 		}
 		return found.rows, n, err
 	})
-}
-
-// writtenKeysOf reads the `keys` record of the `writeReturningSQL` leaf (the TS `_WrittenKeys`; leaves.ts `keysOf`):
-// each read is its `sql`, then — for the read before the write — the last part of the write (its WHERE), then its
-// `tail`, with its params bound as the write's are ([prepared]).
-// @implements CRUD-4-1
-func writtenKeysOf(keys wire.WireRow, parts []wire.WireValue, dialect string) mysqlKeys {
-	return mysqlKeys{
-		idColumn:       keys.Get("idColumn").AsString(),
-		before:         keyReadOf(keys.Get("before"), lastPart(parts), dialect),
-		after:          keyReadOf(keys.Get("after"), nil, dialect),
-		anchorSQL:      keys.Get("anchorSql").AsString(),
-		counted:        keys.Get("counted").AsBool(),
-		skipsDuplicate: keys.Get("skipsDuplicate").AsBool(),
-		duplicates:     keyReadOf(keys.Get("duplicates"), nil, dialect),
-	}
-}
-
-// lastPart is the last part of a write, its WHERE (nil when it has none).
-// @implements GEN-13
-func lastPart(parts []wire.WireValue) []wire.WireValue {
-	if len(parts) == 0 {
-		return nil
-	}
-	return parts[len(parts)-1:]
-}
-
-// keyReadOf reads one `_KeyRead` record (nil for a NULL one). A part left out of the write is left out of the read
-// too, so a `needed` part that leaves the write unrun never reaches here.
-// @implements CRUD-4-1
-func keyReadOf(r wire.WireValue, parts []wire.WireValue, dialect string) *keyRead {
-	read, _ := keyReadWith(r, parts, func(sql string, params, _ []wire.WireValue) (string, []any, error) {
-		text, args := prepared(sql, params, dialect)
-		return text, args, nil
-	})
-	return read
-}
-
-// keyReadWith is [keyReadOf] with the statement made by prepare: its `sql` with the parts, and their params.
-// @implements GEN-13
-func keyReadWith(r wire.WireValue, parts []wire.WireValue, prepare func(sql string, params, parts []wire.WireValue) (string, []any, error)) (*keyRead, error) {
-	if r.IsNull() {
-		return nil, nil
-	}
-	sql, params, _ := statementOf(r.Get("sql").AsString(), r.Get("params").Items, parts)
-	text, args, err := prepare(sql, params, parts)
-	if err != nil {
-		return nil, err
-	}
-	return &keyRead{sql: text + r.Get("tail").AsString(), args: args}, nil
 }
 
 // writeRows is the body of [WriteSQL]: it runs the write through the central run seam and returns the number of rows

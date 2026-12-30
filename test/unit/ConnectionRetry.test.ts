@@ -7,9 +7,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { isConnectionError } from '../../src/connection-errors';
 import { PostgresDriver } from '../../src/drivers/postgres';
-import { MysqlDriver } from '../../src/drivers/mysql';
 import type { Logger } from '../../src/drivers/types';
-import { fakePgPool, fakeMysqlPool, sentSql } from '../helpers/fakePools';
+import { fakePgPool, sentSql } from '../helpers/fakePools';
 
 const silentLogger: Logger = {
   debug: () => {},
@@ -56,22 +55,12 @@ describe('isConnectionError', () => {
     expect(isConnectionError(makeError('getaddrinfo EAI_AGAIN', 'EAI_AGAIN'))).toBe(true);
   });
 
-  it('returns true for "Connection lost" (MySQL)', () => {
+  it('returns true for "Connection lost"', () => {
     expect(isConnectionError(makeError('Connection lost: The server closed the connection.'))).toBe(true);
-    expect(isConnectionError(makeError("Can't add new command when connection is in closed state"))).toBe(true);
-  });
-
-  it('returns true for PROTOCOL_CONNECTION_LOST (MySQL)', () => {
-    expect(isConnectionError(makeError('PROTOCOL_CONNECTION_LOST', 'PROTOCOL_CONNECTION_LOST'))).toBe(true);
   });
 
   it('returns true for PG SQLSTATE 57P01 (admin_shutdown: the server ended the connection)', () => {
     expect(isConnectionError(makeError('terminating connection due to administrator command', '57P01'))).toBe(true);
-  });
-
-  it('returns true for MySQL 4031 (the server ended a connection nobody used)', () => {
-    const error = Object.assign(new Error('The client was disconnected by the server because of inactivity.'), { code: 'ER_CLIENT_INTERACTION_TIMEOUT', errno: 4031 });
-    expect(isConnectionError(error)).toBe(true);
   });
 
   it('returns false for normal query errors', () => {
@@ -106,14 +95,6 @@ describe.each([
     ok: (rows: unknown[]) => ({ rows, rowCount: rows.length }),
     connectionError: () => makeError('Connection terminated unexpectedly'),
     syntaxError: () => makeError('syntax error at or near "FOO"'),
-  },
-  {
-    name: 'MysqlDriver',
-    make: () => new MysqlDriver({ config: { host: 'retry-test-mysql-host', port: 3306, database: 'retry_test_db', user: 'test', password: 'test' }, logger: silentLogger }),
-    fakePool: fakeMysqlPool,
-    ok: (rows: unknown[]) => [rows, null],
-    connectionError: () => makeError('Connection lost: The server closed the connection.', 'PROTOCOL_CONNECTION_LOST'),
-    syntaxError: () => makeError('You have an error in your SQL syntax'),
   },
 ])('$name execute retry', ({ make, fakePool, ok, connectionError, syntaxError }) => {
   const STMT = 'SELECT * FROM users WHERE id = ?';

@@ -1,5 +1,5 @@
 /**
- * The methods of `../declarations.ts` in Go, Python, PHP and Rust, on the three databases: what the runners of
+ * The methods of `../declarations.ts` in Go and Rust, on the two databases: what the runners of
  * `conformance/livedb-run.ts` need to run them, written over a copy of the trees of the languages (`languages.sh`).
  *
  * Does: generates the modules, records what the method with the generated code in its place gives in TypeScript, which
@@ -13,7 +13,7 @@ import { closeAllPools, DBModel, generateBehaviors, Middleware, type DBConfig } 
 import { generateModule } from '../../../src/scp/emit/generate';
 import { CORPUS_VERSION, encodeValue, type EncodedStatement } from '../../../conformance/harness';
 import type { LivedbVector } from '../../../conformance/gen-livedb';
-import { mysqlConfig, pgConfig } from '../../helpers/setup';
+import { pgConfig } from '../../helpers/setup';
 import { notGenerated, schema } from '../bound';
 import { source, type Made } from '../declarations';
 import type { Dialect } from '../run-values';
@@ -24,13 +24,11 @@ const OUT = resolve(ROOT, process.env.SPEC_MATRIX_LANGUAGES!);
 const refused = (p: Made['parts']): boolean => p.select === 'alias' || p.filter === 'now' || p.related === 'whereNow';
 const { text, made } = source('../../../../src', (parts) => !notGenerated(parts) && !refused(parts));
 const apart = source('../../../../src', (parts) => !notGenerated(parts) && refused(parts));
-const CONFIGS: Record<Dialect, DBConfig> = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: pgConfig, mysql: mysqlConfig };
+const CONFIGS: Record<Dialect, DBConfig> = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: pgConfig };
 type Row = Readonly<Record<string, unknown>>;
 type Parts = Made['parts'];
 
 const LANGUAGES = {
-  python: (d: Dialect) => ({ out: `python/conformance/behaviors_${d}.py`, typesIn: 'conformance' }),
-  php: (d: Dialect) => ({ out: `php/conformance/behaviors_${d}.php`, typesIn: `Conformance\\${d}` }),
   go: (d: Dialect) => ({ out: `go/conformance/gen/${d}/behaviors.go` }),
   rust: (d: Dialect) => ({ out: `rust/livedb_runner/src/gen/${d}.rs` }),
 } as const;
@@ -173,10 +171,10 @@ describe('the methods in the other languages', () => {
   afterAll(async () => { await closeAllPools(); });
   it('are written, with what they are to give', async () => {
     const all: LivedbVector[] = [];
-    for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) all.push(...(await vectors(dialect)));
+    for (const dialect of ['sqlite', 'postgres'] as const) all.push(...(await vectors(dialect)));
     goTable();
     rustTable();
-    const ownSchema = Object.fromEntries((['sqlite', 'postgres', 'mysql'] as const).map((d) => [d, schema(d)]));
+    const ownSchema = Object.fromEntries((['sqlite', 'postgres'] as const).map((d) => [d, schema(d)]));
     writeFileSync(join(OUT, 'conformance/vectors-livedb/livedb.json'), JSON.stringify({ suite: 'livedb', corpusVersion: CORPUS_VERSION, note: 'test/spec-matrix/full/languages.run.ts', schema: [], ownSchema, vectors: all }, null, 1));
     const fails = all.filter((v) => JSON.stringify(v.expectedResult) === '{"$fails":true}').length;
     console.log(`${made.length} methods, ${all.length} calls on three databases, of which ${fails} fail`);

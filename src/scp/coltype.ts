@@ -154,7 +154,7 @@ export function sqlTypeToBcScalar(sqlType: string): BcScalar {
  * ({@link sqlTypeToBcScalar}). Splitting the read by width and handing back a JS `number` for the
  * narrow one and a decimal STRING for the wide one contradicted the type this library had already
  * declared, and undid what the drivers do: they are configured to return every integer as a BigInt
- * (`configurePgDeboxTypeParsers`, `mysqlDeboxPoolOptions`, better-sqlite3 `safeIntegers`).
+ * (`configurePgDeboxTypeParsers`, better-sqlite3 `safeIntegers`).
  */
 // @implements COL-2, COL-3
 export type MaterializeClass = 'int' | 'date' | 'bool' | 'passthrough';
@@ -328,23 +328,6 @@ function checkI64(v: bigint, column?: string): bigint {
   return v;
 }
 
-/** The cells of MySQL `BIT` columns. They are bytes, as those of a binary column are: the driver, which knows the type, says which. */
-// @implements COL-8
-const BIT_CELLS = new WeakSet<object>();
-
-/** Marks the cell of a `BIT` column, as the driver reads it. */
-// @implements COL-8
-export function bitCell<T>(cell: T): T {
-  if (typeof cell === 'object' && cell !== null) BIT_CELLS.add(cell);
-  return cell;
-}
-
-/** The integer a `BIT` cell holds; any other value as it is. */
-// @implements COL-8
-export function bitValue(value: unknown, column?: string): unknown {
-  return BIT_CELLS.has(value as object) ? checkI64(BigInt(`0x${(value as Buffer).toString('hex')}`), column) : value;
-}
-
 /** The PostgreSQL types of bits: `BIT`, and `VARBIT` and the arrays of both, which PostgreSQL has no number of. */
 // @implements COL-8
 const PG_BIT = 1560;
@@ -417,7 +400,7 @@ export function readBits(row: object, made: Record<string, unknown>, as: (column
  * Coerce ONE raw driver cell to the JS form its {@link MaterializeClass} declares (issue #59 TS
  * read-path de-box). NULL passes through (nullable columns). This is driver-agnostic: it accepts
  * whatever form each driver returned for the class and normalizes it —
- *   - `int64`: a string (pg int8 / mysql2 bigNumberStrings), a bigint (better-sqlite3 safeIntegers),
+ *   - `int64`: a string (pg int8), a bigint (better-sqlite3 safeIntegers),
  *              or a safe JS number → an EXACT decimal STRING (JSON-safe, value-preserving). An
  *              already-rounded unsafe JS number is a hard error (precision was lost upstream).
  *   - `int32`: a bigint (a driver in safe-integer mode) or string → `number`; a number stays.
@@ -451,8 +434,6 @@ export function materializeCell(value: unknown, klass: MaterializeClass, column?
         }
         return BigInt(value);
       }
-      const bit = bitValue(value, column);
-      if (bit !== value) return bit;
       throw new Error(`materialize int${named(column)}: unexpected driver JS type ${typeof value}`);
     }
     case 'date': {
@@ -472,8 +453,6 @@ export function materializeCell(value: unknown, klass: MaterializeClass, column?
         if (s === 't' || s === 'true' || s === '1') return true;
         if (s === 'f' || s === 'false' || s === '0') return false;
       }
-      const bit = bitValue(value, column);
-      if (bit !== value) return bit !== 0n;
       throw new Error(`materialize bool${named(column)}: unexpected driver JS type ${typeof value}`);
     }
     case 'passthrough':
@@ -485,7 +464,7 @@ export function materializeCell(value: unknown, klass: MaterializeClass, column?
  * Render a JS `Date` (a driver that was NOT configured for date-as-string) to a TZ-attached
  * string. A `Date` has no calendar-vs-timestamp distinction, so we emit the full ISO-8601 instant
  * (UTC, `Z`-suffixed) — a lossless, TZ-carrying textual form. The PREFERRED path is to configure
- * the driver to return the native textual form directly (pg `setTypeParser`, mysql2 `dateStrings`);
+ * the driver to return the native textual form directly (pg `setTypeParser`);
  * this fallback guarantees a STRING is returned even if a driver slips a Date through.
  */
 // @implements COL-2

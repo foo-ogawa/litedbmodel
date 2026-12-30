@@ -7,7 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- 対応言語を TypeScript・Go・Rust、対応 DB を PostgreSQL・SQLite に限定しました。
+- 対応言語を TypeScript・Go・Rust、対応 DB を PostgreSQL・SQLite に限定しました。 以前の runtime 向けに生成したコードは再生成が必要です。
+- PostgreSQL で `closeAllPools()` の後に利用者の pool を使い続けると、別の SQL に同じ prepared statement 名を割り当てて実行に失敗する不具合を修正しました。
 
 ## [2.4.1] - 2026-12-31
 

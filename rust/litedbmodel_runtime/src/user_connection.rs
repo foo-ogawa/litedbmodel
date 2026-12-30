@@ -6,8 +6,8 @@ use crate::cell::WireValue;
 use crate::connection_routing::ConfigDialect;
 use crate::driver::{forwarding_tx, forwarding_tx_no_begin, Driver, PreparedStatement, RunInfo};
 use crate::errors::SqlFailure;
-use crate::mysql_returning::{returned, tx_effect, MysqlConnection};
-use crate::seam::{for_driver, ReadSpec, TxConnection};
+use crate::mysql_returning::tx_effect;
+use crate::seam::{for_driver, TxConnection};
 use crate::value::{Row, Value};
 use crate::value_codec::sent_params;
 
@@ -87,7 +87,6 @@ impl Driver for OpenedDriver<'_> {
     fn dialect(&self) -> &'static str {
         match self.connection.dialect() {
             ConfigDialect::Postgres => "postgres",
-            ConfigDialect::Mysql => "mysql",
             ConfigDialect::Sqlite => "sqlite",
         }
     }
@@ -123,57 +122,10 @@ struct OpenedStatement<'d> {
 // @implements CONF-13
 impl PreparedStatement for OpenedStatement<'_> {
     fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        self.all_read(params, None)
-    }
-
-    fn all_read(
-        &mut self,
-        params: &[Value],
-        read: Option<&ReadSpec>,
-    ) -> Result<Vec<WireValue>, SqlFailure> {
-        if self.driver.connection.dialect() == ConfigDialect::Mysql {
-            let mut on = self.driver;
-            if let Some(rows) = at_once(returned(&mut on, &self.sql, params, read)) {
-                return rows;
-            }
-        }
         self.driver.rows(&self.sql, params)
     }
 
     fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
         self.driver.run(&self.sql, params)
-    }
-}
-
-// @implements CONF-13, CRUD-4-1
-impl MysqlConnection for &OpenedDriver<'_> {
-    fn in_transaction(&self) -> bool {
-        self.in_tx.get() || self.connection.in_transaction()
-    }
-
-    async fn control(&mut self, sql: &str) -> Result<(), SqlFailure> {
-        OpenedDriver::run(self, sql, &[]).map(|_| ())
-    }
-
-    async fn read(
-        &mut self,
-        sql: &str,
-        params: &[Value],
-        _binary: &[String],
-    ) -> Result<Vec<WireValue>, SqlFailure> {
-        self.rows(sql, params)
-    }
-
-    async fn write(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        OpenedDriver::run(self, sql, params)
-    }
-}
-
-/// The result of a future that waits for nothing: the calls of a [`UserConnection`] return when they are done.
-fn at_once<T>(future: impl std::future::Future<Output = T>) -> T {
-    use std::task::{Context, Poll, Waker};
-    match std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(result) => result,
-        Poll::Pending => unreachable!("a call of a UserConnection does not wait"),
     }
 }

@@ -64,7 +64,7 @@ export function ddl(dialect: DialectName): string[] {
 
   return [
     ...drop(dialect),
-    `CREATE TABLE confm_bytes (id INT PRIMARY KEY, v ${{ postgres: 'BYTEA', mysql: 'VARBINARY(16)', sqlite: 'BLOB' }[dialect]}, n BIGINT)`,
+    `CREATE TABLE confm_bytes (id INT PRIMARY KEY, v ${{ postgres: 'BYTEA', sqlite: 'BLOB' }[dialect]}, n BIGINT)`,
     `INSERT INTO confm_bytes (id, v, n) VALUES (1, ${dialect === 'postgres' ? "'\\x00ff6162'::bytea" : "X'00FF6162'"}, 5), (2, ${dialect === 'postgres' ? "'\\x6869'::bytea" : "X'6869'"}, 9007199254740993), (3, NULL, NULL)`,
     `CREATE TABLE confm_values (id INT PRIMARY KEY, k INT, ${types.map((t) => `${t.name} ${t.ddl}`).join(', ')})`,
     'INSERT INTO confm_values (id, k) VALUES (0, 0)',

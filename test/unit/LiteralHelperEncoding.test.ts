@@ -51,18 +51,6 @@ describe('SQLite JSON helpers', () => {
 });
 
 // @verifies SEC-3
-describe('MySQL JSON helpers', () => {
-  it('carry the JSON text as the hexadecimal literal of its UTF-8 bytes', () => {
-    const text = JSON.stringify(['a"b\\c\'d']);
-    expect(drivers.mysqlJsonStringArray(['a"b\\c\'d']).value).toBe(
-      `CAST(CONVERT(X'${Buffer.from(text, 'utf8').toString('hex')}' USING utf8mb4) AS JSON)`,
-    );
-    expect(drivers.mysqlJsonObject({ k: 'v' }).value).toBe(`CAST(CONVERT(X'${Buffer.from('{"k":"v"}').toString('hex')}' USING utf8mb4) AS JSON)`);
-    expect(drivers.mysqlJsonIntArray([1]).value).toBe(`CAST(CONVERT(X'${Buffer.from('[1]').toString('hex')}' USING utf8mb4) AS JSON)`);
-  });
-});
-
-// @verifies SEC-3
 describe('numeric helpers accept only a finite number', () => {
   const notNumber = '1]::int[] IS NOT NULL OR ARRAY[1' as unknown as number;
   it.each([
@@ -71,8 +59,6 @@ describe('numeric helpers accept only a finite number', () => {
     ['pgDayAfter', () => drivers.pgDayAfter(notNumber)],
     ['sqliteTimeAfter', () => drivers.sqliteTimeAfter(notNumber, 'days')],
     ['sqliteDayAfter', () => drivers.sqliteDayAfter(notNumber)],
-    ['mysqlTimeAfter', () => drivers.mysqlTimeAfter(notNumber, 'DAY')],
-    ['mysqlDayAfter', () => drivers.mysqlDayAfter(notNumber)],
   ])('%s rejects a non-number', (_name, call) => {
     expect(call).toThrow(/must be a finite number/);
   });
@@ -80,7 +66,6 @@ describe('numeric helpers accept only a finite number', () => {
   it.each([
     ['pgTimeAfter', drivers.pgTimeAfter, 'HOUR', "NOW() + INTERVAL '3 hour'"],
     ['sqliteTimeAfter', drivers.sqliteTimeAfter, 'Hours', "datetime('now', '+3 hours')"],
-    ['mysqlTimeAfter', drivers.mysqlTimeAfter, 'hour', 'DATE_ADD(NOW(), INTERVAL 3 HOUR)'],
   ] as const)('%s takes one of its four units, in letters of either case', (_name, timeAfter, unit, sql) => {
     const call = timeAfter as (val: number, interval: unknown) => { value: unknown };
     expect(call(3, unit).value).toBe(sql);
@@ -91,7 +76,6 @@ describe('numeric helpers accept only a finite number', () => {
     expect(drivers.pgIntArray([1, 2]).value).toBe('ARRAY[1,2]::INTEGER[]');
     expect(drivers.pgTimeAfter(3, 'day').value).toBe("NOW() + INTERVAL '3 day'");
     expect(drivers.sqliteDayAfter(7).value).toBe("date('now', '+7 days')");
-    expect(drivers.mysqlDayAfter(7).value).toBe('DATE_ADD(CURDATE(), INTERVAL 7 DAY)');
   });
 });
 
@@ -107,16 +91,14 @@ describe('the JSON text of a list of integers', () => {
       [[], '[]'],
     ];
     const stringify = vi.spyOn(JSON, 'stringify');
-    for (const dialect of ['mysql', 'sqlite'] as const) {
+    for (const dialect of ['sqlite'] as const) {
       for (const [list, text] of lists) expect(encodeJsonArrayParam(dialect, list)).toBe(text);
     }
     expect(stringify).not.toHaveBeenCalled();
     stringify.mockRestore();
 
-    expect(encodeJsonArrayParam('mysql', [[max + 1n, 1n], [min - 1n, 2n]])).toBe('[["9223372036854775808",1],["-9223372036854775809",2]]');
     // SQLite has no such integer, and fails as where it is bound alone.
     expect(() => encodeJsonArrayParam('sqlite', [[max + 1n, 1n]])).toThrow(RangeError);
-    expect(encodeJsonArrayParam('mysql', [1n, null, true, 1.5, 'a"b'])).toBe('[1,null,1,"1.5","a\\"b"]');
     expect(encodeJsonArrayParam('sqlite', [[1n, 'a'], [null, 2n]])).toBe('[[1,"a"],[null,2]]');
   });
 

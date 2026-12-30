@@ -53,7 +53,7 @@ export async function checkValues(dialect: Dialect): Promise<{ readonly wrong: s
       // A value the types refuse may fail where it did not; another value or another row in silence is a change like any other.
       n.refused++;
     } else if (way === 'without' && now === published.cells[pair]) {
-      // In the published version a write without a middleware took a way of its own, on MySQL with NULL for a value it had no place for.
+      // In the published version a write without a middleware took a way of its own.
       n.joined++;
     } else if (changed.get(pair) === now) {
       n.changed++;

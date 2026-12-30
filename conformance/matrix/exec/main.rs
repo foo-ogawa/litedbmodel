@@ -2,16 +2,17 @@
 //! 生成コードの呼び出し（`calls.rs`）は、build.ts が手順から書き出す。
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
-mod mysql;
 mod postgres;
 mod sqlite;
 
 use litedbmodel_runtime::internal::WireValue;
-use litedbmodel_runtime::internal::{seam_execute, seam_run, transaction_on, StatementIntent, TxDialect};
+use litedbmodel_runtime::internal::{
+    seam_execute, seam_run, transaction_on, StatementIntent, TxDialect,
+};
 use litedbmodel_runtime::{
-    build_routing_config, for_driver, for_routing, mysql_pool_factory, pg_pool_factory,
-    with_ambient_context, BehaviorError, ConfigDialect, ConnectionConfig, ConnectionSetup,
-    ExecutionContext, RoutingHandle, SqlFailure, SqliteDriver, TransactionOptions,
+    build_routing_config, for_driver, for_routing, pg_pool_factory, with_ambient_context,
+    BehaviorError, ConfigDialect, ConnectionConfig, ConnectionSetup, ExecutionContext,
+    RoutingHandle, SqlFailure, SqliteDriver, TransactionOptions,
 };
 use serde_json::{json, Map, Value as Json};
 
@@ -107,7 +108,11 @@ fn attempt(r: Outcome) -> Json {
 }
 
 fn intent(write: bool) -> StatementIntent {
-    StatementIntent { write, db: None, read: None }
+    StatementIntent {
+        write,
+        db: None,
+        read: None,
+    }
 }
 
 /// 手順を流す。本体の最後の呼び出しの失敗は、本体の外へ出す（途中の失敗は、受け止めて続ける）。
@@ -154,7 +159,6 @@ fn stop(message: &str) -> SqlFailure {
 fn tx(dialect: &str, ctx: &ExecutionContext, s: &Json) -> Json {
     let kind = match dialect {
         "postgres" => TxDialect::Postgres,
-        "mysql" => TxDialect::Mysql,
         _ => TxDialect::Sqlite,
     };
     let inner = std::cell::RefCell::new((Vec::new(), None));
@@ -184,53 +188,27 @@ fn env(k: &str, d: &str) -> String {
         .unwrap_or_else(|| d.to_string())
 }
 /// runtime が作る pool。
-fn built(dialect: &str) -> RoutingHandle {
-    let my = dialect == "mysql";
-    let at =
-        |pg: &str, mysql: &str, dp: &str, dm: &str| if my { env(mysql, dm) } else { env(pg, dp) };
+fn built() -> RoutingHandle {
     let config = ConnectionConfig {
-        driver: Some(if my {
-            ConfigDialect::Mysql
-        } else {
-            ConfigDialect::Postgres
-        }),
-        host: Some(at(
-            "TEST_DB_HOST",
-            "TEST_MYSQL_HOST",
-            "localhost",
-            "127.0.0.1",
-        )),
-        port: Some(
-            at("TEST_DB_PORT", "TEST_MYSQL_PORT", "5433", "3307")
-                .parse()
-                .unwrap(),
-        ),
-        user: Some(at(
-            "TEST_DB_USER",
-            "TEST_MYSQL_USER",
-            "testuser",
-            "testuser",
-        )),
-        password: Some(at(
-            "TEST_DB_PASSWORD",
-            "TEST_MYSQL_PASSWORD",
-            "testpass",
-            "testpass",
-        )),
-        database: Some(at("TEST_DB_NAME", "TEST_MYSQL_DB", "testdb", "testdb")),
+        driver: Some(ConfigDialect::Postgres),
+        host: Some(env("TEST_DB_HOST", "localhost")),
+        port: Some(env("TEST_DB_PORT", "5433").parse().unwrap()),
+        user: Some(env("TEST_DB_USER", "testuser")),
+        password: Some(env("TEST_DB_PASSWORD", "testpass")),
+        database: Some(env("TEST_DB_NAME", "testdb")),
         ..Default::default()
     };
-    let (pg, mysql) = (pg_pool_factory(), mysql_pool_factory());
+    let pg = pg_pool_factory();
     let setup = ConnectionSetup {
         name: None,
         config,
-        pool_factory: if my { &mysql } else { &pg },
+        pool_factory: &pg,
         separate_writer: false,
     };
     build_routing_config(vec![setup]).expect("接続")
 }
-fn server<R>(dialect: &str, f: impl FnOnce(&ExecutionContext) -> R) -> R {
-    let handle = built(dialect);
+fn server<R>(f: impl FnOnce(&ExecutionContext) -> R) -> R {
+    let handle = built();
     f(&for_routing(handle.routing()).expect("接続"))
 }
 
@@ -246,13 +224,15 @@ fn main() {
             .map(|s| s.as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    for dialect in ["sqlite", "postgres", "mysql"] {
+    for dialect in ["sqlite", "postgres"] {
         let p = &plan[dialect];
         let run = |ctx: &ExecutionContext| {
             for c in p["cases"].as_array().unwrap() {
-                scoped(|| for s in texts(&p["reset"]) {
-                    seam_run(ctx, &s, &[], &intent(true))
-                        .unwrap_or_else(|e| panic!("{s}: {}", e.message));
+                scoped(|| {
+                    for s in texts(&p["reset"]) {
+                        seam_run(ctx, &s, &[], &intent(true))
+                            .unwrap_or_else(|e| panic!("{s}: {}", e.message));
+                    }
                 });
                 let got = scoped(|| steps(dialect, ctx, c["steps"].as_array().unwrap(), false).0);
                 println!(
@@ -266,7 +246,7 @@ fn main() {
                 .unwrap_or_else(|e| panic!("{}", e.message));
             run(&for_driver(&driver));
         } else {
-            server(dialect, run);
+            server(run);
         }
     }
 }

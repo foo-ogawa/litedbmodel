@@ -5,13 +5,12 @@
  * language. Before this, each of the ten cells (5 languages × native/sdk, TypeScript sharing one input
  * table across its three modes) spelled both out for itself, and two had already drifted with every gate
  * green: `findUnique` ran on `user500@example.com` in go/TypeScript and `user1@example.com` in
- * rust-native/python/php — rust's own two cells disagreeing with each other — and `updateMany` sent
+ * rust-native — rust's own two cells disagreeing with each other — and `updateMany` sent
  * `Many 1…Many 10` from every native cell and `Many 0…Many 9` from every SDK cell but TypeScript's. Both
  * move the same NUMBER of rows, so rows/op parity, the only cross-cell check there was, passed on all of
- * it. The MySQL RETURNING recovery had been hand-copied into all five SDK cells and all five were wrong
- * against the runtime they are the baseline FOR.
+ * it.
  *
- * So the run-time check (`run-cells.sh`'s verify phase, which holds the ten cells to the same statements
+ * So the run-time check (`run-cells.sh`'s verify phase, which holds the cells to the same statements
  * and rows before anything is timed) is backed by a STATIC one: a cell cannot name a value or a table.
  *
  * Both clauses read their needles from the SSoT rather than from a list kept here, so a value added to
@@ -41,10 +40,6 @@ const CELLS = [
   'go/lm_bench/lm_orm/main.go',
   'rust/orm_bench/src/main.rs',
   'rust/orm_bench_sdk/src/main.rs',
-  'python/orm_bench/main.py',
-  'python/orm_bench_sdk/main.py',
-  'php/orm_bench/OrmBench.php',
-  'php/orm_bench_sdk/main.php',
   'benchmark/crosslang/ts-cell/mode-sdk.ts',
   'benchmark/crosslang/ts-cell/mode-library.ts',
   'benchmark/crosslang/call.ts',
@@ -122,48 +117,19 @@ describe('cross-lang bench: one source for every statement and every value (#172
   });
 });
 
-// @verifies CRUD-4-1, CR-017-01
-describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copied (#172)', () => {
+// @verifies CR-017-01
+describe("cross-lang bench: batch columns follow the generated statements", () => {
   /** The statements the generated code gives its leaves, by operation. */
   async function statements(dialect: OrmDialect): Promise<Record<string, string[]>> {
     const ran = await generatedStatements(dialect);
     expect(Object.keys(ran)).toEqual(ORM_OPS.map((op) => op.id));
     for (const [op, of] of Object.entries(ran)) expect(of.length, `${op} on ${dialect} runs a statement`).toBeGreaterThan(0);
-    return Object.fromEntries(Object.entries(ran).map(([op, of]) => [op, of.map((s) => s.sql)]));
+    return ran;
   }
-
-  it('derives exactly what the runtime issues for every RETURNING write', async () => {
-    const { recover } = await derive(await statements('mysql'), 'mysql');
-    const [upserted, created] = ['upsert', 'nestedCreate'].map((op) => ({ ...recover[op][0]! }));
-    expect(Object.keys(recover).sort()).toEqual(['delete', 'nestedCreate', 'nestedUpsert', 'upsert']);
-    expect([recover.nestedUpsert[0], recover.delete[0]]).toEqual([upserted, created]);
-
-    // What `src/scp/makesql/mysql-returning.ts` makes for this model's writes. A change there that the cells would silently stop
-    // matching turns this red.
-    expect([upserted, created]).toEqual([
-      {
-        writeSql:
-          'INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
-        selectSql: 'SELECT id FROM benchmark_users WHERE email = ? ORDER BY id',
-        binds: [0],
-        idColumn: '',
-      },
-      {
-        writeSql: 'INSERT INTO benchmark_users (email, name) VALUES (?, ?)',
-        selectSql: '',
-        binds: [],
-        idColumn: 'id',
-      },
-    ]);
-  });
-
-  it('derives no recovery for the dialects that execute RETURNING themselves', async () => {
-    for (const dialect of ['postgres', 'sqlite'] as const) expect(Object.keys((await derive(await statements(dialect), dialect)).recover), dialect).toEqual([]);
-  });
 
   it('reads each batch write column list off the statement, in the order it binds them', async () => {
     // PostgreSQL binds one array PER COLUMN, so the order is the statement's.
-    const { batchColumns } = await derive(await statements('postgres'), 'postgres');
+    const { batchColumns } = derive(await statements('postgres'));
     expect(batchColumns).toEqual({ createMany: ['email', 'name'], upsertMany: ['email', 'name'], updateMany: ['id', 'name'] });
   });
 });

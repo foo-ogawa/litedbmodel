@@ -1,4 +1,4 @@
-// LIVE-DB (PG:5433, MySQL:3307) and SQLite: reads of no row to 50,000, lists of 20,000 values, and writes of 20,000 rows, with
+// LIVE-DB (PG:5433) and SQLite: reads of no row to 50,000, lists of 20,000 values, and writes of 20,000 rows, with
 // the generated entries (test/fixtures/large-volume.sql). Gated behind LITEDBMODEL_TX_ISOLATION=1 like the other live legs.
 package main
 
@@ -14,7 +14,6 @@ import (
 
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 
-	my "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/mysql"
 	pg "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/postgres"
 	lite "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/sqlite"
 )
@@ -81,47 +80,6 @@ func largeDialects() []largeEntries {
 					rows[i] = pg.TagLabel{Id: id, Label: fmt.Sprintf("new %d", id)}
 				}
 				keys, err := pg.RelabelTagsReturning(ctx, rows)
-				return keys.Values, err
-			},
-		},
-		{
-			name: "mysql",
-			open: func(t *testing.T) *sql.DB { return openLive(t, rt.OpenMysql, mysqlDSN()) },
-			posts: func(ctx context.Context, author int64) ([]int64, error) {
-				rows, err := my.Posts(ctx, author)
-				return idsOf(rows, func(r *my.ConfPost) int64 { return r.Id }), err
-			},
-			byIds: func(ctx context.Context, ids []int64) ([]int64, error) {
-				rows, err := my.PostsByIds(ctx, ids)
-				return idsOf(rows, func(r *my.PostsByIdsConfPost) int64 { return r.Id }), err
-			},
-			parents: func(ctx context.Context) (users []int64, posts [][]int64, err error) {
-				// Without the tags of the posts: a prepared statement of MySQL takes 65,535 keys at most.
-				rows, err := my.UsersWithPostsByIds(ctx, upTo)
-				for i := range rows {
-					of, err := rows[i].Posts(ctx)
-					if err != nil {
-						return nil, nil, err
-					}
-					users = append(users, rows[i].Id)
-					posts = append(posts, idsOf(of, func(r *my.ConfPost) int64 { return r.Id }))
-				}
-				return users, posts, err
-			},
-			create: func(ctx context.Context) error {
-				rows := make([]my.TagRow, largeList)
-				for i, id := range upTo {
-					rows[i] = my.TagRow{Id: id, Post_id: id, Label: label(id)}
-				}
-				_, err := my.CreateTags(ctx, rows)
-				return err
-			},
-			relabel: func(ctx context.Context) ([][]int64, error) {
-				rows := make([]my.TagLabel, largeList)
-				for i, id := range upTo {
-					rows[i] = my.TagLabel{Id: id, Label: fmt.Sprintf("new %d", id)}
-				}
-				keys, err := my.RelabelTagsReturning(ctx, rows)
 				return keys.Values, err
 			},
 		},

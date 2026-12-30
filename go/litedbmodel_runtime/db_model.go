@@ -20,7 +20,7 @@ import (
 // driver) makes SetConfig fail; a field the driver has no use for (a SearchPath on SQLite, ...) is ignored. Text goes in UTF-8.
 // @implements CONF-1
 type DBConfig struct {
-	// Driver is "postgres" (the default), "mysql" or "sqlite".
+	// Driver is "postgres" (the default) or "sqlite".
 	Driver string
 	// Host, Port, User and Password locate a server database; Database is its name, or the file of SQLite.
 	Host     string
@@ -80,9 +80,9 @@ func toConnectionConfig(c DBConfig) ConnectionConfig {
 		v := *p * 1000
 		return &v
 	}
-	// A max of 0 is 10 connections for PostgreSQL, and no limit for MySQL.
+	// A max of 0 is 10 connections for PostgreSQL.
 	maxPool := c.Max
-	if maxPool != nil && *maxPool == 0 && c.Driver != "mysql" {
+	if maxPool != nil && *maxPool == 0 {
 		maxPool = nil
 	}
 	charset := ""
@@ -229,7 +229,7 @@ func buildDB(config DBConfig, options DBConfigOptions) (*dbEntry, error) {
 // SetConfig configures the default database for the whole process: it builds the pools and routing from
 // config and options alone — nothing of an earlier call stays (the writer, the pools);
 // the earlier pools are closed. Databases registered with [DBModel.CreateDBBase] are kept. The dialect
-// follows config.Driver ("postgres", "mysql" or "sqlite"; empty means "postgres").
+// follows config.Driver ("postgres" or "sqlite"; empty means "postgres").
 // @implements CONF-1, CONF-1-1
 func (dbModel) SetConfig(config DBConfig, options DBConfigOptions) error {
 	if err := replaceDB(defaultConnection, config, options); err != nil {
@@ -286,8 +286,6 @@ func poolFactoryFor(dialect string) (PoolFactory, error) {
 	switch dialect {
 	case "postgres":
 		return PgPoolFactory(), nil
-	case "mysql":
-		return MysqlPoolFactory(), nil
 	case "sqlite":
 		return sqlitePoolFactory, nil
 	}

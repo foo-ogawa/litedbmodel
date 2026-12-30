@@ -11,8 +11,7 @@ mod db_model;
 mod driver;
 mod errors;
 mod leaves;
-/// WS7g (#36) live PostgreSQL / MySQL drivers — behind the `livedb` feature so the default
-/// conformance build (SQLite bar) needs neither the `postgres` nor `mysql` crate.
+/// Pooled drivers for PostgreSQL and SQLite.
 #[cfg(feature = "livedb")]
 mod livedb;
 mod method_values;
@@ -73,17 +72,16 @@ pub use errors::{
 pub use wire::{BehaviorError, ErrorDetail};
 
 // ── an ExecutionContext of its own, in place of `DBModel::set_config` ──
-pub use connection_routing::{
-    build_routing_config, BuiltPool, ConfigDialect, ConnectionConfig, ConnectionSetup,
-    MysqlOptions, MysqlSsl, PoolFactory, PoolRole, PostgresOptions, PostgresSsl,
-    ResolvedConnectionConfig, RoutingConfig, RoutingHandle,
-};
 #[cfg(feature = "livedb")]
-pub use connection_routing::{mysql_pool_factory, pg_pool_factory};
+pub use connection_routing::pg_pool_factory;
+pub use connection_routing::{
+    build_routing_config, BuiltPool, ConfigDialect, ConnectionConfig, ConnectionSetup, PoolFactory,
+    PoolRole, PostgresOptions, PostgresSsl, ResolvedConnectionConfig, RoutingConfig, RoutingHandle,
+};
 pub use driver::{Driver, PreparedStatement, SqliteDriver};
 pub use leaves::{with_ambient_context, with_ambient_transaction};
 #[cfg(feature = "livedb")]
-pub use livedb::{MysqlDriver, PostgresDriver};
+pub use livedb::PostgresDriver;
 pub use seam::{for_driver, for_routing, ExecutionContext};
 pub use user_connection::{with_connection, UserConnection};
 
@@ -96,10 +94,10 @@ pub mod generated {
         page_count, run_with_writer,
     };
     pub use crate::query::{
-        _CapGuard, _CastColumns, _ExecOptions, _KeyRead, _Pair, _PartItem, _StatementPart,
-        _TransactionOptions, _WrittenKeys, batches, concat, distinct, first, firsts, json_text,
-        one, query, run_in_transaction, run_sql, seconds, take_lock, tuples, writable,
-        write_returning, write_sql, Field, Key, Param, Reader, State,
+        _CapGuard, _CastColumns, _ExecOptions, _Pair, _PartItem, _StatementPart,
+        _TransactionOptions, batches, concat, distinct, first, firsts, json_text, one, query,
+        run_in_transaction, run_sql, seconds, take_lock, tuples, writable, write_returning,
+        write_sql, Field, Key, Param, Reader, State,
     };
     pub use crate::relations::{
         held_in, joined, keys_to_match, loaded_many, loaded_one, pair_of, related, related_by_text,
@@ -120,7 +118,7 @@ pub mod internal {
     pub use crate::middleware::{register_middleware, MiddlewareDescriptor};
     pub use crate::seam::{
         execute as seam_execute, run as seam_run, transaction, transaction_on, with_transaction,
-        KeyRead, ReadSpec, StatementIntent, TxConnection, WrittenKeys,
+        ReadSpec, StatementIntent, TxConnection,
     };
     pub use crate::tx_options::Dialect as TxDialect;
 }

@@ -50,20 +50,13 @@ describe('TLS to PostgreSQL', () => {
 
 // @verifies FR-020-03
 describe('a TLS setting of another database: postgres.ssl', () => {
-  it.each(['mysql', 'sqlite'] as const)('TypeScript %s: postgres.ssl fails setConfig, createDBBase and the routing of a context', (driver) => {
+  it.each(['sqlite'] as const)('TypeScript %s: postgres.ssl fails setConfig, createDBBase and the routing of a context', (driver) => {
     failsFor(driver, { postgres: { ssl: {} } }, `'postgres.ssl' is not supported by the ${driver} driver`);
   });
 });
 
-// @verifies FR-020-03
-describe('a TLS setting of another database: mysql2', () => {
-  it.each(['postgres', 'sqlite'] as const)('TypeScript %s: mysql2 fails setConfig, createDBBase and the routing of a context', (driver) => {
-    failsFor(driver, { mysql2: { ssl: {} } }, `'mysql2' is not supported by the ${driver} driver`);
-  });
-});
-
 /** A setting `tls` of another database fails, also in writerConfig, before a pool is built. */
-function failsFor(driver: 'postgres' | 'mysql' | 'sqlite', tls: object, failure: string): void {
+function failsFor(driver: 'postgres' | 'sqlite', tls: object, failure: string): void {
   const plain = { driver, host: '127.0.0.1', port: 1, database: ':memory:' };
   const set = { ...plain, ...tls };
   for (const [config, options] of [[set, {}], [plain, { writerConfig: set }]] as const) {

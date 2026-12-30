@@ -1,11 +1,11 @@
 /**
- * 値の往復の表の実行: 生成 → 表を作る → 5 言語の実行役 → 照らす。違う値・未実行が在れば失敗する。
+ * 値の往復の表の実行: 生成 → 表を作る → 3 言語の実行役 → 照らす。違う値・未実行が在れば失敗する。
  *
- *   tsx conformance/matrix/run.ts                 全部の段（5 言語の道具が 1 台にそろっている時）
- *   tsx conformance/matrix/run.ts <段...>         段の指定。build・create・ts・py・php・go・rust・drop・report
+ *   tsx conformance/matrix/run.ts                 全部の段（3 言語の道具が 1 台にそろっている時）
+ *   tsx conformance/matrix/run.ts <段...>         段の指定。build・create・ts・go・rust・drop・report
  *
  * 段の指定は、言語の道具が別々のコンテナに在る時のため。
- * 出力は `MATRIX_OUT`（省くと `conformance/.generated-livedb/matrix`）。実 DB（PostgreSQL・MySQL）が要る。
+ * 出力は `MATRIX_OUT`（省くと `conformance/.generated-livedb/matrix`）。実 DB（PostgreSQL）が要る。
  */
 import { spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ const OUT = resolve(process.env.MATRIX_OUT ?? join(ROOT, 'conformance', '.genera
 const TOOLS = join(OUT, 'tools');
 const EXEC = join(HERE, 'exec');
 const TSCONFIG = join(OUT, 'tsconfig.json');
-const DIALECTS = ['sqlite', 'postgres', 'mysql'] as const;
+const DIALECTS = ['sqlite', 'postgres'] as const;
 const ENV = { MATRIX_HOME: HERE, MATRIX_TARGET: ROOT };
 
 /** `src/` は CommonJS のパッケージの下にあるので、ESM だけの behavior-contracts を読めるように束ねる。 */
@@ -27,7 +27,7 @@ function bundle(entry: string, outfile: string, alias: Record<string, string> = 
   buildSync({
     entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'error', tsconfig: TSCONFIG,
     alias: { '@target': ROOT, ...alias }, nodePaths: [join(ROOT, 'node_modules')], define: { __dirname: JSON.stringify(join(ROOT, 'test', 'helpers')) },
-    external: ['better-sqlite3', 'pg', 'mysql2', 'mysql2/promise', 'behavior-contracts', 'typescript', 'libpg-query', 'esbuild'],
+    external: ['better-sqlite3', 'pg', 'behavior-contracts', 'typescript', 'libpg-query', 'esbuild'],
     banner: { js: "import { createRequire as _createRequire } from 'node:module'; const require = _createRequire(import.meta.url);" },
   });
 }
@@ -47,7 +47,7 @@ const exec = (dialect: string): string => join(TOOLS, `run-${dialect}.mjs`);
 
 function build(): boolean {
   // Nothing generated before is run again: each build starts from nothing.
-  for (const made of ['tools', 'decl', 'ts', 'py', 'php', 'go', 'rust']) rmSync(join(OUT, made), { recursive: true, force: true });
+  for (const made of ['tools', 'decl', 'ts', 'go', 'rust']) rmSync(join(OUT, made), { recursive: true, force: true });
   mkdirSync(TOOLS, { recursive: true });
   // The generator takes the Go import path from the `go.mod` above its output; `build.ts` writes the whole one.
   mkdirSync(join(OUT, 'go'), { recursive: true });
@@ -82,10 +82,6 @@ function leg(name: string): boolean {
   switch (name) {
     case 'ts':
       return DIALECTS.map((d) => run(`TypeScript ${d}`, 'node', [exec(d), OUT, d], { into })).every(Boolean);
-    case 'py':
-      return run('Python', process.env.LIVEDB_PY || 'python3', [join(EXEC, 'run.py'), OUT], { into });
-    case 'php':
-      return run('PHP', 'php', [join(EXEC, 'run.php'), OUT], { into });
     case 'go':
       return run('Go', 'go', ['run', '.', OUT], { cwd: join(OUT, 'go'), into, env: { GOFLAGS: `${process.env.GOFLAGS ?? ''} -mod=mod`.trim() } });
     default:
@@ -95,7 +91,7 @@ function leg(name: string): boolean {
   }
 }
 
-const LEGS = ['ts', 'py', 'php', 'go', 'rust'];
+const LEGS = ['ts', 'go', 'rust'];
 
 function stage(name: string): boolean {
   if (LEGS.includes(name)) return leg(name);

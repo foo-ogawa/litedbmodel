@@ -625,12 +625,10 @@ function heldConnectionPool(table: ConnectionTable, pool: AsyncConnectionPool, s
 // @implements REQ-2
 class HeldTxConnection implements AsyncConnection {
   readonly transactionEnded?: (error: unknown) => Promise<boolean>;
-  readonly commitsFirst?: boolean;
 
   // @implements REQ-2
   constructor(readonly held: HeldConnection<AsyncConnection>, readonly pool: AsyncConnectionPool) {
     const ended = held.conn.transactionEnded;
-    this.commitsFirst = held.conn.commitsFirst;
     if (ended !== undefined) this.transactionEnded = (error) => held.serial(async (c) => ended.call(c, error));
   }
 

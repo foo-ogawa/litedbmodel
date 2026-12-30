@@ -1,11 +1,9 @@
-import { sql, Kysely, PostgresDialect, MysqlDialect, SqliteDialect, ParseJSONResultsPlugin, type Generated } from 'kysely';
+import { sql, Kysely, PostgresDialect, SqliteDialect, ParseJSONResultsPlugin, type Generated } from 'kysely';
 import { jsonArrayFrom as pgJson } from 'kysely/helpers/postgres';
-import { jsonArrayFrom as myJson } from 'kysely/helpers/mysql';
 import { jsonArrayFrom as liteJson } from 'kysely/helpers/sqlite';
 import pg from 'pg';
-import { createPool } from 'mysql2';
 import Database from 'better-sqlite3';
-import { MYSQL, PG, POOL, SQLITE, type Dialect, type Library } from './library.js';
+import { PG, POOL, SQLITE, type Dialect, type Library } from './library.js';
 
 // @implements BENCH-3
 interface DB {
@@ -22,24 +20,20 @@ export async function open(d: Dialect, pool?: any): Promise<Library> {
   const lite = d === 'sqlite' ? new Database(':memory:', SQLITE) : null;
   const db = new Kysely<DB>({
     dialect: d === 'postgres' ? new PostgresDialect({ pool: pool ?? new pg.Pool({ ...PG, max: POOL }) })
-      : d === 'mysql' ? new MysqlDialect({ pool: createPool({ ...MYSQL, connectionLimit: POOL }) }) : new SqliteDialect({ database: lite! }),
+      : new SqliteDialect({ database: lite! }),
   });
-  const arr: typeof pgJson = (d === 'postgres' ? pgJson : d === 'mysql' ? myJson : liteJson) as never;
+  const arr: typeof pgJson = (d === 'postgres' ? pgJson : liteJson) as never;
   const rel = d === 'sqlite' ? db.withPlugin(new ParseJSONResultsPlugin()) : db;
   const users = () => db.selectFrom('benchmark_users').select(['id', 'email', 'name']);
   const usersOf = () => rel.selectFrom('benchmark_users as u').select(['u.id', 'u.email', 'u.name']);
   const postsOf = (eb: any) => arr(eb.selectFrom('benchmark_posts as p').select(['p.id', 'p.title', 'p.content', 'p.published', 'p.author_id', 'p.created_at']).whereRef('p.author_id', '=', 'u.id').orderBy('p.id')).as('posts');
   const upsert = async (t: Kysely<DB>, i: any): Promise<number> => {
     const q = t.insertInto('benchmark_users').values({ email: i.email, name: i.name });
-    if (d === 'mysql') {
-      await q.onDuplicateKeyUpdate({ name: i.name }).execute();
-      return (await t.selectFrom('benchmark_users').select('id').where('email', '=', i.email).executeTakeFirstOrThrow()).id;
-    }
     return (await q.onConflict((oc) => oc.column('email').doUpdateSet({ name: i.name })).returning('id').executeTakeFirstOrThrow()).id;
   };
   const insert = async (t: Kysely<DB>, i: any): Promise<number> => {
     const q = t.insertInto('benchmark_users').values({ email: i.email, name: i.name });
-    return d === 'mysql' ? Number((await q.executeTakeFirstOrThrow()).insertId) : (await q.returning('id').executeTakeFirstOrThrow()).id;
+    return (await q.returning('id').executeTakeFirstOrThrow()).id;
   };
   const tx = <T>(fn: (t: any) => Promise<T>): Promise<T> => db.transaction().execute(fn);
   const ops: Record<string, (i: any) => Promise<unknown>> = {
@@ -63,7 +57,7 @@ export async function open(d: Dialect, pool?: any): Promise<Library> {
     createMany: (i) => tx((t) => t.insertInto('benchmark_users').values(i.rows).execute()),
     upsertMany: (i) => tx((t) => {
       const q = t.insertInto('benchmark_users').values(i.rows);
-      return d === 'mysql' ? q.onDuplicateKeyUpdate((eb: any) => ({ name: eb.fn('values', ['name']) })).execute() : q.onConflict((oc: any) => oc.column('email').doUpdateSet((eb: any) => ({ name: eb.ref('excluded.name') }))).execute();
+      return q.onConflict((oc: any) => oc.column('email').doUpdateSet((eb: any) => ({ name: eb.ref('excluded.name') }))).execute();
     }),
     updateMany: (i) => tx((t) => t.updateTable('benchmark_users').set((eb: any) => {
       let c = eb.case();

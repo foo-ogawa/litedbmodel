@@ -1,24 +1,22 @@
 /**
- * A BOOLEAN on MySQL / SQLite and a DECIMAL on SQLite arrive as numbers: the lowering names those columns in the
+ * A BOOLEAN on SQLite and a DECIMAL on SQLite arrive as numbers: the lowering names those columns in the
  * statement's `cast`, for the transport to read as declared. The transports are tested in `select-star.test.ts`.
  */
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { lowerBehaviors } from '../../src';
 
-const lines = async (dialect: 'postgres' | 'mysql' | 'sqlite'): Promise<string[]> =>
+const lines = async (dialect: 'postgres' | 'sqlite'): Promise<string[]> =>
   (await lowerBehaviors({ source: fileURLToPath(new URL('./cast-models.ts', import.meta.url)), behavior: 'Items', dialect })).source
     .split('\n')
     .filter((l) => /Db\.(query<|write)/.test(l));
 
 // @verifies COL-8
 it('names the columns the dialect has no value of, on every statement that reads them', async () => {
-  const casts = async (dialect: 'mysql' | 'sqlite'): Promise<(string | undefined)[]> => (await lines(dialect)).map((l) => /cast: (\{[^}]*\})/.exec(l)?.[1]);
-  const bool = '{ bool: ["active"], text: null, passthrough: null }';
+  const casts = async (dialect: 'sqlite'): Promise<(string | undefined)[]> => (await lines(dialect)).map((l) => /cast: (\{[^}]*\})/.exec(l)?.[1]);
   const both = '{ bool: ["active"], text: ["price"], passthrough: null }';
   // all, ids, withParent (the parents, then the related rows), create
   expect(await casts('sqlite')).toEqual([both, undefined, undefined, both, undefined]);
-  expect(await casts('mysql')).toEqual([bool, undefined, undefined, bool, undefined]);
 });
 
 // @verifies COL-8

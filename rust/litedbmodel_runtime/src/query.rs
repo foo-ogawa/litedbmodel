@@ -112,27 +112,6 @@ pub struct _CastColumns {
     pub passthrough: Option<Vec<String>>,
 }
 
-/// What a write on MySQL yields the primary keys of its rows by.
-#[allow(non_snake_case)]
-#[derive(Clone, Default)]
-pub struct _WrittenKeys {
-    pub idColumn: String,
-    pub before: Option<_KeyRead>,
-    pub after: Option<_KeyRead>,
-    pub anchorSql: String,
-    pub counted: bool,
-    pub skipsDuplicate: bool,
-    pub duplicates: Option<_KeyRead>,
-}
-
-/// A read of primary keys on MySQL.
-#[derive(Clone, Default)]
-pub struct _KeyRead {
-    pub sql: String,
-    pub params: Vec<Param>,
-    pub tail: String,
-}
-
 /// The options of [`run_in_transaction`].
 #[allow(non_snake_case)]
 #[derive(Clone, Default)]
@@ -194,28 +173,6 @@ fn options_of(opts: Option<_ExecOptions>) -> ExecOptions {
         }),
         fields: &[],
     }
-}
-
-/// The keys as the statement leaves take them.
-fn keys_of(keys: _WrittenKeys) -> WireRow {
-    let read = |r: Option<_KeyRead>| {
-        r.map_or(WireValue::Null, |r| {
-            WireValue::Row(record([
-                ("sql", WireValue::Str(r.sql.into())),
-                ("params", list_of(cells_of(r.params))),
-                ("tail", WireValue::Str(r.tail.into())),
-            ]))
-        })
-    };
-    record([
-        ("idColumn", WireValue::Str(keys.idColumn.into())),
-        ("before", read(keys.before)),
-        ("after", read(keys.after)),
-        ("anchorSql", WireValue::Str(keys.anchorSql.into())),
-        ("counted", WireValue::Bool(keys.counted)),
-        ("skipsDuplicate", WireValue::Bool(keys.skipsDuplicate)),
-        ("duplicates", read(keys.duplicates)),
-    ])
 }
 
 // ── the row of a statement, as the generated code reads it ───────────────────────────────────────
@@ -585,9 +542,9 @@ fn run_query(
     {
         let params = cells_of(params);
         let rows = if hooked {
-            leaves::method_rows(ctx, sql, params, opts, false, None, site)?
+            leaves::method_rows(ctx, sql, params, opts, false, site)?
         } else {
-            leaves::rows_of(ctx, sql, params, opts, false, None, |s, p, i| {
+            leaves::rows_of(ctx, sql, params, opts, false, |s, p, i| {
                 seam::execute(ctx, s, p, i)
             })?
         };
@@ -654,14 +611,12 @@ pub fn write_sql(
     leaves::write_rows(sql, cells_of(params), options_of(opts), site)
 }
 
-/// The `writeReturning` leaf: run the write through the row seam and make a `T` of each row it wrote with `read`: those of
-/// its RETURNING (`keys` is `None`), or, on MySQL, which has no RETURNING, the primary keys `keys` says.
+/// Run the write and decode each row of its RETURNING clause.
 // @implements CRUD-4-1
 #[allow(clippy::too_many_arguments)]
 pub fn write_returning<T: 'static>(
     sql: &str,
     params: Vec<Param>,
-    keys: Option<_WrittenKeys>,
     call: &str,
     lead: &str,
     at: i64,
@@ -678,7 +633,7 @@ pub fn write_returning<T: 'static>(
     };
     let (params, mut opts) = (cells_of(params), options_of(opts));
     opts.fields = fields;
-    let rows = leaves::read_rows(sql, params, opts, true, keys.map(keys_of), site)?;
+    let rows = leaves::read_rows(sql, params, opts, true, site)?;
     collected(fields, read, None, None, |each| records(rows, each))
 }
 

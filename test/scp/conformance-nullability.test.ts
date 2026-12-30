@@ -6,7 +6,7 @@ import type { LivedbVector } from '../../conformance/gen-livedb';
 
 const { vectors } = JSON.parse(readFileSync(join(__dirname, '../../conformance/vectors-livedb/livedb.json'), 'utf8')) as { vectors: LivedbVector[] };
 
-it.each(['sqlite', 'postgres', 'mysql'])('%s reads required and optional text columns', (dialect) => {
+it.each(['sqlite', 'postgres'])('%s reads required and optional text columns', (dialect) => {
   const result = (entry: string, id: number) => {
     const matches = vectors.filter((v) => v.dialect === dialect && v.entry === entry && (v.input as { id: number }).id === id);
     expect(matches, entry).toHaveLength(1);

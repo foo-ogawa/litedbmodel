@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use crate::cell::WireValue;
 use crate::connection_routing::{
     build_routing_config, ConfigDialect, ConnectionConfig, ConnectionRegistry, ConnectionSetup,
-    MysqlOptions, PoolFactory, PostgresOptions, ReaderWriterPools, RoutingConfig,
+    PoolFactory, PostgresOptions, ReaderWriterPools, RoutingConfig,
 };
 use crate::errors::{SqlError, SqlFailure};
 use crate::leaves::{
@@ -36,7 +36,7 @@ use crate::wire::BehaviorError;
 // @implements CONF-1, CONF-8, CONF-11, TX-6
 #[derive(Debug, Clone, Default)]
 pub struct DBConfig {
-    /// `Postgres` (default) or `Mysql`.
+    /// PostgreSQL (default) or SQLite.
     pub driver: Option<ConfigDialect>,
     pub host: Option<String>,
     pub port: Option<u16>,
@@ -54,8 +54,6 @@ pub struct DBConfig {
     pub query_timeout: Option<u64>,
     pub keep_alive: Option<bool>,
     pub keep_alive_initial_delay_millis: Option<u64>,
-    /// TLS and public key settings of a MySQL connection.
-    pub mysql: Option<MysqlOptions>,
     /// TLS settings of a PostgreSQL connection. On another database, `postgres.ssl` fails `set_config`.
     pub postgres: Option<PostgresOptions>,
     /// Connections kept open at least (MySQL; the PostgreSQL pool has no such floor).
@@ -155,8 +153,6 @@ pub(crate) fn configured() -> Result<Arc<Configured>, SqlFailure> {
             )
         })
 }
-// The pool reserves a slot for each connection, so no limit is MySQL's highest `max_connections`.
-const MYSQL_NO_LIMIT: u32 = 100_000;
 
 // @implements CONF-8, CONF-11, TX-6
 fn connection_config(config: &DBConfig) -> ConnectionConfig {
@@ -172,9 +168,8 @@ fn connection_config(config: &DBConfig) -> ConnectionConfig {
         keep_alive: config.keep_alive,
         keep_alive_initial_delay_millis: config.keep_alive_initial_delay_millis,
         min_pool: config.min_pool,
-        // A max of 0 is 10 connections for PostgreSQL, and no limit for MySQL.
+        // A max of 0 is 10 connections for PostgreSQL.
         max_pool: match config.max {
-            Some(0) if config.driver == Some(ConfigDialect::Mysql) => Some(MYSQL_NO_LIMIT),
             Some(0) => None,
             max => max,
         },
@@ -183,7 +178,6 @@ fn connection_config(config: &DBConfig) -> ConnectionConfig {
         idle_timeout_millis: config.idle_timeout_millis,
         search_path: config.search_path.clone(),
         charset: None,
-        mysql: config.mysql.clone(),
         postgres: config.postgres.clone(),
     }
 }
@@ -195,13 +189,12 @@ fn pool_factory(driver: ConfigDialect) -> Result<Box<PoolFactory<'static>>, SqlF
         #[cfg(feature = "livedb")]
         ConfigDialect::Postgres => Ok(Box::new(crate::connection_routing::pg_pool_factory())),
         #[cfg(feature = "livedb")]
-        ConfigDialect::Mysql => Ok(Box::new(crate::connection_routing::mysql_pool_factory())),
         #[cfg(feature = "livedb")]
         ConfigDialect::Sqlite => Ok(Box::new(crate::connection_routing::sqlite_pool_factory())),
         #[allow(unreachable_patterns)]
         other => Err(driver_error(format!(
             "litedbmodel: DBModel::set_config has no pooled driver for {other:?} in this build \
-             (postgres, mysql and sqlite need the `livedb` feature)"
+             (postgres and sqlite need the `livedb` feature)"
         ))),
     }
 }
@@ -229,7 +222,6 @@ fn writer_config_of(config: &DBConfig, writer: &DBConfig) -> DBConfig {
         keep_alive_initial_delay_millis: w
             .keep_alive_initial_delay_millis
             .or(c.keep_alive_initial_delay_millis),
-        mysql: w.mysql.or(c.mysql),
         postgres: w.postgres.or(c.postgres),
         min_pool: w.min_pool.or(c.min_pool),
         search_path: w.search_path.or(c.search_path),
@@ -708,10 +700,10 @@ mod settings_tests {
         assert_eq!(unlimited.resolve().connect_timeout_millis, 0);
     }
 
-    // A `max` of 0: 10 connections for PostgreSQL, no limit for MySQL.
+    // A `max` of 0: 10 connections for PostgreSQL.
     // @verifies CONF-8
     #[test]
-    fn a_max_of_0_is_10_connections_or_no_limit() {
+    fn a_max_of_0_is_10_connections() {
         let size = |driver: Option<ConfigDialect>| {
             connection_config(&DBConfig {
                 driver,
@@ -721,14 +713,7 @@ mod settings_tests {
             .resolve()
             .max_pool
         };
-        assert_eq!(
-            (
-                size(None),
-                size(Some(ConfigDialect::Postgres)),
-                size(Some(ConfigDialect::Mysql))
-            ),
-            (10, 10, MYSQL_NO_LIMIT)
-        );
+        assert_eq!((size(None), size(Some(ConfigDialect::Postgres)),), (10, 10));
     }
 
     fn refused(config: DBConfig, options: DBConfigOptions) -> String {
@@ -741,13 +726,13 @@ mod settings_tests {
     // @verifies CONF-1
     #[test]
     fn a_writer_of_another_driver_fails() {
-        let mysql = DBConfig {
-            driver: Some(ConfigDialect::Mysql),
+        let sqlite = DBConfig {
+            driver: Some(ConfigDialect::Sqlite),
             database: "d".into(),
             ..DBConfig::default()
         };
         let m = refused(
-            mysql,
+            sqlite,
             DBConfigOptions {
                 writer_config: Some(DBConfig {
                     driver: Some(ConfigDialect::Postgres),
@@ -758,47 +743,6 @@ mod settings_tests {
             },
         );
         assert!(m.contains("writer_config.driver"), "{m}");
-    }
-
-    // MySQL's TLS settings on another database fail set_config, on the reader and on the writer; on MySQL, and
-    // without them on another database, set_config goes on to open the database. Nothing opens here: nothing
-    // listens on port 1, and the SQLite file has no directory. The PostgreSQL pool connects at its first statement.
-    // @verifies CONF-1
-    #[cfg(feature = "livedb")]
-    #[test]
-    fn mysql_settings_on_another_database_fail() {
-        use ConfigDialect::{Mysql, Postgres, Sqlite};
-        let config = |driver, mysql: bool| DBConfig {
-            driver: Some(driver),
-            host: Some("127.0.0.1".into()),
-            port: Some(1),
-            database: "/nonexistent/db".into(),
-            timeout: Some(1),
-            mysql: mysql.then(MysqlOptions::default),
-            ..DBConfig::default()
-        };
-        let failed = |driver, reader: bool, writer: Option<bool>| {
-            let options = DBConfigOptions {
-                writer_config: writer.map(|mysql| config(driver, mysql)),
-                ..DBConfigOptions::default()
-            };
-            DBModel::set_config(config(driver, reader), options)
-                .expect_err(&format!("{driver:?} {reader} {writer:?}: nothing opens"))
-        };
-        for (driver, name) in [(Postgres, "postgres"), (Sqlite, "sqlite")] {
-            for (reader, writer) in [(true, None), (false, Some(true))] {
-                let e = failed(driver, reader, writer);
-                assert_eq!((&*e.kind, &*e.policy), ("driver_error", "fail"));
-                assert_eq!(
-                    e.message,
-                    format!("litedbmodel: Mysql settings (TLS, public key) apply to MySQL only (driver {name})")
-                );
-            }
-        }
-        for (driver, mysql) in [(Mysql, true), (Sqlite, false)] {
-            let m = failed(driver, mysql, Some(mysql)).message;
-            assert!(!m.contains("apply to MySQL only"), "{m}");
-        }
     }
 
     // A second database needs a name, and not the default one's.
@@ -827,10 +771,10 @@ mod settings_tests {
     // library do not set up.
     #[cfg(feature = "livedb")]
     #[test]
-    fn rust_postgres_ssl_on_mysql_or_sqlite_fails() {
+    fn rust_postgres_ssl_on_sqlite_fails() {
         use crate::connection_routing::PostgresSsl;
-        use ConfigDialect::{Mysql, Sqlite};
-        for (driver, name) in [(Mysql, "mysql"), (Sqlite, "sqlite")] {
+        use ConfigDialect::Sqlite;
+        for (driver, name) in [(Sqlite, "sqlite")] {
             let plain = DBConfig {
                 driver: Some(driver),
                 host: Some("127.0.0.1".into()),
