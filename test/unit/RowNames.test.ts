@@ -40,7 +40,7 @@ it.each([
 // @verifies GEN-7
 it.each([
   ['rust', 'RowGroup', 'RowGroup as _RowGroup'],
-  ['rust', 'Clone', '::std::clone::Clone'],
+  ['rust', 'PartialEq', '::std::cmp::PartialEq'],
   ['python', 'RowGroup', 'RowGroup as _RowGroup'],
   ['php', 'RowGroup', 'RowGroup as _RowGroup'],
 ] as const)('%s: a JSON column of the type %s', (language, name, part) => {
