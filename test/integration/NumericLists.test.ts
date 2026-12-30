@@ -119,7 +119,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
 
   const tables = [ITEMS, KIDS, KEYED, WIDES, UNSIGNED, PAIRS, TAGS, CODES, GRADES, DAYS, SLOTS];
   const drop = async () => { for (const table of tables) await Base.execute(`DROP TABLE IF EXISTS ${table}`); };
-  const bound = (values: string[]) => values as unknown as bigint[];
 
   beforeAll(() => Base.transaction(async () => {
     const [number, text] = kind === 'postgres' ? ['NUMERIC', 'TEXT'] : ['DECIMAL', 'VARCHAR(20)'];
@@ -518,8 +517,7 @@ describe.skipIf(skipIntegrationTests).each(TEXT_TYPES.flatMap((type) => [false, 
       expect(await texts("note = 'z'")).toEqual(['001', '2']);
     });
 
-    // A value of another text is no integer, so only a column declared decimal reads these rows.
-    onlyIf(decl !== 'bigint')('reads the rows of the texts only, by a list and by their keys', async () => {
+    it('reads the rows of the texts only, by a list and by their keys', async () => {
       const read = async (rows: Promise<unknown[]>) => (await rows).map((row) => TEXTS[(row as { n: number }).n]).sort();
       expect(await read(Code.find([[code(), list]]))).toEqual(['001', '2']);
       expect(await read(Code.findById({ values: list.map((v) => [v, 1]) }))).toEqual(['001', '2']);

@@ -30,7 +30,7 @@ class UserModel extends DBModel {
   @column.datetime() at?: string | null;
   /** A column whose type the model does not say, of bytes. */
   @column.passthrough() raw?: unknown;
-  @column.json() doc?: unknown;
+  @column.json<unknown>() doc?: unknown;
 }
 export const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 

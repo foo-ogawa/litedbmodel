@@ -17,12 +17,12 @@ class EveryModel extends DBModel {
   @column.boolean() boolean?: boolean;
   @column.datetime() datetime?: string;
   @column.date() date?: string;
-  @column.json() json?: unknown;
+  @column.json<unknown>() json?: unknown;
   @column.passthrough() passthrough?: unknown;
   @column.stringArray() stringArray?: string[];
 }
 const Every = EveryModel as typeof EveryModel & ColumnsOf<EveryModel>;
-type Family = Exclude<keyof EveryModel & string, 'id'>;
+type Family = Exclude<keyof EveryModel & string, keyof DBModel | 'id'>;
 
 const VALUES = {
   text: 'a', numeral: '1.5', bigint: 1n, whole: 1, fraction: 1.5, past: 2 ** 53, nan: NaN, infinite: Infinity, boolean: true,
