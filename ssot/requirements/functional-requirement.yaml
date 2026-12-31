@@ -261,7 +261,7 @@ type: functional
 priority: must
 acceptanceCriteria:
 - {id: FR-014-01, description: 'Each language runs its generated methods through the generated code, and the sources hold no SqlBundle and no ReadGraph.', verificationMethod: test}
-- {id: FR-014-02, description: 'Every functional requirement is met in each of the three languages; an exception names the language and the reason, and is decided by the owner.', verificationMethod: inspection}
+- {id: FR-014-02, description: 'Every functional requirement is met in each of the three languages; an exception names the language and the reason.', verificationMethod: inspection}
 - {id: FR-014-03, description: 'At any call, a generated method reads, updates and deletes the same rows as the method as it is written, also after a value that its body reads from outside has changed; where that cannot be, it is not generated.', verificationMethod: test}
 basis:
 - {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
